@@ -1930,11 +1930,8 @@ dialog input:not([type="checkbox"], [type="radio"], [type="range"]) {
   width: 100%;
   height: 100%;
 }
-.agent-mark:is([data-mark="codex"], [data-mark="gemini"]) {
+.agent-mark[data-mark] {
   color: var(--accent);
-}
-.agent-mark[data-mark="claude"] {
-  color: light-dark(#c45633, #ff926a);
 }
 .agent-mark[data-initial] {
   border-radius: 28%;

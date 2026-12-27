@@ -75,3 +75,5 @@ Prefer a reviewed PR for changes to release permissions, state migrations and ag
 Early engineering references include [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Agent Bridge](https://github.com/Fei-Craft/Agent-Bridge), [Claw Orchestrator](https://github.com/Enderfga/claw-orchestrator) and [Oh My OpenAgent](https://github.com/code-yeongyu/oh-my-openagent). See the [desktop credits](./docs/MAINTAINERS.md#credits-and-implementation-notes) for details of reused work.
 
 Preserve dependency licenses and attribution, including [Lucide](./desktop/LICENSE-LUCIDE.txt), [OpenCode](./desktop/LICENSE-OPENCODE.txt) and the [renderer libraries](./desktop/LICENSE-RENDERER.txt).
+
+Before reusing code, prompts or artwork, verify that the license allows distribution with Ekiden, record the source file and revision, and retain the required notices. For example, [Oh My OpenAgent’s license](https://github.com/code-yeongyu/oh-my-openagent/blob/256be58a181d186bd09326c58fe701d8488188f0/LICENSE.md) restricts redistribution. Do not include its materials under Ekiden’s Apache-2.0 license.

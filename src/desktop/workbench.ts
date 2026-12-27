@@ -486,7 +486,6 @@ export function mountWorkbench(
     showSidebarView(sidebarControls(), files, refreshTree);
   }
 
-  // Adapted from the lazy directory lifecycle in OpenCode's tree-store.ts and tree-machine.ts (MIT).
   const explorer = mountExplorer(api, tree, filter, {
     root: () => workspace,
     dirty: (parent) =>
@@ -543,6 +542,7 @@ export function mountWorkbench(
     },
   });
 
+  // Directory loading adapts OpenCode's tree-store.ts and tree-machine.ts (desktop/LICENSE-OPENCODE.txt).
   // Keep a loaded listing on collapse and ignore asynchronous results for a removed directory or workspace.
   async function loadDirectory(target: HTMLElement, path: string) {
     const epoch = generation;

@@ -62,3 +62,5 @@ pnpm test:examples
 ## 归属与许可
 
 参见[工程参考](./CONTRIBUTING.md#references-and-attribution)和[上游复用](./docs/MAINTAINERS.zh-CN.md#上游复用)。保留 [Lucide](./desktop/LICENSE-LUCIDE.txt)、[OpenCode](./desktop/LICENSE-OPENCODE.txt) 和[渲染组件](./desktop/LICENSE-RENDERER.txt)等依赖的许可与归属说明。
+
+引入第三方代码、提示词或图稿前，请确认其许可允许随 Ekiden 分发，记录源文件和提交版本，并保留上游声明。例如，[Oh My OpenAgent 的许可](https://github.com/code-yeongyu/oh-my-openagent/blob/256be58a181d186bd09326c58fe701d8488188f0/LICENSE.md)限制了再分发。请勿将该项目的材料直接纳入 Apache-2.0 授权范围。

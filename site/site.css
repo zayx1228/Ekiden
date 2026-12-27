@@ -1164,8 +1164,11 @@ footer nav a:hover {
   min-height: 40px;
   color: var(--p-muted);
 }
-.credits {
-  margin-top: 46px;
+.independence {
+  margin: 38px 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--p-muted);
 }
 
 @media (prefers-reduced-motion: no-preference) {

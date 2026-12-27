@@ -1,9 +1,9 @@
-import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
-import { thirdPartyNotices } from "./third-party.mjs";
+import { notoCredit, pdfNotices, thirdPartyNotices } from "./third-party.mjs";
 import { releaseData } from "./publish-desktop.ts";
 import { repository } from "./repository.mjs";
 
@@ -93,7 +93,9 @@ for (const name of ["inter", "noto-sans-sc", "jetbrains-mono"]) {
   const directory = dirname(
     fileURLToPath(import.meta.resolve("@fontsource-variable/" + name + "/index.css")),
   );
-  await copyFile(join(directory, "LICENSE"), join(outdir, "fonts", name + "-LICENSE.txt"));
+  const license = await readFile(join(directory, "LICENSE"), "utf8");
+  const credit = name === "noto-sans-sc" ? notoCredit + "\n" : "";
+  await writeFile(join(outdir, "fonts", name + "-LICENSE.txt"), credit + license);
 }
 
 const commit = revision && revision === sourceRevision() ? revision : undefined;
@@ -114,29 +116,27 @@ await writeFile(
   }),
 );
 
-// A single lazy local module supplies the exact maps and standard fonts of
-// this PDF.js version. The renderer never fetches a URL from a document.
+// With useSystemFonts enabled and XFA disabled in pdf-render.ts, PDF.js
+// requests only these two fallback fonts. Do not redistribute unused fonts
+// (notably Liberation Sans 1.x) under the package's umbrella license.
 const resources = Object.create(null);
-for (const [folder, kind, extension] of [
-  ["cmaps", "cMapUrl", /\.bcmap$/],
-  ["standard_fonts", "standardFontDataUrl", /\.(?:pfb|ttf)$/],
-]) {
-  const names = (await readdir(join(pdf, folder))).filter((name) => extension.test(name)).sort();
-  if (!names.length) throw new Error("Missing PDF.js resources in " + folder);
-  for (const name of names)
-    resources[kind + "/" + name] = await readFile(join(pdf, folder, name), "base64");
-}
+const cmaps = (await readdir(join(pdf, "cmaps"))).filter((name) => name.endsWith(".bcmap")).sort();
+if (!cmaps.length) throw new Error("Missing PDF.js character maps");
+for (const name of cmaps)
+  resources["cMapUrl/" + name] = await readFile(join(pdf, "cmaps", name), "base64");
+for (const name of ["FoxitSymbol.pfb", "FoxitDingbats.pfb"])
+  resources["standardFontDataUrl/" + name] = await readFile(
+    join(pdf, "standard_fonts", name),
+    "base64",
+  );
 await writeFile(
   join(outdir, "pdf-resources.js"),
   "export default " + JSON.stringify(resources) + "\n",
 );
 const licenses = join(outdir, "pdf-licenses");
 await mkdir(licenses, { recursive: true });
-for (const name of [
-  "LICENSE",
-  "cmaps/LICENSE",
-  "standard_fonts/LICENSE_FOXIT",
-  "standard_fonts/LICENSE_LIBERATION",
-]) {
+// An incremental build may still contain the previous font license.
+await rm(join(licenses, "standard_fonts-LICENSE_LIBERATION.txt"), { force: true });
+for (const name of ["LICENSE", ...pdfNotices]) {
   await copyFile(join(pdf, name), join(licenses, name.replace("/", "-") + ".txt"));
 }

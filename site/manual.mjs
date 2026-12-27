@@ -60,7 +60,7 @@ const chapters = [
   [
     "About Ekiden",
     "关于 Ekiden",
-    ["CHANGELOG", "PRIVACY", "SECURITY", "README", "docs/MAINTAINERS"],
+    ["CHANGELOG", "PRIVACY", "SECURITY", "README", "docs/guide/licenses", "docs/MAINTAINERS"],
   ],
 ];
 const pages = chapters.flatMap(([, , paths]) => paths);
@@ -88,6 +88,8 @@ export const resources = [
   "desktop/LICENSE-AGENT-MARKS.txt",
   "desktop/LICENSE-RENDERER.txt",
   "desktop/LICENSE-CONPTY.txt",
+  "desktop/LICENSE-ELECTRON.txt",
+  "desktop/LICENSE-INSTALLER.txt",
 ];
 
 function destination(from, href) {
@@ -221,6 +223,7 @@ export function generateManual(zh, write) {
       </aside>
       <article class="prose"><a class="to-site" href="${base + file("index")}">${icon(ArrowLeft, 15)}${t("Back to Ekiden", "返回产品首页")}</a>
       ${html}
+      ${name === "docs/guide/licenses" ? `<p>${t("Bundled website font licenses", "本站随附字体许可")} · <a href="${base}assets/LICENSE-inter.txt">Inter</a> · <a href="${base}assets/LICENSE-jetbrains-mono.txt">JetBrains Mono</a></p>` : ""}
       <nav class="chapter-links" aria-label="${t("Adjacent topics", "相邻主题")}">${step(-1, t("Previous", "上一页"))}${step(1, t("Next", "下一页"))}</nav>
       <a class="back-top" href="#main">${icon(ArrowUp, 16)}${t("Back to top", "回到顶部")}</a></article>
       <nav class="on-page" aria-label="${t("On this page", "本页目录")}">

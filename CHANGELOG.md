@@ -6,6 +6,7 @@ The version identifies a set of changes. Each desktop build also has a unique nu
 
 ## 0.7.0
 
+- Identify agents by letter badges across the desktop and website. Open Credits and licenses from About for software notices and source downloads.
 - Coordinate planning, implementation and review in a single chat. Workers can ask the coordinator a question and receive guidance while a task is running.
 - Review terminal commands in the desktop app, including requests from a delegated agent. Approvals apply to one command at a time.
 - Check for official releases without a GitHub login. When switching from an earlier distribution, stop active tasks, close the app, back up the state folder and install this release manually.

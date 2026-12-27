@@ -63,6 +63,25 @@ function inspectPackage() {
     assert(readFileSync(join(archive, name)).length > 0);
   const notices = readFileSync(join(resources, "THIRD-PARTY-NOTICES.txt"));
   assert(notices.equals(readFileSync("dist/THIRD-PARTY-NOTICES.txt")), "Unexpected notices");
+  const renderer = join(archive, "dist", "desktop");
+  const pdfData = readFileSync(join(renderer, "pdf-resources.js"), "utf8");
+  // New fallback fonts require a review of their own redistribution terms.
+  assert.deepEqual(
+    Array.from(pdfData.matchAll(/"standardFontDataUrl\/([^"]+)":/g), (match) => match[1]).sort(),
+    ["FoxitDingbats.pfb", "FoxitSymbol.pfb"],
+    "Review the PDF font licenses",
+  );
+  for (const file of [
+    "fonts/inter-LICENSE.txt",
+    "fonts/jetbrains-mono-LICENSE.txt",
+    "fonts/noto-sans-sc-LICENSE.txt",
+    "pdf-licenses/LICENSE.txt",
+    "pdf-licenses/cmaps-LICENSE.txt",
+    "pdf-licenses/standard_fonts-LICENSE_FOXIT.txt",
+  ]) {
+    const text = readFileSync(join(renderer, file), "utf8").replaceAll("\r", "").trim();
+    assert(text && notices.includes(text), "Missing notice for " + file);
+  }
   const runtime = mac ? resources : dirname(process.execPath);
   for (const license of ["LICENSE.electron.txt", "LICENSES.chromium.html"]) {
     const upstream = license === "LICENSE.electron.txt" ? "LICENSE" : license;

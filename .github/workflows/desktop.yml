@@ -94,8 +94,10 @@ jobs:
         with:
           name: desktop-macos-arm64
           path: packages
-      - name: Assemble the matching FFmpeg source and Electron patch
-        run: node scripts/runtime-source.mjs packages/FFmpeg-source.tar.gz
+      - name: Assemble runtime and installer plug-in sources
+        run: |
+          node scripts/runtime-source.mjs packages/FFmpeg-source.tar.gz
+          cp third_party/Windows-installer-source.tar.gz packages/
       - name: Check the live main branch before publishing
         shell: bash
         env:

@@ -25,6 +25,18 @@ it("keeps the Ekiden CLI, application identity and shipped UI in sync", () => {
   }
 });
 
+it("identifies integrations with distinct text badges in the desktop and web sprite", () => {
+  const sprite = readFileSync("desktop/agent-marks.svg", "utf8");
+  const badges = [...sprite.matchAll(/<symbol id="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g)];
+  expect(badges.length).toBeGreaterThan(0);
+  const labels = badges.map(([, id, content]) => {
+    const label = content?.match(/<text [^>]+>([A-Z]{2})<\/text>/)?.[1];
+    expect(label, id).toBeDefined();
+    return label;
+  });
+  expect(new Set(labels).size).toBe(badges.length);
+});
+
 it("accepts retired project options without changing current quota policy", () => {
   const config = { goExtraUsageDisabled: false, allowUnknownGoQuota: true, timeoutSeconds: 1200 };
   expect(optionsSchema.parse({ config })).toEqual(

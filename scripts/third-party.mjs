@@ -2,6 +2,13 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
+// The npm manifests cover the packages, but some files have their own terms.
+export const pdfNotices = ["cmaps/LICENSE", "standard_fonts/LICENSE_FOXIT"];
+// The font files and google/fonts ofl/notosanssc/OFL.txt credit Adobe.
+// Fontsource's standalone license only lists Google.
+export const notoCredit =
+  "Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'";
+
 const approved = new Set([
   "MIT",
   "ISC",
@@ -31,6 +38,19 @@ export function thirdPartyNotices(root, bundles) {
       throw new Error("Missing license for " + id);
     const notices = files.map((file) => read(join(directory, file)));
     if (notices.some((text) => !text)) throw new Error("Empty third-party license for " + id);
+    // esbuild drops ordinary comments, including PDF.js's @licstart and
+    // the separate Microsoft notice in xterm's distributed bundle.
+    const headerFile = {
+      "@xterm/xterm": "lib/xterm.mjs",
+      "pdfjs-dist": "build/pdf.mjs",
+    }[pkg.name];
+    if (headerFile) {
+      const header = read(join(directory, headerFile)).match(/^(?:\/\*[\s\S]*?\*\/\n)+/)?.[0];
+      if (!header?.includes("Copyright")) throw new Error("Review header for " + id);
+      notices.unshift(header.trim());
+    }
+    if (pkg.name === "@fontsource-variable/noto-sans-sc")
+      notices[0] = notoCredit + "\n" + notices[0];
     packages.set(id, id + " (" + pkg.license + ")\n\n" + notices.join("\n\n"));
   }
   function production(dir) {
@@ -60,15 +80,14 @@ export function thirdPartyNotices(root, bundles) {
     }
   }
   for (const directory of inputs) include(directory);
-  const upstream = ["LICENSE-AGENT-MARKS.txt", "LICENSE-OPENCODE.txt", "LICENSE-CONPTY.txt"].map(
-    (file) => read(join(root, "desktop", file)),
-  );
+  const upstream = [
+    "LICENSE-AGENT-MARKS.txt",
+    "LICENSE-OPENCODE.txt",
+    "LICENSE-CONPTY.txt",
+    "LICENSE-INSTALLER.txt",
+  ].map((file) => read(join(root, "desktop", file)));
   const pdf = resolve(root, "node_modules/pdfjs-dist");
-  for (const name of [
-    "cmaps/LICENSE",
-    "standard_fonts/LICENSE_FOXIT",
-    "standard_fonts/LICENSE_LIBERATION",
-  ])
+  for (const name of pdfNotices)
     upstream.push("pdfjs-dist/" + name + "\n\n" + read(join(pdf, name)));
   upstream.push("winpty\n\n" + read(join(root, "node_modules/node-pty/deps/winpty/LICENSE")));
   return (

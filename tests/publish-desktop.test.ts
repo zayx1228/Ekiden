@@ -15,6 +15,7 @@ const payloads = [
   "Ekiden-windows-x64.zip",
   "Ekiden-macos-arm64.zip",
   "FFmpeg-source.tar.gz",
+  "Windows-installer-source.tar.gz",
 ];
 const checksum = (text: string) => "sha256:" + hash("sha256", text);
 const manifest = (names: string[]) =>
@@ -349,6 +350,7 @@ it("publishes the same bilingual notes as the client, with a unique build identi
   expect(notes.startsWith("<!-- ekiden-desktop -->")).toBe(true);
   expect(notes).toContain("SHA256SUMS");
   expect(notes).toContain("FFmpeg-source.tar.gz");
+  expect(notes).toContain("Windows-installer-source.tar.gz");
   for (const line of [...data.notes.en, ...data.notes["zh-CN"]]) expect(notes).toContain(line);
   expect(gh.mock.calls.find((args) => args.includes("draft=true"))).toEqual(
     expect.arrayContaining([
@@ -383,15 +385,18 @@ it("counts ZIP-only releases but excludes incomplete installer releases", () => 
   expect(deleted().map((args) => args[2])).toEqual([old.tag_name]);
 });
 
-it("recognizes older releases without a source archive but requires any advertised source", () => {
-  const prior = build(27, version);
-  prior.assets = prior.assets.filter((file) => file.name !== "FFmpeg-source.tar.gz");
-  prior.assets.at(-1)!.digest = checksum(manifest(payloads.slice(0, -1)));
-  const verified = github(27, prior);
-  expect(planDesktop(verified.gh, prior.target_commitish)).toBe("unchanged");
-  const incomplete = github(27, { ...prior, body: prior.body + "\n\nFFmpeg-source.tar.gz" });
-  expect(planDesktop(incomplete.gh, prior.target_commitish)).toBe("build");
-});
+it.each(["FFmpeg-source.tar.gz", "Windows-installer-source.tar.gz"])(
+  "accepts old releases without %s but requires the advertised source",
+  (source) => {
+    const prior = build(27, version);
+    prior.assets = prior.assets.filter((file) => file.name !== source);
+    prior.assets.at(-1)!.digest = checksum(manifest(payloads.filter((name) => name !== source)));
+    const verified = github(27, prior);
+    expect(planDesktop(verified.gh, prior.target_commitish)).toBe("unchanged");
+    const incomplete = github(27, { ...prior, body: prior.body + "\n\n" + source });
+    expect(planDesktop(incomplete.gh, prior.target_commitish)).toBe("build");
+  },
+);
 
 it("publishes the installer, archives, FFmpeg source and sums before rotating only the fourth bot release", () => {
   const manual = build(2);

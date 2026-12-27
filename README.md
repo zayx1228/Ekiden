@@ -78,6 +78,6 @@ We use Ekiden to work on this repository. [Follow a real cruise](./examples/self
 
 [Contribute](./CONTRIBUTING.md) · [Build an adapter](./docs/ADAPTER_GUIDE.md) · [Roadmap](./docs/DEVELOPMENT_ROADMAP.md) · [Q&A](https://github.com/zayx1228/Ekiden/discussions/categories/q-a) · [Changelog](./CHANGELOG.md)
 
-[Privacy](./PRIVACY.md) · [Security and signing](./SECURITY.md) · [Apache 2.0](./LICENSE) · [Third-party notices](./NOTICE)
+[Privacy](./PRIVACY.md) · [Security and signing](./SECURITY.md) · [Apache 2.0](./LICENSE) · [Credits and licenses](./docs/guide/licenses.md) · [Notices](./NOTICE)
 
 Electron includes FFmpeg (LGPL 2.1 or later). See `FFmpeg-source.tar.gz` on the [release page](https://github.com/zayx1228/Ekiden/releases/latest) for matching sources and the Electron patch.

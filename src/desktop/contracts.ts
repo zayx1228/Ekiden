@@ -690,7 +690,8 @@ export interface DesktopApi {
   dataOverview(): Promise<DataOverview>;
   diagnostics(): Promise<Diagnostics>;
   openResource(
-    name: "releases" | "manual" | "setup" | "privacy" | "security" | "storage" | "changes",
+    name:
+      "releases" | "manual" | "setup" | "privacy" | "security" | "storage" | "changes" | "licenses",
   ): Promise<void>;
   preferences(): Promise<Preferences & { systemLocale: string }>;
   updatePreferences(patch: Partial<Preferences>): Promise<Preferences>;

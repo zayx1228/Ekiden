@@ -122,6 +122,7 @@ export function bundle(archive, patch) {
     "",
     "Ekiden distributes the runtime built by Electron, without further FFmpeg changes.",
     "The ffmpeg/ directory contains the unmodified Chromium source and license files.",
+    "The Electron patch is covered by LICENSE.electron.txt.",
     "From this directory, apply Electron's patch with the following command.",
     "git -C ffmpeg apply ../link_with_loader_path.patch",
     "",
@@ -137,6 +138,11 @@ export function bundle(archive, patch) {
   return archiveFiles([
     ...files.map((file) => ({ ...file, path: "ffmpeg/" + file.path })),
     { path: "link_with_loader_path.patch", mode: 0o644, bytes: patch },
+    {
+      path: "LICENSE.electron.txt",
+      mode: 0o644,
+      bytes: readFileSync(new URL("../desktop/LICENSE-ELECTRON.txt", import.meta.url)),
+    },
     { path: "README-Ekiden.md", mode: 0o644, bytes: Buffer.from(notes) },
   ]);
 }

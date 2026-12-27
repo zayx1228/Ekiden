@@ -4,12 +4,12 @@ Copyright 2026 Ekiden contributors
 Original Ekiden code and documentation are licensed under the Apache License,
 Version 2.0. Retain the notices and licenses for third-party work.
 
-Portions of the desktop window, protocol and preload implementation are
-adapted from OpenCode Desktop. See desktop/LICENSE-OPENCODE.txt.
-Lucide icons, agent identifiers and renderer components have separate terms.
-See desktop/LICENSE-LUCIDE.txt, desktop/LICENSE-AGENT-MARKS.txt and
-desktop/LICENSE-RENDERER.txt. Bundled fonts and PDF components include
-licenses under dist/desktop/fonts and dist/desktop/pdf-licenses.
+Portions of the window controls, renderer protocol, preload and file tree
+are adapted from OpenCode. See desktop/LICENSE-OPENCODE.txt.
+The letter badges are Ekiden artwork. See desktop/LICENSE-AGENT-MARKS.txt.
+The Lucide icons and renderer components have separate terms.
+See desktop/LICENSE-LUCIDE.txt and desktop/LICENSE-RENDERER.txt.
+Font and PDF notices are in dist/desktop/fonts and dist/desktop/pdf-licenses.
 The desktop package includes THIRD-PARTY-NOTICES.txt in its resources.
 Electron and Chromium notices accompany the runtime. Windows builds use
 the Microsoft ConPTY binaries distributed with node-pty. See
@@ -17,6 +17,9 @@ desktop/LICENSE-CONPTY.txt and node-pty/deps/winpty/LICENSE.
 Electron includes FFmpeg (https://ffmpeg.org/) under the GNU Lesser General
 Public License version 2.1 or later. See FFmpeg-source.tar.gz on the same
 release as the desktop binaries for the source, license texts, Electron
-patch and build information. These files retain their upstream licenses.
-Third-party product names and marks identify their respective owners.
-They are not part of the grant of rights in Ekiden.
+patch and build information. See desktop/LICENSE-ELECTRON.txt for the patch.
+Windows installers include NSIS plug-ins under separate terms. See
+desktop/LICENSE-INSTALLER.txt and the matching Windows-installer-source.tar.gz.
+Source archives in third_party retain their upstream licenses.
+Third-party names and trademarks belong to their respective owners. Ekiden
+is independent. Identifying compatible products implies no endorsement.

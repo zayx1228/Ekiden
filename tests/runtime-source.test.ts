@@ -14,6 +14,21 @@ it("requires a reviewed FFmpeg revision whenever Electron changes", () => {
   expect(() => checkRuntime("0.0.1")).toThrow("Review the FFmpeg");
 });
 
+it("keeps the source archive's Electron patch license in sync with the runtime", () => {
+  expect(readFileSync("desktop/LICENSE-ELECTRON.txt", "utf8")).toBe(
+    readFileSync("node_modules/electron/LICENSE", "utf8").replaceAll("\r", ""),
+  );
+});
+
+it("pins the reviewed installer sources to the packaging toolchain", () => {
+  expect(JSON.parse(readFileSync("package.json", "utf8")).devDependencies["electron-builder"]).toBe(
+    "26.15.7",
+  );
+  expect(hash("sha256", readFileSync("third_party/Windows-installer-source.tar.gz"))).toBe(
+    "5bb285b54569e853aace698beeec2b742e180177b965aa557c647849ec300031",
+  );
+});
+
 it("ignores Gitiles timestamp variations while pinning file name, permissions and content", () => {
   const original = archiveFiles([file]);
   const { files, digest } = sourceFiles(original);

@@ -367,8 +367,9 @@ function footer({ file, t }) {
         <div><b>${t("Project", "项目")}</b><a href="${repository}/discussions/categories/q-a">${t("Ask a question", "社区问答")}${icon(ArrowUpRight, 15)}</a>${footerLink("docs/COMPATIBILITY", "Compatibility", "兼容性")}${footerLink("CHANGELOG", "Changelog", "更新日志")}<a href="${repository}">GitHub ${icon(ArrowUpRight, 15)}</a></div>
         <div><b>${t("Trust", "隐私与安全")}</b>${footerLink("PRIVACY", "Privacy", "隐私说明")}${footerLink("SECURITY", "Report an issue privately", "私下报告安全问题")}<a href="LICENSE.txt">Apache 2.0</a></div>
       </nav>
-      <div class="credits"><a href="NOTICE.txt">© 2026 Ekiden contributors</a><a href="desktop/LICENSE-AGENT-MARKS.txt">${t("Agent icons", "Agent 图标许可")}</a>
-        <a href="${file("docs/MAINTAINERS")}">${t("Credits and licenses", "致谢与许可")}</a><a href="#main">${t("Back to top", "回到顶部")}${icon(ArrowUp, 16)}</a>
+      <p class="independence">${t("Ekiden is an independent project. Product names indicate compatibility only. Ekiden designed the letter badges. No endorsement is implied.", "Ekiden 是独立项目，产品名称仅用于说明兼容性。字母徽章由 Ekiden 自行设计，不代表厂商背书。")}</p>
+      <div class="credits"><a href="NOTICE.txt">© 2026 Ekiden contributors</a>
+        <a href="${file("docs/guide/licenses")}">${t("Credits and licenses", "致谢与许可")}</a><a href="#main">${t("Back to top", "回到顶部")}${icon(ArrowUp, 16)}</a>
       </div></footer>`;
 }
 

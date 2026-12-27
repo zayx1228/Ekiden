@@ -11,7 +11,8 @@ const marker = "<!-- ekiden-desktop -->";
 const installer = "Ekiden-windows-x64-setup.exe";
 const archives = ["Ekiden-windows-x64.zip", "Ekiden-macos-arm64.zip"];
 const source = "FFmpeg-source.tar.gz";
-const downloads = [installer, ...archives, source];
+const installerSource = "Windows-installer-source.tar.gz";
+const downloads = [installer, ...archives, source, installerSource];
 const files = [...downloads, "SHA256SUMS"];
 const repo = "repos/{owner}/{repo}";
 const releases = repo + "/releases";
@@ -74,6 +75,7 @@ export function releaseNotes(run: string, sha: string, data = releaseData(), sig
       : "Windows binaries are unsigned. Windows 版本暂未签名。",
     "macOS · Apple Silicon. Ad hoc signed, not notarized. 仅支持 Apple 芯片，使用临时签名，尚未公证。",
     `Electron includes [FFmpeg](https://ffmpeg.org/) under LGPL 2.1 or later. Download its source and Electron patch in ${source} below. Electron 内含采用 LGPL 2.1 或更高版本许可的 FFmpeg，源码与补丁见下方同名附件。`,
+    `For the Windows installer plug-ins StdUtils and Nsis7z, see ${installerSource} for source, licenses and build instructions. Windows 安装器插件的源码、许可及构建说明见该附件。`,
     "Check your download against SHA256SUMS before use. 运行或解压前请核对下载文件的 SHA-256。",
   ].join("\n\n");
 }
@@ -125,7 +127,7 @@ function complete(release: Release, digests?: Map<string, string>) {
   return files.every(
     (name) =>
       (!digests &&
-        (name === installer || name === source) &&
+        (name === installer || name === source || name === installerSource) &&
         !release.body?.includes(name) &&
         !release.assets.some((a) => a.name === name)) ||
       release.assets.some(

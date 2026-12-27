@@ -78,6 +78,6 @@ pnpm desktop
 
 [参与开发](./CONTRIBUTING.zh-CN.md) · [接入 Agent](./docs/ADAPTER_GUIDE.zh-CN.md) · [路线图](./docs/DEVELOPMENT_ROADMAP.zh-CN.md) · [问答区](https://github.com/zayx1228/Ekiden/discussions/categories/q-a) · [更新日志](./CHANGELOG.zh-CN.md)
 
-[隐私说明](./PRIVACY.zh-CN.md) · [安全与签名](./SECURITY.zh-CN.md) · [Apache 2.0](./LICENSE) · [第三方声明](./NOTICE)
+[隐私说明](./PRIVACY.zh-CN.md) · [安全与签名](./SECURITY.zh-CN.md) · [Apache 2.0](./LICENSE) · [致谢与许可](./docs/guide/licenses.zh-CN.md) · [版权声明](./NOTICE)
 
 Electron 包含 FFmpeg（LGPL 2.1 或更高版本）。对应源码与 Electron 补丁见[发布页](https://github.com/zayx1228/Ekiden/releases/latest)中的 `FFmpeg-source.tar.gz`。

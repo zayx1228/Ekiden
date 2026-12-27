@@ -1053,6 +1053,7 @@ export const english = {
   本版更新: "What’s new",
   查看历史版本: "View changelog",
   产品首页与手册: "Product site and guide",
+  致谢与许可: "Credits and licenses",
   前往下载页: "View downloads",
   "Electron 使用 FFmpeg（LGPL 2.1 或更高版本）。可在下载页获取对应源码与补丁。":
     "Electron uses FFmpeg under LGPL 2.1 or later. The downloads page includes the source and patch.",

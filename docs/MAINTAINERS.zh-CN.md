@@ -103,6 +103,8 @@ Linux 检查使用固定校验值的 Gitleaks 扫描当前受 Git 管理的快�
 
 构建时根据 esbuild 实际输入和已安装的生产依赖，在客户端资源目录生成 `THIRD-PARTY-NOTICES.txt`。新增依赖、原生组件、字体或第三方图片前请复查授权并保留原文。解包后用 `node scripts/check-package.mjs <目录>` 检查归档根目录、依赖声明、Electron 与 Chromium 许可、CLI 和终端组件。只在共享白名单配置打包范围，平台专用的纯排除规则可能误将整个工作目录打入包内。
 
+发布页还提供 `Windows-installer-source.tar.gz`，其中包含 [Windows 安装器插件源码](../third_party/README.md)。升级 electron-builder 时，先比对安装器内的插件与上游发布文件，核对许可，再同步更新对应源码包和校验值。便携版 ZIP 无需运行安装器。
+
 发布任务生成 `FFmpeg-source.tar.gz`，含 Chromium 对应的 FFmpeg 源码、Electron 补丁和说明。升级 Electron 时核对 [Electron DEPS](https://github.com/electron/electron/blob/v44.9.1/DEPS)、[Chromium DEPS](https://chromium.googlesource.com/chromium/src/+/refs/tags/152.0.7977.167/DEPS) 和 [Electron 补丁清单](https://github.com/electron/electron/tree/v44.9.1/patches/ffmpeg)，更新并复核 `scripts/runtime-source.mjs`，验证归档与补丁可应用。保留 LGPL 文本、动态库与上游声明。第三方标识仅用于识别对应服务，不能暗示背书。核对各品牌当前使用要求。
 
 ### Windows 代码签名
@@ -112,19 +114,19 @@ Linux 检查使用固定校验值的 Gitleaks 扫描当前受 Git 管理的快�
 1. 获批后，按[官方说明](https://docs.signpath.io/trusted-build-systems/github)只为当前仓库接入 GitHub。限制签名来源为经过审查的 main 分支 Desktop 工作流，并启用人工审批。更新[代码签名政策](../SECURITY.zh-CN.md#代码签名政策)及项目首页的基金会署名。
 2. 将 `.github/signpath/windows-inner.xml` 和 `.github/signpath/windows-installer.xml` 导入 SignPath，配置标识使用去掉扩展名的文件名。两份配置按文件名、Ekiden 产品名及四段版本号严格匹配。不要代签第三方组件。
 3. 把提交者的 `SIGNPATH_API_TOKEN` 放在仓库 Actions Secret 中，配置变量 `SIGNPATH_ORGANIZATION_ID`、`SIGNPATH_PROJECT_SLUG`、`SIGNPATH_SIGNING_POLICY_SLUG`。审批人的凭据独立保存。在同一份经过审查的提交中，给 `.github/workflows/build-desktop.yml` 的 `package` 任务恢复 `needs: check`，把 `check` 的 `smoke_in_package` 设为 `false`，并将 `desktop.yml` 中的 `WINDOWS_SIGNING` 切换为 `signpath`。签名前会确认所依赖的检查任务已通过。
-4. 先共同审批主程序和卸载程序，再审批重新打包的安装程序。参考 [Orca](https://github.com/stablyai/orca/blob/main/.github/workflows/release-cut.yml) 的做法，Ekiden 在 NSIS 嵌入卸载程序前将它提取出来。每次审批最多等待一小时。超时、缺少凭据、发布者不符、签名无效或缺少时间戳都会阻止发布。重跑前先核实已有请求，避免重复审批。
+4. 先共同审批主程序和卸载程序，再审批重新打包的安装程序。参考 [Orca](https://github.com/stablyai/orca/blob/32c74c490d6ff2422a58ea2925d092b34466a588/.github/workflows/release-cut.yml) 的做法，Ekiden 在 NSIS 嵌入卸载程序前将它提取出来。每次审批最多等待一小时。超时、缺少凭据、发布者不符、签名无效或缺少时间戳都会阻止发布。重跑前先核实已有请求，避免重复审批。
 
 ## 上游复用
 
 - Inter、Noto Sans SC 和 JetBrains Mono 从客户端本地加载。字体许可位于 `dist/desktop/fonts`。数据联动通过 @xmldom/xmldom 处理 XML，通过 fflate 写入 PPTX。
-- Office 预览使用 yauzl 读取选定的压缩包条目。PDF.js 使用随客户端打包的工作线程、字符映射和标准字体。相关许可位于 `dist/desktop/pdf-licenses`。
+- Office 预览使用 yauzl 读取选定的压缩包条目。PDF.js 使用本地工作线程、字符映射、系统字体及两套随附的后备字体（FoxitSymbol 与 FoxitDingbats）。相关许可位于 `dist/desktop/pdf-licenses`。
 - 侧栏、导航和输入框使用随应用打包的 Lucide 图标。 [Lucide 许可](../desktop/LICENSE-LUCIDE.txt)
-- 巡航小马和山路是本地矢量绘图，鞍布使用随应用打包的 [Agent 标识及来源说明](../desktop/LICENSE-AGENT-MARKS.txt)。
-- OpenCode Desktop 使用 Electron。移植了 Windows/macOS 原生窗口控制、本地 renderer 协议和隔离的 preload 设计，改为固定资源白名单和本项目的 IPC 方法。Windows 打包沿用相同的 `electron-builder`。源提交为 `da5e8f154c3dd382ac84016bd6efefdeb9ca3f47`，上游许可随程序打包。 [OpenCode 窗口实现](https://github.com/anomalyco/opencode/tree/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/desktop/src/main/windows) · [MIT 许可](../desktop/LICENSE-OPENCODE.txt)
+- 巡航小马和山路是本地矢量绘图，鞍布、模型选择器和官网使用同一套 [Ekiden 字母徽章](../desktop/LICENSE-AGENT-MARKS.txt)。
+- OpenCode Desktop 使用 Electron。移植了 Windows/macOS 原生窗口控制、本地 renderer 协议和[隔离的 preload 设计](https://github.com/anomalyco/opencode/blob/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/desktop/src/preload/index.ts)，改为固定资源白名单和本项目的 IPC 方法。Windows 打包沿用相同的 `electron-builder`。源提交为 `da5e8f154c3dd382ac84016bd6efefdeb9ca3f47`，上游许可随程序打包。 [OpenCode 窗口实现](https://github.com/anomalyco/opencode/tree/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/desktop/src/main/windows) · [MIT 许可](../desktop/LICENSE-OPENCODE.txt)
 - 文件审查参考 [Codex 的改动审查](https://learn.chatgpt.com/docs/code-review)，提交浏览和分支比较参考 [VS Code 的历史视图](https://code.visualstudio.com/docs/sourcecontrol/history)。
-- 文件浏览器适配 OpenCode 的惰性目录加载、折叠缓存和过期请求处理。消息与文件内容复用 Markdown-it 和 Highlight.js，Git 图谱从 `git log --topo-order` 的父提交列表生成 SVG 连线。 [OpenCode 文件树](https://github.com/anomalyco/opencode/blob/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/app/src/workspaces/files/tree-store.ts) · [Markdown-it](https://github.com/markdown-it/markdown-it) · [Highlight.js](https://github.com/highlightjs/highlight.js) · [Git log](https://git-scm.com/docs/git-log)
+- 文件浏览器适配 OpenCode 的惰性目录加载、折叠缓存和过期请求处理。消息与文件内容复用 Markdown-it 和 Highlight.js，Git 图谱从 `git log --topo-order` 的父提交列表生成 SVG 连线。 [OpenCode 文件树](https://github.com/anomalyco/opencode/blob/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/app/src/workspaces/files/tree-store.ts) · [目录状态机](https://github.com/anomalyco/opencode/blob/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/app/src/workspaces/files/tree-machine.ts) · [Markdown-it](https://github.com/markdown-it/markdown-it) · [Highlight.js](https://github.com/highlightjs/highlight.js) · [Git log](https://git-scm.com/docs/git-log)
 - 文本编辑使用 CodeMirror 6。内置终端沿用 OpenCode 的 PTY 接口设计，复用 xterm.js 与 Microsoft node-pty 的 Windows ConPTY。 [CodeMirror](https://codemirror.net/) · [OpenCode PTY](https://github.com/anomalyco/opencode/blob/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47/packages/core/src/pty/pty.node.ts) · [node-pty Electron 示例](https://github.com/microsoft/node-pty/tree/main/examples/electron)
-- T3 Code 的客户端使用它自己的 RPC 合约连接工作区后端。Orca 的工作区和 Agent 会话由它自己的桌面运行时管理。两者适合参考工作区和任务导航。 [T3 Code 架构](https://github.com/pingdotgg/t3code/blob/main/docs/internals/overview.md) · [Orca 工作区](https://github.com/stablyai/orca)
+- T3 Code 的客户端使用它自己的 RPC 合约连接工作区后端。Orca 的工作区和 Agent 会话由它自己的桌面运行时管理。两者适合参考工作区和任务导航。 [T3 Code 架构](https://github.com/pingdotgg/t3code/blob/c577f01949761a1c1d3b49a9544f58fede185c61/docs/internals/01_architecture.md) · [Orca 工作区](https://github.com/stablyai/orca)
 
 ## 运行限制
 

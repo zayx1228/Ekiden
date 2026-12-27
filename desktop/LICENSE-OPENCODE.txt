@@ -1,3 +1,13 @@
+OpenCode portions adapted for Ekiden
+https://github.com/anomalyco/opencode/tree/da5e8f154c3dd382ac84016bd6efefdeb9ca3f47
+
+Ekiden adapts the window controls and renderer protocol in
+packages/desktop/src/main/windows, the isolated bridge in
+packages/desktop/src/preload/index.ts and the directory loading lifecycle
+in packages/app/src/workspaces/files/{tree-store,tree-machine}.ts.
+
+Upstream license
+
 MIT License
 
 Copyright (c) 2025 opencode

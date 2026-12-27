@@ -131,6 +131,11 @@ it("gates paired desktop releases on offline tests on every shipping platform an
     (row: { platform: string }) => row.platform,
   );
   expect(platforms.sort()).toEqual(["macos-arm64", "windows-x64"]);
+  expect(
+    desktop.jobs.publish.steps.some((s: { run?: string }) =>
+      s.run?.includes("cp third_party/Windows-installer-source.tar.gz packages/"),
+    ),
+  ).toBe(true);
   const downloads = desktop.jobs.publish.steps.filter((s: { uses?: string }) =>
     s.uses?.startsWith("actions/download-artifact@"),
   );

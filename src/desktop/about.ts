@@ -14,6 +14,7 @@ const requiredAssets = [
   "Ekiden-macos-arm64.zip",
   "SHA256SUMS",
   "FFmpeg-source.tar.gz",
+  "Windows-installer-source.tar.gz",
 ];
 const semver = /^(?:0|[1-9]\d{0,14})(?:\.(?:0|[1-9]\d{0,14})){2}$/;
 const buildSchema = z
@@ -199,13 +200,14 @@ export async function dataOverview(
 
 /** The renderer chooses a resource, never an arbitrary path or URL. */
 export function guideEntry(name: unknown, language: "en" | "zh-CN") {
-  const key = z.enum(["manual", "setup", "privacy", "security", "changes"]).parse(name);
+  const key = z.enum(["manual", "setup", "privacy", "security", "changes", "licenses"]).parse(name);
   const file = {
     manual: "index",
     setup: "docs/guide/quickstart",
     privacy: "PRIVACY",
     security: "SECURITY",
     changes: "CHANGELOG",
+    licenses: "docs/guide/licenses",
   }[key];
   return file + (language === "en" ? "" : ".zh-CN") + ".html";
 }

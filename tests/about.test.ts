@@ -38,6 +38,7 @@ function release(n = 13, version = build.version) {
       "Ekiden-macos-arm64.zip",
       "SHA256SUMS",
       "FFmpeg-source.tar.gz",
+      "Windows-installer-source.tar.gz",
     ].map((name) => ({
       name,
       state: "uploaded",
@@ -198,6 +199,8 @@ it("exposes only fixed local resources and database totals without account names
   expect(guideEntry("setup", "en")).toBe("docs/guide/quickstart.html");
   expect(guideEntry("setup", "zh-CN")).toBe("docs/guide/quickstart.zh-CN.html");
   expect(guideEntry("privacy", "zh-CN")).toBe("PRIVACY.zh-CN.html");
+  expect(guideEntry("licenses", "en")).toBe("docs/guide/licenses.html");
+  expect(guideEntry("licenses", "zh-CN")).toBe("docs/guide/licenses.zh-CN.html");
   for (const input of ["../file", "https://other.example", "__proto__", {}, null])
     expect(() => guideEntry(input, "en")).toThrow();
   const dir = mkdtempSync(join(tmpdir(), "ekiden-summary-"));
