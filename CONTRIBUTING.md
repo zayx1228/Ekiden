@@ -68,7 +68,7 @@ Prefer a reviewed PR for changes to release permissions, state migrations and ag
 
 - Run `pnpm guard:install` once per clone to enable a local pre-push hook. It preserves custom hooks. If one exists, review and integrate [the script](./scripts/pre-push.sh) manually.
 - For a direct push, commit first and run `pnpm verify:main` in a clean checkout. This checks the runtime, builds once, runs desktop acceptance on Windows and macOS, exercises the examples and runs the full checks. The supervisor tests reuse that build. A standalone `pnpm test` reads the source tree even if an older build exists. A new verification invalidates the previous result. The hook rejects deletion, non-fast-forward updates and commits without the matching successful result. Topic branches are unaffected.
-- The [public repository’s ruleset](https://github.com/zayx1228/Ekiden/rules/30618199) blocks force pushes to `main` for everyone, including administrators. The local hook applies only to this clone. For additional protection, require the `Verify linux` PR job, resolved conversations and a ban on deletions. Keep release-only jobs off the PR list.
+- Only @zayx1228 can [push or merge into `main`](https://github.com/zayx1228/Ekiden/rules/30618938). Open a PR for [owner review](./docs/CODEOWNERS). New changes to the diff dismiss prior approvals. A [separate rule](https://github.com/zayx1228/Ekiden/rules/30618199) blocks force pushes and deletion of `main` for everyone, including the owner.
 
 ## References and attribution
 

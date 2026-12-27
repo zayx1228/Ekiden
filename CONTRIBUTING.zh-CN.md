@@ -57,7 +57,7 @@ pnpm test:examples
 
 - 每份克隆可运行一次 `pnpm guard:install` 安装推送检查。已有自定义钩子会保留，请先审阅[脚本](./scripts/pre-push.sh)再手动集成。
 - 直接推送前先提交，再在干净的工作区运行 `pnpm verify:main`。它依次检查环境、构建一次、执行桌面验收（Windows 和 macOS）、示例及全套检查。守护进程测试复用本次构建，单独跑 `pnpm test` 时仍从源码启动。再次验证会让旧结果失效。钩子拦截删除、非快进更新和未通过检查的提交，其他分支照常使用。
-- [公开仓库的保护规则](https://github.com/zayx1228/Ekiden/rules/30618199)禁止强制推送到 `main`，管理员也没有豁免。推送钩子仅在安装它的克隆中生效。如需进一步保护，可要求 PR 通过 `Verify linux` 检查、解决所有讨论并禁止删除分支。仅在发布时运行的任务不应设为 PR 必需检查。
+- 只有 @zayx1228 可以[直接推送或合并到 `main`](https://github.com/zayx1228/Ekiden/rules/30618938)。请提交 PR，由[仓库所有者](./docs/CODEOWNERS)审核。PR 的改动内容更新后，之前的批准会失效。[另一条保护规则](https://github.com/zayx1228/Ekiden/rules/30618199)禁止所有人强推或删除 `main`，仓库所有者也不例外。
 
 ## 归属与许可
 
