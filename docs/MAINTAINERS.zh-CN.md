@@ -37,7 +37,7 @@ try {
 
 ## 离线产品站
 
-在源码目录运行 `pnpm site:build`，打开 `build/site/index.zh-CN.html` 或 `build/site/index.html`。两者均可直接从磁盘浏览。分发时请保留完整目录。桌面客户端的 `resources/guide` 包含同一套文件。如需下载离线站点，请在 `main` 上[单独手动运行 Check](#桌面发布)。只有这种运行方式会上传 `ekiden-guide` 制品，保留 7 天。站点构建与部署独立，仅在确认公开后将公开版站点部署到 Pages。
+在源码目录运行 `pnpm site:build`，打开 `build/site/index.zh-CN.html` 或 `build/site/index.html`。两者均可直接从磁盘浏览。分发时请保留完整目录。桌面客户端的 `resources/guide` 包含同一套文件。如需下载离线站点，请在 `main` 上[单独手动运行 Check](#桌面发布)。只有这种运行方式会上传 `ekiden-guide` 制品，保留 7 天。更新[官网](https://zayx1228.github.io/Ekiden/index.zh-CN.html)时，在公开仓库的 `main` 分支上手动运行 [Publish website](https://github.com/zayx1228/Ekiden/actions/workflows/pages.yml)。工作流只将 `build/site` 部署到 GitHub Pages。发布后请检查两种语言的页面及下载链接。
 
 直接修改仓库里的[产品站源码](../site/home.mjs)、操作手册和[案例库](../examples/README.zh-CN.md)。将成对的新页面和已获授权的资源加入 [manual.mjs](../site/manual.mjs) 清单。修改 Agent 注册表后运行 `pnpm docs:compat`。构建时会检查本地链接、锚点、标签、资源文件和外部资源引用。
 

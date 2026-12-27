@@ -37,7 +37,7 @@ try {
 
 ## Offline product site
 
-Run `pnpm site:build` in the checkout and open `build/site/index.html` or `build/site/index.zh-CN.html`. Both work from disk. Distribute the complete directory. The desktop app includes the same files under `resources/guide`. To download the site as an artifact, [run Check manually](#desktop-releases) on `main`. Only this standalone run saves `ekiden-guide` for seven days. The website build is independent of deployment. Publish only an approved public build to Pages.
+Run `pnpm site:build` in the checkout and open `build/site/index.html` or `build/site/index.zh-CN.html`. Both work from disk. Distribute the complete directory. The desktop app includes the same files under `resources/guide`. To download the site as an artifact, [run Check manually](#desktop-releases) on `main`. Only this standalone run saves `ekiden-guide` for seven days. To update the [website](https://zayx1228.github.io/Ekiden/), run [Publish website](https://github.com/zayx1228/Ekiden/actions/workflows/pages.yml) manually on the public repository’s `main` branch. It deploys only `build/site` to GitHub Pages. Check both languages and a download link after publishing.
 
 Edit the [site sources](../site/home.mjs), user guides and [case library](../examples/README.md) in the repository. The generator uses an explicit list in [manual.mjs](../site/manual.mjs). Add paired pages and licensed assets there. Run `pnpm docs:compat` after changing the adapter registry. The build checks local URLs, anchors, labels, assets and external resource restrictions.
 

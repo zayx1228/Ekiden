@@ -1,9 +1,9 @@
+import { readFileSync } from "node:fs";
 import {
   ArrowRight,
   ArrowUpRight,
   ArrowUp,
   GitBranch,
-  GitCommitHorizontal,
   Check,
   Download,
   Flag,
@@ -15,22 +15,32 @@ import {
   Laptop,
   X,
   MessagesSquare,
-  UserRound,
   CircleAlert,
   Clock3,
 } from "lucide";
 import { screenshots, srcset } from "./screenshots.mjs";
 import { documentPage, download, escape, icon, language, repository } from "./shared.mjs";
 
-function conversation({ t, zh }) {
-  const image = "docs/assets/branch-" + (zh ? "zh-CN" : "en") + ".png";
-  const { width, height } = screenshots.get(image);
-  return `<a class="hero__art" href="${image}" aria-label="${t("Open full conversation screenshot", "查看完整对话截图")}">
-    <img src="${image}" srcset="${srcset(image)}"
-      sizes="(max-width: 680px) calc(89vw - 28px), (max-width: 999px) min(100vw - 176px, 80svh - 48px), min(46vw, 657px)"
-      width="${width}" height="${height}" fetchpriority="high"
-      alt="${t("Codex and OpenCode discuss search performance. The next message goes back to Codex.", "Codex 和 OpenCode 在同一段对话里讨论搜索性能，下一条消息将交回 Codex。")}">
-  </a>`;
+// Embed the desktop symbols once so the same links work from disk and Pages.
+const marks = readFileSync("desktop/agent-marks.svg", "utf8").replace(
+  "<svg ",
+  '<svg aria-hidden="true" width="0" height="0" class="symbols" ',
+);
+function mark(id) {
+  return `<svg aria-hidden="true" width="26" height="26"><use href="#${id}"/></svg>`;
+}
+function agents({ t, file }) {
+  const tools = [
+    ["codex", "Codex"],
+    ["opencode", "OpenCode"],
+    ["claude", "Claude"],
+    ["gemini", "Gemini CLI"],
+    ["cursor", "Cursor"],
+  ];
+  return `<a class="agents" href="${file("docs/COMPATIBILITY")}">
+      ${tools.map(([id, name]) => `<span>${mark(id)}${name}</span>`).join("")}
+      <span>${t("All agents", "全部 Agent")}${icon(ArrowRight, 16)}</span>
+    </a>`;
 }
 
 function tour({ t, zh, file }) {
@@ -93,8 +103,8 @@ function tour({ t, zh, file }) {
   ];
   return `<section class="section tour" id="tour" aria-labelledby="tour-h">
     <div class="wrap">
-      <h2 id="tour-h">${t("Desktop features", "工作台功能")}</h2>
-      <div class="tour-links" role="tablist" aria-label="${t("Desktop features", "工作台功能")}">${pages
+      <h2 id="tour-h">${t("Inside the workspace", "工作台一览")}</h2>
+      <div class="tour-links" role="tablist" aria-label="${t("Inside the workspace", "工作台一览")}">${pages
         .map(
           ({ key, title, glyph }, i) =>
             `<button type="button" role="tab" id="tab-${key}" aria-controls="panel-${key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(glyph, 17)}${title}</button>`,
@@ -104,12 +114,9 @@ function tour({ t, zh, file }) {
         .map(({ key, title, copy, image, dark, alt, action, recording }, i) => {
           const original = "docs/assets/" + image;
           const { width, height } = screenshots.get(original);
-          const sizes =
-            "(max-width: 680px) 89vw, (max-width: 999px) calc(100vw - 128px), min(52vw, 737px)";
+          const sizes = "min(90vw, 900px)";
           return `<div class="tour-panel" role="tabpanel" tabindex="0" id="panel-${key}" aria-labelledby="tab-${key}"${i ? " hidden" : ""}>
-          <div class="split">
           <div class="tour-copy">
-            <h3>${title}</h3>
             <p>${copy}</p>
             <a class="inline" href="${file("docs/guide/" + key)}">${action}${icon(ArrowRight, 16)}</a>
             ${recording ? playback(t, recording, title) : ""}
@@ -118,7 +125,6 @@ function tour({ t, zh, file }) {
             <picture>${dark ? `<source media="(prefers-color-scheme: dark)" data-original="docs/assets/${dark}" srcset="${srcset("docs/assets/" + dark)}" sizes="${sizes}">` : ""}
             <img width="${width}" height="${height}" src="${original}" srcset="${srcset(original)}" sizes="${sizes}" loading="lazy" alt="${alt}"></picture>
           </a>
-          </div>
         </div>`;
         })
         .join("")}
@@ -126,8 +132,8 @@ function tour({ t, zh, file }) {
   </section>`;
 }
 
-function playback(t, file, label) {
-  return `<a class="btn secondary" href="docs/assets/${file}" data-demo="docs/assets/${file}" data-title="${label}">${icon(Play, 16)}${t("Watch demo", "观看演示")}</a>`;
+function playback(t, file, label, action = t("Watch demo", "观看演示")) {
+  return `<a class="btn secondary" href="docs/assets/${file}" data-demo="docs/assets/${file}" data-title="${label}">${icon(Play, 16)}${action}</a>`;
 }
 
 function player({ t }) {
@@ -142,24 +148,24 @@ function accounts({ t, file }) {
   const choices = [
     [t("Both available", "均可用"), t("Codex A reviews the change.", "Codex A 负责本次审查。")],
     [
-      t("A at limit", "A 已触限"),
-      t("Codex B takes the review with the same role model.", "Codex B 用相同的角色模型接手审查。"),
+      t("A at limit", "A 已用完"),
+      t("Codex B takes over with the same review model.", "Codex B 沿用原来的模型，接手审查。"),
     ],
     [
-      t("Both at limit", "均已触限"),
+      t("Both at limit", "均已用完"),
       t("ZCode takes the review with its own model settings.", "ZCode 按自己的模型设置接手审查。"),
     ],
   ];
-  return `<section class="section relay" id="accounts" aria-labelledby="relay-h"><div class="wrap split">
+  return `<section class="section relay" id="accounts" aria-labelledby="relay-h"><div class="wrap">
     <div class="relay-info">
-      <h2 id="relay-h">${t("Agent accounts", "Agent 多账号接力")}</h2>
+      <h2 id="relay-h">${t("Who takes the next turn?", "下一棒交给谁？")}</h2>
       <p>${t(
         "At a confirmed limit, Ekiden tries your other accounts if it’s safe to retry. When all run out, the next agent takes over.",
         "确认额度耗尽且能安全重试后，Ekiden 先换用同一 Agent 的其他账号，用完再交给候补 Agent。",
       )}</p>
       <p>${t(
-        "In Mad Run, a recovered favorite gets priority at the next eligible stage. The current agent can finish its work.",
-        "疯跑模式会让当前 Agent 做完手头的工作。首选账号恢复后，下一次有合适的任务就会优先交给它。",
+        "Try changing the limits on the two Codex accounts to see who reviews the code.",
+        "试着切换两个 Codex 账号的额度状态，看看谁会接手这次代码审查。",
       )}</p>
       <a class="inline" href="${file("docs/guide/accounts")}">${t("Set the account order", "设置接力顺序")}${icon(ArrowRight)}</a>
       ${playback(t, "failover.gif", t("Account failover", "多账号接力"))}
@@ -172,8 +178,8 @@ function accounts({ t, file }) {
         ${["Codex A", "Codex B", "ZCode"]
           .map(
             (name, i) => `<li data-state="${["limited", "current", "next"][i]}">
-          <span class="sequence">${icon(UserRound, 18)}</span><strong>${name}</strong>
-          <span class="limited">${icon(CircleAlert, 15)}${t("At limit", "已触限")}</span><span class="current">${icon(Check, 16)}${t("Reviewing", "审查中")}</span><span class="next">${icon(Clock3, 15)}${t("Backup", "候补")}</span>
+          <span class="sequence">${mark(i === 2 ? "zcode" : "codex")}</span><strong>${name}</strong>
+          <span class="limited">${icon(CircleAlert, 15)}${t("At limit", "额度用完")}</span><span class="current">${icon(Check, 16)}${t("Reviewing", "审查中")}</span><span class="next">${icon(Clock3, 15)}${t("Backup", "候补")}</span>
         </li>`,
           )
           .join("")}
@@ -197,7 +203,7 @@ function evidence({ t, file }) {
     [6, "Local commits", "个本地提交"],
     [1, "Blocked review", "次审查拦截"],
   ];
-  return `<section id="case" class="section evidence" data-scroll-moment="line-carries-colour" aria-labelledby="case-h">
+  return `<section id="case" class="section evidence" aria-labelledby="case-h">
     <div class="wrap">
       <div class="case-copy">
         <h2 id="case-h">${t("Built with Ekiden", "用 Ekiden 开发 Ekiden")}</h2>
@@ -214,7 +220,7 @@ function evidence({ t, file }) {
         ${results
           .map(
             (
-              [, en, cn],
+              [en, cn],
               index,
             ) => `<g transform="translate(${20 + 110 * index},18)"><title>${index + 1} · ${t(en, cn)}</title>
           <circle r="12" fill="#0e2e4c" stroke="#7ad8ff" stroke-width="2"/>
@@ -227,7 +233,7 @@ function evidence({ t, file }) {
           <path d="M-5 0H5" stroke="#ffbd88" stroke-width="2.2" stroke-linecap="round"/>
         </g>
       </svg>
-      <div class="rounds" role="list" aria-label="${t("Changes by round", "每轮提交")}">${results.map(([en, cn], i) => `<div role="listitem">${icon(GitCommitHorizontal, 18)}<code>${t("Round " + (i + 1), "第 " + (i + 1) + " 轮")}</code>${t(en, cn)}</div>`).join("")}</div>
+      <div class="rounds" role="list" aria-label="${t("Changes by round", "每轮提交")}">${results.map(([en, cn], i) => `<div role="listitem"><span>${t("Round " + (i + 1), "第 " + (i + 1) + " 轮")}</span>${t(en, cn)}</div>`).join("")}</div>
       </div>
       <a href="${file("examples/self-development")}" class="inline">${t("Review each round", "逐轮查看结果")}${icon(ArrowRight)}</a>
     </div>
@@ -237,10 +243,10 @@ function evidence({ t, file }) {
 function faq({ t, file }) {
   const questions = [
     [
-      "How many agents?",
+      "How many agents do I need?",
       "需要几个 Agent？",
-      "Start with Git and one signed-in agent.",
-      "装好 Git，登录一个 Agent 就能开始。",
+      "Start with Git and one signed-in agent. Add other tools through the Agent Client Protocol (ACP).",
+      "装好 Git，登录一个 Agent 就能开始。还可以通过 Agent Client Protocol（ACP）接入其他工具。",
       "docs/COMPATIBILITY",
       "Check compatibility",
       "查看兼容性",
@@ -282,9 +288,9 @@ function faq({ t, file }) {
       "查看更新日志",
     ],
   ];
-  return `<section class="section faq" id="questions" aria-labelledby="faq-h"><div class="wrap split">
-    <div><h2 id="faq-h">${t("Questions about Ekiden", "常见问题")}</h2>
-    <a class="btn primary" href="${file("docs/guide/troubleshooting")}">${t("Open troubleshooting guide", "打开排障指南")}${icon(ArrowRight, 16)}</a></div>
+  return `<section class="section faq" id="questions" aria-labelledby="faq-h"><div class="wrap">
+    <div><h2 id="faq-h">${t("Common questions", "常见问题")}</h2>
+    <a class="inline" href="${file("docs/guide/troubleshooting")}">${t("Open troubleshooting guide", "打开排障指南")}${icon(ArrowRight, 16)}</a></div>
     <div class="answers">${questions
       .map(
         ([q, cn, answer, translation, path, action, cnAction], i) =>
@@ -336,8 +342,8 @@ function downloads({ t, file }, version) {
     ],
   ];
   return `<section id="download" class="closing" aria-labelledby="download-h"><div class="wrap">
-    <div class="packages"><div class="close-type"><h2 id="download-h">${t("Desktop downloads", "桌面客户端下载")}</h2>
-    <a class="btn primary" href="${download}">${t("Download Ekiden", "下载 Ekiden")} ${icon(ArrowUpRight, 16)}</a></div>
+    <div class="packages"><div class="close-type"><h2 id="download-h">${t("Get Ekiden", "下载 Ekiden")}</h2>
+    <a class="btn primary" href="${download}">${t("Latest release", "最新发布")} ${icon(ArrowUpRight, 16)}</a></div>
     <p class="platforms-intro">${t("Guide for", "适用于")} v${escape(version)} · ${t("Check each download against SHA256SUMS from the same release.", "请用同一正式版的 SHA256SUMS 核对下载文件。")} <a href="${file("docs/guide/quickstart")}#${t("installation", "安装与登录")}">${t("Installation guide", "安装指南")} ${icon(ArrowRight, 15)}</a></p>
     <div class="platforms" data-ui="install-options" role="group" aria-label="${t("Choose your platform", "选择安装平台")}">${options
       .map(
@@ -361,37 +367,33 @@ function footer({ file, t }) {
         <div><b>${t("Project", "项目")}</b><a href="${repository}/discussions/categories/q-a">${t("Ask a question", "社区问答")}${icon(ArrowUpRight, 15)}</a>${footerLink("docs/COMPATIBILITY", "Compatibility", "兼容性")}${footerLink("CHANGELOG", "Changelog", "更新日志")}<a href="${repository}">GitHub ${icon(ArrowUpRight, 15)}</a></div>
         <div><b>${t("Trust", "隐私与安全")}</b>${footerLink("PRIVACY", "Privacy", "隐私说明")}${footerLink("SECURITY", "Report an issue privately", "私下报告安全问题")}<a href="LICENSE.txt">Apache 2.0</a></div>
       </nav>
-      <div class="credits"><a href="NOTICE.txt">© 2026 Ekiden contributors</a>
+      <div class="credits"><a href="NOTICE.txt">© 2026 Ekiden contributors</a><a href="desktop/LICENSE-AGENT-MARKS.txt">${t("Agent icons", "Agent 图标许可")}</a>
         <a href="${file("docs/MAINTAINERS")}">${t("Credits and licenses", "致谢与许可")}</a><a href="#main">${t("Back to top", "回到顶部")}${icon(ArrowUp, 16)}</a>
       </div></footer>`;
 }
 
 export function home(zh, { version }) {
   const locale = language(zh);
-  const { file, t } = locale;
-  const heading = t("One desktop for coding agents", "让多位 Agent 在 Ekiden 接力");
+  const { t } = locale;
+  const heading = t("One conversation for your coding agents", "让编程 Agent 在同一段对话里接力");
   const lead = t(
-    "Pass a task from Codex to OpenCode in one chat. Set a time window for Autopilot and choose which account takes over at the limit.",
-    "在同一个对话里，让 Codex 规划，交给 OpenCode 实施。设好时长开启自主巡航，账号额度用完时由备用账号接力。",
+    "Plan with one agent, build with another and switch back for review. Ekiden keeps it all in one open-source desktop app.",
+    "Ekiden 是编程 Agent 的开源桌面工作台。<br>让一个规划，另一个写代码，再切回来审查。",
   );
   const body = `<main id="main">
-    <section class="hero hero-split" data-enter aria-labelledby="hero-h">
-    <div class="wrap">
-    <div class="hero-text split">
-      <div class="hero__copy">
-        <p class="version">${t("Ekiden", "桌面版")} v${escape(version)}</p>
-        <h1 id="hero-h">${t("One desktop for<br><em>coding agents</em>", "让多位 Agent<br><em>在 Ekiden 接力</em>")}</h1>
+    ${marks}
+    <section class="hero" aria-labelledby="hero-h">
+      <img class="landscape" src="docs/assets/ekiden-relay.webp" width="1942" height="809" fetchpriority="high" alt="${t("Two runners pass a red sash beside a lake in a Japanese ekiden relay.", "湖边的驿传接力赛，两位跑者正交接红色绶带。")}">
+      <div class="wrap">
+        <h1 id="hero-h">${t("Your coding agents,<br>one conversation.", "换个 Agent，<br>接着上次的对话。")}</h1>
         <p class="hero__lead">${lead}</p>
         <div class="btn-row">
           <a class="btn primary" href="#download">${icon(Download, 17)}${t("Download Ekiden", "下载 Ekiden")}</a>
-          <a class="btn secondary" href="${file("docs/guide/quickstart")}">${t("Read setup steps", "查看安装步骤")}${icon(ArrowRight, 16)}</a>
+          ${playback(t, "handoff.gif", t("Switch agents", "切换 Agent"), t("Watch a handoff", "观看交接演示"))}
         </div>
-        <p class="hero__proof">${t("Windows x64 · Apple silicon · Linux from source", "Windows x64 · Apple 芯片 Mac · Linux 源码构建")}</p>
       </div>
-      ${conversation(locale)}
-    </div>
-    </div>
     </section>
+    ${agents(locale)}
     ${tour(locale)}
     ${accounts(locale)}
     ${evidence(locale)}
@@ -401,7 +403,7 @@ export function home(zh, { version }) {
   ${player(locale)}`;
   return documentPage(locale, {
     title: "Ekiden · " + heading,
-    description: lead,
+    description: lead.replace("<br>", ""),
     peer: language(!zh).file("index"),
     home: true,
     body,

@@ -3,23 +3,21 @@
   const all = (q, el = document) => Array.from(el.querySelectorAll(q));
   const one = (q, el = document) => el.querySelector(q);
   const zh = document.documentElement.lang === "zh-CN";
-  const hero = one(".hero[data-enter]");
-  if (hero && !location.hash && !window.scrollY) {
-    document.documentElement.classList.add("m-enter");
-  }
-  // Show one review sweep when the record is visible. Scrolling back up
-  // never rewinds the chart or hides a focused commit.
-  const summary = one(".run-summary");
-  if (summary && "IntersectionObserver" in window) {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.intersectionRatio < 0.25) return;
-        observer.disconnect();
-        summary.classList.add("reviewed");
-      },
-      { threshold: 0.25 },
-    );
-    observer.observe(summary);
+  // Animate only visible content. With JS off, everything stays in its final position.
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  if (motion.matches && "IntersectionObserver" in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        if (!motion.matches) continue;
+        entry.target.classList.add("in-view");
+      }
+    });
+    for (const item of all(
+      ".agents span, .tour h2, .tour-links, .relay-info, .account-demo, .case-copy, .run-summary, .faq h2, .answers, .packages, .footer-columns",
+    ))
+      observer.observe(item);
   }
   const closeMenus = (event) => {
     for (const menu of all(".nav details[open]")) {

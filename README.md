@@ -7,6 +7,7 @@
 <p align="center"><strong>Switch coding agents without starting the conversation over.</strong></p>
 
 <p align="center">
+  <a href="https://zayx1228.github.io/Ekiden/">Website</a> &nbsp; · &nbsp;
   <a href="https://github.com/zayx1228/Ekiden/releases/latest"><strong>Download for Windows &amp; macOS</strong></a> &nbsp; · &nbsp;
   <a href="./docs/DESKTOP.md">User guide</a> &nbsp; · &nbsp;
   <a href="#installation">Run from source</a> &nbsp; · &nbsp;

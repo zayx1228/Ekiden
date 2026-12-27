@@ -67,6 +67,7 @@ const pages = chapters.flatMap(([, , paths]) => paths);
 const suffix = (name, zh) => name + (zh ? ".zh-CN" : "") + ".md";
 const all = new Set(pages.flatMap((name) => [suffix(name, false), suffix(name, true)]));
 export const resources = [
+  "docs/assets/ekiden-relay.webp",
   "docs/assets/autopilot.gif",
   "docs/assets/handoff.gif",
   "docs/assets/failover.gif",

@@ -53,6 +53,7 @@ function navigation({ t, file, zh }, base, peer, isHome) {
   const get = isHome ? "#download" : base + file("index") + "#download";
   const updates = link("CHANGELOG", "What’s new", "更新日志");
   const areas = [
+    ["docs/guide/quickstart", "Quick start", "快速上手"],
     ["docs/guide/chats", "Switch agents", "切换 Agent"],
     ["docs/guide/branching", "Branch a chat", "对话分支"],
     ["docs/guide/accounts", "Account failover", "多账号接力"],
@@ -66,17 +67,17 @@ function navigation({ t, file, zh }, base, peer, isHome) {
     link("docs/COMPATIBILITY", "Compatibility", "兼容性") +
     link("docs/CLI", "CLI reference", "命令行手册") +
     link("PRIVACY", "Privacy", "隐私说明");
-  return `<header class="nav nav-mega">
+  return `<header class="nav">
     <a class="skip" href="#main">${isHome ? t("Skip to desktop overview", '跳到正文 · <span lang="en">Skip to Ekiden overview</span>') : t("Skip to content", "跳到正文")}</a>
     <nav aria-label="${t("Main", "主导航")}" class="nav__bar wrap">
-      <a class="brand nav__logo" href="${base + file("index")}">Ekiden</a>
+      <a class="brand" href="${base + file("index")}">Ekiden</a>
       <div class="nav__links">
         <details class="product-menu"><summary>${t("Product", "产品")}${icon(ChevronDown, 15)}</summary>
           <div class="menu-panel"><div>${areas}</div><div>${more}</div></div>
         </details>
         ${guide}<a href="${base + file("index")}#case">${t("Built with Ekiden", "开发实录")}</a>${updates}
       </div>
-      <div class="nav__end nav__actions">
+      <div class="nav__end">
         <a class="github" href="${repository}">GitHub ${icon(ArrowUpRight, 15)}</a><a class="language" lang="${zh ? "en" : "zh-CN"}" hreflang="${zh ? "en" : "zh-CN"}" href="${peer}">${icon(Languages, 17)}${zh ? "English" : "中文"}</a>
         <a class="nav__cta" href="${get}">${icon(Download, 16)}${t("Downloads", "客户端下载")}</a>
         <details class="mobile-menu"><summary>${icon(Menu, 20)}${icon(X, 20)}${t("Menu", "菜单")}</summary>

@@ -7,6 +7,7 @@
 <p align="center"><strong>换一个 Agent，接着上次的对话继续做。</strong></p>
 
 <p align="center">
+  <a href="https://zayx1228.github.io/Ekiden/index.zh-CN.html">官网</a> &nbsp; · &nbsp;
   <a href="https://github.com/zayx1228/Ekiden/releases/latest"><strong>下载 Windows 与 macOS 客户端</strong></a> &nbsp; · &nbsp;
   <a href="./docs/DESKTOP.zh-CN.md">使用手册</a> &nbsp; · &nbsp;
   <a href="#安装">从源码运行</a> &nbsp; · &nbsp;

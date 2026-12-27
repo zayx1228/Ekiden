@@ -670,12 +670,11 @@ async function checkOfflineGuide(index) {
     assert.equal(await read("return document.documentElement.lang"), "zh-CN");
     assert.equal(await read("return typeof window.ekiden"), "undefined");
     assert.equal(await read("return q('.tour [aria-selected=true]').id"), "tab-autopilot");
-    const hero = await read(`
-      const link=q('.hero__art'), image=link.querySelector('img');
-      return [image.complete && image.naturalWidth > 0, image.currentSrc, link.href];`);
-    assert(hero[0], "The bundled conversation preview decodes offline");
-    assert.match(hero[1], /\/previews\/branch-zh-CN-[\da-f]+-\d+\.webp$/);
-    assert.match(hero[2], /\/docs\/assets\/branch-zh-CN\.png$/);
+    assert.equal(
+      await read("const img=q('.hero .landscape');return img.complete && img.naturalWidth > 0"),
+      true,
+      "The relay illustration decodes offline",
+    );
     const recommended = { win32: "win", darwin: "mac", linux: "source" }[process.platform];
     if (recommended)
       assert.equal(
@@ -693,19 +692,30 @@ async function checkOfflineGuide(index) {
       "Ekiden-macos-arm64.zip",
       "README.zh-CN.html",
     ]);
-    // Exercise all three recordings and ensure closing the modal stops playback.
+    // Exercise both handoff entry points and all three recordings and ensure closing the modal stops playback.
     for (const [selector, filename] of [
+      [".hero", "handoff.gif"],
       ["#panel-autopilot", "autopilot.gif"],
       ["#panel-chats", "handoff.gif"],
       [".relay", "failover.gif"],
     ]) {
-      if (selector === "#panel-chats")
+      if (selector === "#panel-chats") {
         assert.equal(
           await read(
             "q('#tab-autopilot').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));return !q('#panel-chats').hidden",
           ),
           true,
         );
+        await read("q('#panel-chats img').loading='eager'");
+        await waitFor("bundled conversation preview", () =>
+          read("const img=q('#panel-chats img');return img.complete && img.naturalWidth > 0"),
+        );
+        const [src, href] = await read(
+          "const link=q('#panel-chats .app-frame');return [link.querySelector('img').currentSrc,link.href]",
+        );
+        assert.match(src, /\/previews\/branch-zh-CN-[\da-f]+-\d+\.webp$/);
+        assert.match(href, /\/docs\/assets\/branch-zh-CN\.png$/);
+      }
       await read(`q('${selector} [data-demo]').click()`);
       await waitFor("bundled " + filename, () =>
         read(
