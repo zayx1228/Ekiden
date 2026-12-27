@@ -1,0 +1,83 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+*.p8
+**/.netrc
+**/.pypirc
+**/.npmrc.local
+**/credentials.json
+**/auth.json
+**/id_rsa
+**/id_ed25519
+**/.ekiden/
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+release/
+build/
+coverage/
+.pnpm-store/
+.eslintcache
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# TypeScript
+*.tsbuildinfo
+
+# Tooling state
+.zcode/
+.tmp-unused
+
+# Git merge artifacts
+*.orig
+*.rej
+
+# Runtime data
+data/
+runs/
+*.sqlite
+*.sqlite3
+*.db
+
+# Temp
+tmp/
+temp/
+*.tmp

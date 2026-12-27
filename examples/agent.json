@@ -1,0 +1,10 @@
+{
+  "$schema": "../schemas/ekiden.schema.json",
+  "agents": {
+    "local-cursor": {
+      "label": "Local Cursor",
+      "command": ["cursor-agent", "acp"],
+      "permission": "deny"
+    }
+  }
+}

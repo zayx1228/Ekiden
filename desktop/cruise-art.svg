@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Ekiden's relay pony. The rider's right is forward. Legs are drawn from
+       their pivot so the joints can move independently of the saddle. -->
+  <g id="tail">
+    <path fill="#56373a" d="M75 105C56 84 42 94 26 87Q27 93 33 97C18 98 15 85 8 91C13 99 13 110 27 116L18 117C27 130 44 131 53 126L48 132Q65 132 76 112Z"/>
+    <path fill="#8f5241" stroke="none" d="M68 102C54 94 45 101 31 94L37 100Q23 104 13 95C29 119 49 98 68 102Z"/>
+    <path fill="none" stroke="#37262e" stroke-width="2.2" d="M65 106C54 117 46 120 34 118M73 107Q60 105 51 110"/>
+  </g>
+  <g id="shin">
+    <path fill="var(--sock)" d="M-9 -4Q-10 10 -7 20C-5 26 9 25 10 20L10 16 8 12 9 -4Z"/>
+    <path fill="#543c40" d="M-8 14Q-1 16 9 13Q15 19 10 23Q0 26 -6 23Q-9 22 -8 14Z"/>
+    <path fill="none" stroke="#a47964" stroke-width="2" d="M5 18L7 18"/>
+  </g>
+  <g id="thigh">
+    <path fill="var(--coat)" d="M-14 -6Q-19 7 -12 17L-9 23Q-2 28 9 23L11 8 14 -6"/>
+    <path fill="var(--coat)" stroke="none" d="M-11 -8H12V10H-11Z"/>
+  </g>
+  <g id="body">
+    <path fill="#e89450" d="M70 137C47 114 64 86 91 88Q104 90 118 87Q127 80 132 62L174 84C168 107 188 120 161 139Q141 150 116 146C97 144 88 153 70 137Z"/>
+    <path fill="#c56b38" stroke="none" d="M64 123Q78 144 112 138C129 139 148 137 156 128L170 121Q168 149 111 144Q71 148 64 123Z"/>
+    <path fill="#ffc281" stroke="none" d="M66 110Q69 93 90 91L94 94Q76 96 66 110Z"/>
+    <path fill="#ffe1a7" stroke="none" d="M72 105l4 -2 3 3 -4 3ZM80 100l3 -1 1 3 -3 1ZM81 108l3 -1 2 3 -3 1Z"/>
+    <path fill="#ffe6bf" d="M119 124V143Q122 146 129 144V124Z"/>
+    <path fill="#07569f" d="M84 90Q104 89 130 84L137 118Q137 130 112 134Q88 134 87 124Z"/>
+    <path fill="#fffaf0" stroke="#a0d9fc" stroke-width="1.5" d="M89 93L126 89L131 116Q132 126 113 128Q93 130 92 121Z"/>
+    <path fill="none" d="M96 87Q111 90 125 84"/>
+  </g>
+  <g id="front-hip">
+    <path fill="#e89450" d="M-13 -4Q-16 9 -12 16L-9 23Q1 26 9 23L12 10Q18 4 16 -7"/>
+  </g>
+  <g id="back-hip">
+    <path fill="#e89450" d="M-18 -8Q-21 5 -12 14L-9 23Q1 27 9 23L10 12Q20 5 16 -6"/>
+    <path stroke="#ffc281" stroke-width="3" fill="none" d="M-13 -4Q-14 0 -12 3"/>
+  </g>
+  <g id="sash">
+    <path fill="#0b6cd4" d="M138 86C109 95 93 67 67 77L77 66 62 61C93 48 112 79 139 77Z"/>
+    <path fill="#52beff" stroke="none" d="M129 81C108 83 94 63 78 67L81 65 72 62Q86 59 105 70Q118 78 129 81Z"/>
+    <path fill="#0c84ef" d="M135 84C112 76 109 57 91 45L105 46 103 36C120 45 123 64 142 76Z"/>
+    <path d="M116 56Q121 64 126 68" fill="none" stroke="#8ad7ff" stroke-width="2.6"/>
+  </g>
+  <g id="collar">
+    <path fill="#167ff2" d="M130 69Q142 85 172 91Q178 98 173 107Q135 100 124 86Q122 77 130 69Z"/>
+    <path fill="none" stroke-width="3" stroke="#8fddff" d="M129 82Q139 92 157 96"/>
+    <path fill="#0f64cc" d="M129 77Q119 75 117 85Q120 95 131 89Q133 85 129 77Z"/>
+  </g>
+  <g id="head">
+    <!-- Back ear, windblown mane, forehead and a soft white blaze. -->
+    <path fill="#dc7d40" d="M169 34Q169 19 188 10Q194 28 186 42Z"/>
+    <path fill="#ffb190" stroke="none" d="M177 32Q178 24 186 17L184 34Z"/>
+    <path fill="#5c3937" d="M157 35Q134 15 111 29L119 34C110 42 99 41 94 38Q100 51 111 52L102 57C111 66 116 63 120 65L113 72C122 77 131 74 137 70Z"/>
+    <path fill="#96583f" stroke="none" d="M139 32Q130 28 117 31L125 34Q112 47 101 44Q116 53 139 32Z"/>
+    <path fill="#ed9b52" d="M133 60C130 36 148 24 169 28Q194 29 202 54L207 68C232 83 217 111 196 109L178 104C152 102 131 87 133 60Z"/>
+    <path fill="#c76d3a" stroke="none" d="M135 66Q140 89 179 94L191 106L175 102Q135 97 135 66Z"/>
+    <path fill="#fff0d5" stroke="none" d="M176 36Q195 45 197 55L208 76L191 83Q194 69 184 59Q173 51 176 36Z"/>
+    <path fill="#ffdfb0" d="M188 80C207 59 225 79 219 95C215 109 202 113 188 107Q177 104 175 97"/>
+    <path fill="#ffefd2" stroke="none" d="M191 79C200 69 215 75 217 86Q209 75 191 81Z"/>
+    <path fill="#cf764c" stroke="none" d="M151 79Q155 73 167 77Q170 83 163 85Q154 86 151 79Z"/>
+    <path fill="none" stroke="#ffc28a" stroke-width="1.8" d="M155 81L156 79M159 81L160 79"/>
+    <ellipse cx="207.5" cy="85.5" rx="2.9" ry="4" transform="rotate(-28 207.5 85.5)" fill="#533434" stroke="none"/>
+    <path fill="#603b39" d="M143 35C148 22 157 19 169 21L166 14C182 12 182 23 195 26Q208 32 205 43L198 39Q200 47 195 51Q182 49 173 41Q165 54 148 52L154 43Z"/>
+    <path fill="#995c43" stroke="none" d="M156 29Q169 22 173 25L171 19Q181 20 184 29Q190 30 195 35Q175 27 156 29Z"/>
+    <path fill="none" stroke="#b87551" stroke-width="2.5" d="M168 35Q163 42 157 44"/>
+    <path fill="#ee9d57" d="M151 47Q133 47 130 14Q151 14 157 37"/>
+    <path fill="#e68062" stroke="none" d="M151 40Q139 39 136 21Q146 25 151 40Z"/>
+    <path fill="#673e39" d="M141 46Q141 63 134 69L132 62L121 71Q119 54 131 44Z"/>
+  </g>
+  <g id="eye">
+    <ellipse cx="170" cy="65" rx="7.3" ry="9" fill="#2d2426" stroke="none"/>
+    <ellipse cx="170.5" cy="69" rx="4" ry="3" fill="#67423a" stroke="none"/>
+    <circle cx="172" cy="61.6" r="2.9" fill="#fff" stroke="none"/>
+    <circle cx="167.4" cy="68.1" r="1.3" fill="#fff5d6" stroke="none"/>
+    <path fill="none" stroke-width="2.8" d="M197 59Q200 60 200 65"/>
+  </g>
+  <g id="smile">
+    <path fill="none" stroke-width="2.7" d="M188 94Q191 100 199 98"/>
+  </g>
+  <g id="drop">
+    <path d="M148 56Q138 69 146 71Q155 73 148 56Z" fill="#62d8ff" stroke="#265373" stroke-width="1.8"/>
+    <path d="M146 66L146 68" stroke="white" stroke-width="1.5"/>
+  </g>
+  <!-- Mountain pass, relay pennant and a repeating verge. -->
+  <g id="pass">
+    <path fill="var(--cloud)" d="M18 72Q19 65 32 65C36 54 46 54 53 57C61 41 84 41 90 58C101 56 107 61 111 67Q122 66 124 72Z"/>
+    <path fill="var(--cloud)" d="M239 64Q241 59 250 59Q256 52 262 55C265 41 286 40 292 52Q308 50 309 60Q321 59 323 64Z"/>
+    <path fill="none" stroke="var(--birds)" stroke-width="2.1" stroke-linecap="round" d="M118 33q7 -1 10 4q1 -5 8 -8M143 20q4 0 7 3q1 -4 5 -6"/>
+    <path fill="var(--peak)" d="M-94 193Q-24 165 0 153Q31 141 65 112L78 109L104 88L115 87L136 68Q141 64 147 69L216 121L274 102L344 71L358 71L400 55V196H-94Z"/>
+    <path fill="var(--snow)" d="M104 88L115 87L136 68Q141 64 147 69L176 91L155 84L158 92L141 82L129 92L129 84L116 90ZM334 76L344 71L358 71L400 55V69L370 76L377 69L357 77L347 74Z"/>
+    <path fill="var(--foothill)" d="M-99 192Q-42 184 0 154C43 134 62 133 92 113S141 115 176 122C270 135 316 105 400 87V193H-99Z"/>
+    <path fill="var(--trees)" d="M47 146q-2 -11 8 -13q9 -21 22 -4q10 -3 13 9l5 -15 5 3 7 -24 9 23 5 -3 7 22h189l10 -19 5 3 9 -29 9 21 4 -4 7 15 13 -43 8 27 5 -6 13 16v36H47Z"/>
+    <path fill="var(--grass)" d="M-400 198C-246 171 -194 213 -103 193Q-46 189 0 168C49 144 81 137 129 144Q256 173 400 120V216H-400Z"/>
+    <path fill="var(--path)" d="M-153 204Q-42 185 1 179C99 155 191 181 400 151V197L334 207L200 205L-153 208Z"/>
+    <path fill="var(--grass)" d="M-200 209Q-114 193 0 192C95 180 168 225 400 171V216H-200Z"/>
+    <path fill="var(--grass-shadow)" d="M-400 206Q-277 184 -178 205Q-116 213 0 201Q115 188 179 214L265 206C311 202 345 179 400 186V216H-400Z"/>
+    <g transform="translate(16 -2)" fill="var(--wood)" stroke="var(--wood-edge)" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M340 148L344 67L348 67L345 148Z"/>
+      <circle cx="346" cy="66" r="3.6"/>
+      <path d="M344 70Q337 74 323 71Q309 68 301 74L310 83L299 94Q310 89 323 93Q335 96 343 91Z" fill="#1678e9" stroke="#245ea4"/>
+      <path d="M320 76L333 79L331 82L318 79ZM317 81L330 84L328 87L315 84Z" fill="white" stroke="none"/>
+    </g>
+    <path transform="translate(16 -2)" fill="var(--grass-shadow)" d="M317 152l-3 -7 8 3 -2 -6 13 6 4 -8 3 6 10 -9 -2 9 9 -4 -4 7Z"/>
+    <path fill="var(--leaf)" d="M45 211Q42 200 33 197Q43 196 49 204Q43 192 49 185Q56 192 54 205Q59 191 67 192Q66 202 58 210ZM335 199Q333 191 322 186Q336 185 341 193Q335 177 344 174Q349 180 346 194Q354 183 363 185Q361 194 351 197Z"/>
+    <path fill="none" stroke="var(--leaf)" stroke-width="2.4" stroke-linecap="round" d="M369 204q-3 -5 -2 -11m2 11 5 -8M97 207l-2 -5m2 5 4 -5M302 205l-5 -6m6 5 1 -7"/>
+    <g fill="#fffdf1">
+      <path d="M65 197q-11 0 -6 -5q-2 -5 5 -3q5 -8 7 0q7 -1 3 5q3 5 -4 4q-3 6 -5 -1Z"/>
+      <path d="M327 190q-9 0 -6 -4q-2 -6 5 -4q5 -6 6 0q7 0 3 5q0 5 -5 3q-2 5 -3 0Z"/>
+      <circle cx="316" cy="195" r="2.4"/><circle cx="80" cy="206" r="2.2"/>
+    </g>
+    <g fill="#f4ac32"><circle cx="67" cy="193" r="2.8"/><circle cx="329" cy="186" r="2.6"/></g>
+  </g>
+  <g id="trail">
+    <path fill="none" stroke="var(--pebble)" stroke-width="2.2" stroke-linecap="round" d="M3 177h12M29 182h4M55 172h7M69 185h11M91 178h14M122 187h4M140 178h16M167 184h3M183 172h9"/>
+  </g>
+</svg>

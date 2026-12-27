@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security and private reports · 安全问题请私下报告
+    url: https://github.com/zayx1228/Ekiden/blob/main/SECURITY.md
+    about: Keep credentials, conversations and sensitive details out of issues. 请勿公开敏感内容。
+  - name: Usage questions · 使用求助
+    url: https://github.com/zayx1228/Ekiden/discussions/categories/q-a
+    about: Ask about setup or workflows. Do not share raw logs. 询问配置或使用方法，请勿附原始日志。
+  - name: User guide · 使用手册
+    url: https://github.com/zayx1228/Ekiden/blob/main/docs/DESKTOP.md
+    about: Find installation, agent setup and troubleshooting steps. 安装、接入与常见问题。

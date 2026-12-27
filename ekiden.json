@@ -1,0 +1,4 @@
+{
+  "autopilotWorktreeSetup": [["pnpm", "install", "--offline", "--frozen-lockfile"]],
+  "autopilotEvidenceCommands": [["pnpm", "build"]]
+}

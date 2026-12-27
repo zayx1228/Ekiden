@@ -1,0 +1,167 @@
+{
+  "name": "ekiden",
+  "version": "0.7.0",
+  "license": "Apache-2.0",
+  "author": "Ekiden contributors",
+  "repository": "github:zayx1228/Ekiden",
+  "private": true,
+  "description": "A local workspace for coding agents to plan, implement and review changes together.",
+  "type": "module",
+  "main": "dist/desktop/main.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "bin": {
+    "ekiden": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "tsx watch src/cli.ts",
+    "docs:compat": "tsx scripts/compatibility.ts",
+    "docs:schema": "tsx scripts/config-schema.ts",
+    "docs:links": "node scripts/sync-links.mjs",
+    "guard:install": "node scripts/main-guard.mjs install",
+    "verify:main": "node scripts/main-guard.mjs verify",
+    "example:relay": "node scripts/example-relay.mjs",
+    "test:examples": "node dist/cli.js doctor --config-only --config examples/ekiden.json && node dist/cli.js doctor --config-only --config examples/autopilot.json && pnpm example:relay",
+    "env:check": "tsx src/cli.ts doctor --runtime-only",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-renderer.mjs && node scripts/build-site.mjs",
+    "site:build": "tsc -p tsconfig.build.json && node scripts/build-site.mjs",
+    "start": "node dist/cli.js",
+    "desktop": "pnpm build && node scripts/prepare-desktop.mjs && electron .",
+    "test:desktop": "pnpm build && node scripts/check-desktop.mjs",
+    "desktop:pack": "pnpm build && install-electron && node scripts/pack-desktop.mjs --win",
+    "desktop:installer": "pnpm build && install-electron && node scripts/windows-installer.mjs",
+    "desktop:pack:mac": "pnpm build && node scripts/prepare-desktop.mjs && install-electron && PATH=\"$(dirname \"$npm_execpath\"):$PATH\" node scripts/pack-desktop.mjs --mac",
+    "typecheck": "tsc -p tsconfig.json --incremental --tsBuildInfoFile node_modules/.cache/ekiden-check.tsbuildinfo",
+    "test": "vitest run",
+    "test:changed": "node scripts/test-changes.mjs",
+    "test:docs": "node scripts/test-changes.mjs --docs",
+    "test:watch": "vitest",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/ekiden-eslint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check . --cache --cache-strategy content",
+    "check": "pnpm run \"/^(format:check|typecheck|lint)$/\" && pnpm test"
+  },
+  "build": {
+    "appId": "dev.ekiden.desktop",
+    "productName": "Ekiden",
+    "electronDist": "node_modules/electron/dist",
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "build/site",
+        "to": "guide"
+      },
+      {
+        "from": "dist/THIRD-PARTY-NOTICES.txt",
+        "to": "THIRD-PARTY-NOTICES.txt"
+      }
+    ],
+    "asarUnpack": [
+      "**/node_modules/node-pty/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/THIRD-PARTY-NOTICES.txt",
+      "!**/*.map",
+      "!**/node_modules/**/{test,tests,__tests__,__fixtures__}/**",
+      "!**/node_modules/**/*.test.*",
+      "!**/node_modules/node-pty/{third_party,src,scripts,typings,build/Release/conpty}/**",
+      "!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**",
+      "desktop/**/*",
+      "LICENSE",
+      "NOTICE",
+      "SECURITY.md",
+      "PRIVACY.md"
+    ],
+    "win": {
+      "icon": "desktop/icon.png"
+    },
+    "nsis": {
+      "artifactName": "Ekiden-windows-x64-setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false,
+      "packElevateHelper": false
+    },
+    "mac": {
+      "extraResources": [
+        {
+          "from": "node_modules/electron/dist/LICENSE",
+          "to": "LICENSE.electron.txt"
+        },
+        {
+          "from": "node_modules/electron/dist/LICENSES.chromium.html",
+          "to": "LICENSES.chromium.html"
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "icon": "desktop/icon.icns",
+      "identity": "-",
+      "notarize": false
+    }
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0",
+    "@xmldom/xmldom": "0.9.12",
+    "commander": "^15.1.0",
+    "fflate": "0.8.4",
+    "jsonc-parser": "3.3.1",
+    "node-pty": "1.1.0",
+    "smol-toml": "1.9.1",
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-yaml": "^6.1.4",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
+    "@eslint/js": "^10.0.1",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/noto-sans-sc": "5.3.2",
+    "@lezer/highlight": "^1.2.5",
+    "@types/node": "^26.6.12",
+    "@types/yauzl": "3.4.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "codemirror": "6.0.2",
+    "electron": "44.9.1",
+    "electron-builder": "26.15.7",
+    "esbuild": "0.28.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.1",
+    "highlight.js": "11.12.0",
+    "lucide": "1.89.0",
+    "markdown-it": "15.0.3",
+    "parse5": "8.1.1",
+    "pdfjs-dist": "6.5.438",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

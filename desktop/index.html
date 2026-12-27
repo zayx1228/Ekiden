@@ -1,0 +1,2094 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Ekiden</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="renderer.css" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="cruises.css" />
+    <link rel="stylesheet" href="cruise-scene.css" />
+    <link rel="stylesheet" href="delivery.css" />
+    <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="details.css" />
+    <script src="renderer.js" type="module"></script>
+  </head>
+  <body>
+    <div class="shell quota-closed">
+      <header class="titlebar">
+        <div class="window-navigation">
+          <button
+            id="sidebar-toggle"
+            class="icon"
+            title="切换侧栏 · Ctrl+B"
+            aria-label="切换侧栏"
+            aria-expanded="true"
+            data-icon="PanelLeft"
+          ></button>
+          <button
+            id="back"
+            class="icon"
+            title="上一会话"
+            aria-label="上一会话"
+            data-icon="ChevronLeft"
+            disabled
+          ></button>
+          <button
+            id="forward"
+            class="icon"
+            title="下一会话"
+            aria-label="下一会话"
+            data-icon="ChevronRight"
+            disabled
+          ></button>
+        </div>
+        <div class="workspace-bar">
+          <div class="breadcrumb">
+            <span id="workspace-name"></span>
+            <span data-icon="ChevronRight"></span>
+            <h1 id="task-title">新会话</h1>
+            <button
+              id="chat-actions"
+              class="icon"
+              data-icon="Ellipsis"
+              title="会话操作"
+              aria-label="会话操作"
+              aria-haspopup="true"
+              hidden
+            ></button>
+          </div>
+          <div class="workspace-actions">
+            <span id="workspace-activity" hidden></span>
+            <button
+              id="review-changes"
+              title="查看会话改动与合并"
+              aria-label="会话改动"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <span data-icon="GitMerge"></span><span>会话改动</span>
+            </button>
+          </div>
+        </div>
+        <nav class="rail" aria-label="工作台">
+          <button
+            id="rail-new-chat"
+            class="icon rail-collapsed-only"
+            data-icon="SquarePen"
+            title="新建会话 · Ctrl+N"
+            aria-label="新建会话"
+            aria-description="在当前项目中开始新对话"
+          ></button>
+          <button
+            id="rail-open-project"
+            class="icon rail-collapsed-only"
+            data-icon="FolderOpen"
+            title="打开项目 · Ctrl+O"
+            aria-label="打开项目"
+            aria-description="选择本地 Git 工作区"
+          ></button>
+          <button
+            id="nav-files"
+            class="icon"
+            data-icon="Files"
+            title="项目文件 · Ctrl+Shift+E"
+            aria-label="项目文件"
+            aria-description="浏览、搜索和编辑项目文件"
+            aria-pressed="false"
+          ></button>
+          <button
+            id="view-git"
+            class="icon"
+            data-icon="GitBranch"
+            title="源代码管理 · Ctrl+Shift+G"
+            aria-label="源代码管理"
+            aria-description="查看 Git 差异、提交改动和管理分支"
+            aria-pressed="false"
+          ></button>
+          <button
+            id="toggle-terminal"
+            class="icon"
+            data-icon="SquareTerminal"
+            title="终端 · Ctrl+反引号"
+            aria-label="终端"
+            aria-description="在当前工作目录中运行命令"
+            aria-expanded="false"
+            aria-controls="terminal-panel"
+          ></button>
+          <button
+            id="view-cruises"
+            class="icon"
+            data-icon="Flag"
+            title="自主巡航"
+            aria-label="自主巡航"
+            aria-description="新建巡航，跟进每轮任务和提交"
+            aria-haspopup="dialog"
+            aria-controls="cruise-dialog"
+            aria-expanded="false"
+          >
+            <svg
+              class="cruise-companion"
+              viewBox="89 2 138 116"
+              fill="none"
+              stroke="#412b32"
+              stroke-width="5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <use href="cruise-art.svg#head" />
+              <use href="cruise-art.svg#eye" />
+              <use href="cruise-art.svg#smile" />
+            </svg>
+          </button>
+          <button
+            id="toggle-quota"
+            class="icon"
+            data-icon="Gauge"
+            aria-label="订阅额度"
+            title="账号与订阅额度"
+            aria-description="管理多个登录账号、自动接力、剩余额度和重置时间"
+            aria-expanded="false"
+            aria-controls="quota"
+          ></button>
+          <button
+            id="rail-settings"
+            class="icon rail-collapsed-only"
+            data-icon="Settings"
+            title="设置 · Ctrl+,"
+            aria-label="设置"
+            aria-description="语言、外观、技能和项目"
+            aria-haspopup="dialog"
+          ></button>
+        </nav>
+      </header>
+      <div id="rail-tooltip" role="tooltip" popover="manual"></div>
+      <aside class="sidebar" id="sidebar" aria-label="项目和会话">
+        <div class="sidebar-actions">
+          <button class="nav-action" id="new-task" title="新建会话 · Ctrl+N">
+            <span data-icon="SquarePen"></span><span class="nav-label">新建会话</span
+            ><kbd>Ctrl N</kbd>
+          </button>
+          <button
+            class="nav-action"
+            id="search-toggle"
+            title="搜索会话、任务和操作 · Ctrl+K"
+            aria-label="搜索与操作"
+            aria-expanded="false"
+            aria-controls="chat-filter"
+          >
+            <span data-icon="Search"></span><span class="nav-label">搜索与操作</span>
+            <span id="search-attention" hidden></span><kbd>Ctrl K</kbd>
+          </button>
+          <button class="nav-action" id="light-project" type="button" hidden>
+            <span data-icon="FilePlus2"></span><span class="nav-label">轻任务</span>
+          </button>
+          <button class="nav-action" id="workspace" title="打开项目 · Ctrl+O">
+            <span data-icon="FolderOpen"></span><span class="nav-label">打开项目</span
+            ><kbd>Ctrl O</kbd>
+          </button>
+        </div>
+        <section id="history-panel" class="explorer-panel">
+          <input
+            id="chat-filter"
+            type="search"
+            aria-label="搜索项目和会话"
+            placeholder="搜索项目和会话"
+            autocomplete="off"
+            hidden
+          />
+          <div id="search-scopes" role="group" aria-label="搜索范围" hidden>
+            <button type="button" aria-pressed="true">会话</button>
+            <button type="button" aria-pressed="false">消息</button>
+            <button type="button" aria-pressed="false">任务</button>
+            <button type="button" aria-pressed="false">操作</button>
+          </div>
+          <div id="search-results" hidden></div>
+          <div id="search-announcement" role="status" aria-atomic="true"></div>
+          <div class="history-scroll">
+            <section id="pinned-section" hidden>
+              <div class="nav-heading"><h2>置顶</h2></div>
+              <nav id="pinned" aria-label="置顶会话"></nav>
+            </section>
+            <div class="nav-heading">
+              <h2>项目</h2>
+              <button
+                class="icon"
+                id="new-project"
+                data-icon="FolderPlus"
+                title="新建项目"
+                aria-label="新建项目"
+              ></button>
+            </div>
+            <nav id="projects" aria-label="项目列表"></nav>
+            <details id="recents" hidden>
+              <summary>
+                <span data-icon="History"></span>最近会话<span data-icon="ChevronRight"></span>
+              </summary>
+              <nav id="runs" aria-label="最近会话"></nav>
+            </details>
+            <details id="archive-list" hidden>
+              <summary>
+                <span data-icon="Archive"></span>已归档 <span id="archive-count"></span
+                ><span data-icon="ChevronRight"></span>
+              </summary>
+              <nav id="archives" aria-label="已归档会话"></nav>
+            </details>
+          </div>
+        </section>
+        <section id="files-panel" class="explorer-panel" aria-label="项目文件" hidden>
+          <div class="nav-heading">
+            <h2>项目文件</h2>
+            <button
+              class="icon"
+              id="refresh-files"
+              type="button"
+              aria-label="刷新项目文件"
+              title="刷新项目文件"
+            >
+              <span data-icon="RotateCw"></span>
+            </button>
+          </div>
+          <input
+            id="file-filter"
+            type="search"
+            aria-label="查找项目文件"
+            placeholder="查找文件 · Ctrl+P"
+            autocomplete="off"
+          />
+          <div id="file-tree" tabindex="0" role="group" aria-label="项目文件与文件夹"></div>
+          <p id="file-tree-status" role="status" hidden></p>
+        </section>
+        <footer class="sidebar-footer">
+          <button
+            class="nav-action"
+            id="open-settings"
+            aria-haspopup="dialog"
+            title="设置 · Ctrl+,"
+          >
+            <span data-icon="Settings"></span><span class="nav-label">设置</span><kbd>Ctrl ,</kbd>
+          </button>
+        </footer>
+      </aside>
+      <main class="main" id="main">
+        <div class="main-scroll" id="main-scroll">
+          <div class="view-bar">
+            <button type="button" id="view-chat" aria-pressed="true">
+              <span data-icon="MessagesSquare"></span>对话
+            </button>
+            <div id="file-tabs" aria-label="已打开文件"></div>
+            <span class="git-tab" aria-current="page"><span data-icon="GitBranch"></span>Git</span>
+            <button id="split-view" type="button" aria-pressed="false" hidden>
+              <span data-icon="Columns2"></span><span>分栏</span>
+            </button>
+            <label id="layout-picker" hidden>
+              <select id="layout-choice" aria-label="分栏布局">
+                <option value="auto">智能布局</option>
+                <option value="balanced">均分</option>
+                <option value="file">文件为主</option>
+                <option value="chat">对话为主</option>
+                <option value="custom" hidden>自由调整</option>
+              </select>
+              <span data-icon="ChevronDown"></span>
+            </label>
+          </div>
+          <div id="banner" class="banner" role="status" hidden></div>
+          <div id="editor-area">
+            <div id="chat-panel" data-layout="welcome">
+              <div id="chat-scroll" tabindex="0">
+                <section id="compose" class="welcome" aria-labelledby="greeting">
+                  <div class="welcome-inner">
+                    <header class="welcome-header">
+                      <img class="welcome-mark" src="icon.png" alt="" />
+                      <p class="welcome-brand">Ekiden</p>
+                      <h2 id="greeting">今天想完成什么？</h2>
+                      <p class="welcome-lead">拖入资料开始轻任务，或打开项目继续工作。</p>
+                    </header>
+                    <div class="welcome-actions">
+                      <button class="welcome-action" id="light-welcome" type="button">
+                        <span data-icon="FilePlus2"></span><strong>轻任务</strong>
+                        <small>处理文档和表格</small>
+                      </button>
+                      <button class="welcome-action" id="pick-workspace" type="button">
+                        <span data-icon="FolderOpen"></span><strong>打开已有项目</strong>
+                        <small>继续已有工作</small>
+                      </button>
+                      <button class="welcome-action" id="new-project-welcome" type="button">
+                        <span data-icon="FolderPlus"></span><strong>新建项目</strong>
+                        <small>从空文件夹开始</small>
+                      </button>
+                    </div>
+                    <div id="welcome-setup" hidden>
+                      <div role="status" aria-live="polite" aria-atomic="true">
+                        <strong id="setup-title"></strong>
+                        <p id="setup-detail"></p>
+                      </div>
+                      <div class="setup-actions">
+                        <button id="setup-guide" type="button">
+                          <span data-icon="BookOpen"></span>安装与登录
+                        </button>
+                        <button id="setup-refresh" type="button">
+                          <span data-icon="RotateCw"></span>重新检测
+                        </button>
+                        <button id="setup-accounts" type="button" aria-controls="quota">
+                          <span data-icon="Gauge"></span>检查登录和额度
+                        </button>
+                      </div>
+                    </div>
+                    <div id="welcome-error" class="welcome-error" role="alert" hidden>
+                      <p id="welcome-error-text"></p>
+                      <button class="button" id="welcome-retry" type="button">重试</button>
+                    </div>
+                    <section
+                      id="welcome-recents"
+                      hidden
+                      class="welcome-recents"
+                      aria-labelledby="recent-projects-heading"
+                    >
+                      <div class="welcome-recents-heading">
+                        <h3 id="recent-projects-heading">最近项目</h3>
+                      </div>
+                      <nav id="recent-projects" class="recent-projects" aria-label="最近项目"></nav>
+                    </section>
+                  </div>
+                </section>
+                <section id="detail" class="thread" hidden>
+                  <div id="transcript" aria-label="会话消息"></div>
+                  <div id="stream-text" aria-live="polite" hidden></div>
+                  <p id="agent-progress" role="status" hidden></p>
+                  <section id="command-approval" hidden aria-labelledby="approval-title">
+                    <h3 id="approval-title">允许执行这条命令吗？</h3>
+                    <p>命令可能在沙箱外运行。请核对完整命令和工作目录。两分钟内未确认将拒绝。</p>
+                    <p id="approval-reason"></p>
+                    <code id="approval-cwd" dir="ltr"></code>
+                    <pre id="approval-command" dir="ltr" tabindex="0"></pre>
+                    <div>
+                      <button class="button" id="decline-command">拒绝</button>
+                      <button class="primary" id="accept-command">允许一次</button>
+                    </div>
+                  </section>
+                  <section id="light-results" aria-label="任务成果" hidden></section>
+                  <div class="task-meta">
+                    <span id="task-status"></span><span id="task-summary"></span>
+                    <button id="resume" class="button" hidden>继续任务</button>
+                    <button id="acknowledge" class="button" hidden>确认已停止</button>
+                  </div>
+                  <details id="run-activity" class="run-activity">
+                    <summary>工具与运行记录</summary>
+                    <div id="legacy-activity" class="activity-tabs" hidden>
+                      <button data-tab="activity" aria-pressed="true">日志</button>
+                      <button data-tab="verification" aria-pressed="false">测试</button>
+                      <button data-tab="review" aria-pressed="false">审查</button>
+                    </div>
+                    <pre id="activity" tabindex="0"></pre>
+                  </details>
+                </section>
+              </div>
+              <div class="compose-dock">
+                <header id="start-header" class="start-header" hidden>
+                  <img class="start-mark" src="mark.svg" alt="" />
+                  <h2 id="start-title">开始新会话</h2>
+                </header>
+                <button id="jump-end" class="jump-end" type="button" title="回到底部" hidden>
+                  <span class="jump-end-icon" data-icon="ArrowDown" aria-hidden="true"></span>
+                  <span>回到底部</span>
+                </button>
+                <button id="source-notice" type="button" aria-live="polite" hidden></button>
+                <div id="archived-notice" hidden>
+                  此会话已归档 <button id="restore-chat">恢复会话</button>
+                </div>
+                <div id="removed-notice" hidden>
+                  工作树已清理，聊天记录和分支已保留。<button id="removed-new">新建会话</button>
+                </div>
+                <p id="send-status" class="send-status" role="status" aria-live="polite" hidden>
+                  发送中
+                </p>
+                <p id="isolation-hint" role="status" hidden></p>
+                <div class="context-line">
+                  <label id="placement-label" class="placement">
+                    <span data-icon="Monitor"></span>
+                    <select id="placement" aria-label="执行目录">
+                      <option value="auto" id="auto-placement">本机</option>
+                      <option value="worktree">独立工作树</option>
+                    </select>
+                    <span data-icon="ChevronDown"></span>
+                  </label>
+                  <button id="copy-worktree" title="复制工作树路径" hidden>
+                    <span data-icon="GitFork"></span>工作树<span data-icon="Copy"></span>
+                  </button>
+                  <button type="button" id="open-branches" class="branch">
+                    <span data-icon="GitBranch"></span><span id="workspace-branch"></span>
+                  </button>
+                </div>
+                <form id="task-form" class="composer">
+                  <div id="composer-context" class="context-strip" hidden>
+                    <button id="edit-relay" type="button" hidden>
+                      <span data-icon="Workflow"></span><span id="relay-label"></span>
+                    </button>
+                    <button id="suggest-cruise" type="button" hidden>
+                      <span data-icon="Flag"></span><span id="suggest-cruise-label"></span>
+                    </button>
+                  </div>
+                  <div id="draft-clips" hidden></div>
+                  <div class="composer-entry">
+                    <textarea
+                      id="task"
+                      aria-label="发送消息"
+                      rows="2"
+                      maxlength="8000"
+                      placeholder="提问、描述改动，或用 @ 引用项目文件"
+                      required
+                    ></textarea>
+                    <div id="composer-prediction" hidden>
+                      <span id="prediction-text"></span>
+                      <button
+                        id="prediction-accept"
+                        type="button"
+                        tabindex="-1"
+                        aria-label="接受建议作为草稿"
+                        aria-keyshortcuts="Tab"
+                      >
+                        Tab
+                      </button>
+                    </div>
+                  </div>
+                  <div class="composer-controls">
+                    <button
+                      type="button"
+                      id="attach"
+                      class="icon"
+                      data-icon="Plus"
+                      aria-label="引用项目文件"
+                      title="引用项目文件"
+                    ></button>
+                    <div class="composer-toolbar" role="group" aria-label="发送选项">
+                      <button
+                        id="compose-skills"
+                        type="button"
+                        class="icon"
+                        aria-label="会话技能"
+                        title="会话技能"
+                        aria-haspopup="dialog"
+                      >
+                        <span data-icon="BookOpen"></span><small hidden></small>
+                      </button>
+                      <label class="agent-picker" title="主 Agent 偏好">
+                        <select id="primary-agent" aria-label="主 Agent">
+                          <option value="auto">自动路由</option>
+                        </select>
+                        <span data-icon="ChevronDown"></span>
+                      </label>
+                      <button
+                        type="button"
+                        id="routing-button"
+                        class="tool-button"
+                        aria-expanded="false"
+                        aria-controls="routing-options"
+                        title="路由与协作"
+                      >
+                        <span data-icon="Workflow"></span><span id="routing-text">按需协作</span
+                        ><span data-icon="ChevronDown"></span>
+                      </button>
+                      <button
+                        type="button"
+                        class="tool-button"
+                        id="model-options"
+                        title="模型、推理与自动分工"
+                        aria-label="模型、推理与自动分工"
+                        aria-haspopup="dialog"
+                      >
+                        <span data-icon="SlidersHorizontal"></span
+                        ><span id="model-option-text">模型设置</span>
+                      </button>
+                    </div>
+                    <div class="control-space"></div>
+                    <button
+                      id="run-button"
+                      class="send"
+                      title="发送 · Enter"
+                      aria-label="发送"
+                      data-icon="ArrowUp"
+                      type="submit"
+                      disabled
+                    ></button>
+                    <button
+                      type="button"
+                      class="send"
+                      id="cancel"
+                      aria-label="停止回复"
+                      title="停止回复"
+                      data-icon="Square"
+                      hidden
+                    ></button>
+                  </div>
+                </form>
+                <section
+                  id="routing-options"
+                  class="popover"
+                  popover="manual"
+                  aria-labelledby="routing-heading"
+                  hidden
+                >
+                  <div class="routing-title">
+                    <h3 id="routing-heading">路由与协作</h3>
+                    <button id="agent-fit" type="button">
+                      <span data-icon="Sparkles"></span>根据任务推荐
+                    </button>
+                  </div>
+                  <div id="chat-team" hidden>
+                    <label for="chat-team-picker">会话团队</label>
+                    <select id="chat-team-picker"></select>
+                    <p id="chat-team-description"></p>
+                  </div>
+                  <div
+                    class="routing-choices"
+                    role="radiogroup"
+                    aria-label="协作方式"
+                    aria-describedby="routing-info"
+                  >
+                    <label>
+                      <input type="radio" name="routing" value="auto" checked />
+                      <span>按需协作</span>
+                    </label>
+                    <label>
+                      <input type="radio" name="routing" value="solo" />
+                      <span>仅主 Agent</span>
+                    </label>
+                  </div>
+                  <p id="routing-info"></p>
+                  <div
+                    id="routing-roles"
+                    class="routing-fields"
+                    role="group"
+                    aria-label="首选 Agent"
+                    hidden
+                  >
+                    <label for="routing-plan"><span data-icon="Map"></span>规划</label>
+                    <select id="routing-plan" aria-label="规划首选 Agent"></select>
+                    <label for="routing-implement"
+                      ><span data-icon="SquareTerminal"></span>实施</label
+                    >
+                    <select id="routing-implement" aria-label="实施首选 Agent"></select>
+                    <label for="routing-review"><span data-icon="Flag"></span>审查</label>
+                    <select id="routing-review" aria-label="审查首选 Agent"></select>
+                  </div>
+                  <div id="routing-single" class="routing-fields" hidden>
+                    <label for="routing-primary"
+                      ><span data-icon="MessagesSquare"></span>主 Agent</label
+                    >
+                    <select id="routing-primary"></select>
+                  </div>
+                  <button
+                    id="routing-models"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-controls="model-dialog"
+                  >
+                    <span data-icon="SlidersHorizontal"></span>
+                    <span>模型与推理</span>
+                    <span id="routing-model-name"></span>
+                    <span data-icon="ChevronRight"></span>
+                  </button>
+                  <button id="start-relay" class="button" type="button" hidden>
+                    <span data-icon="Workflow"></span>交接预览
+                  </button>
+                </section>
+                <p id="composer-summary" class="composer-summary" role="status"></p>
+                <div id="starter-actions" role="group" aria-label="填入示例任务">
+                  <button
+                    type="button"
+                    data-prompt="梳理这个项目的目录结构、启动入口和核心模块，先不要修改文件。"
+                  >
+                    <span data-icon="Map"></span>了解项目
+                  </button>
+                  <button
+                    type="button"
+                    data-prompt="请帮我定位这个问题，先给出复现步骤和可能的原因。&#10;&#10;问题描述："
+                  >
+                    <span data-icon="Bug"></span>定位问题
+                  </button>
+                  <button
+                    type="button"
+                    data-prompt="请只读审查工作区中尚未提交的改动，按风险列出具体问题和缺失的测试。"
+                  >
+                    <span data-icon="GitPullRequest"></span>审查改动
+                  </button>
+                </div>
+                <div id="agent-hint" class="send-status" hidden>
+                  <span id="agent-hint-text" role="status"></span>
+                  <span id="agent-help" class="setup-actions" hidden>
+                    <button type="button" id="agent-guide">安装与登录</button>
+                    <button type="button" id="agent-refresh">重新检测</button>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div
+              id="split-resize"
+              role="separator"
+              aria-label="调整分栏大小"
+              aria-valuemin="33"
+              aria-valuemax="67"
+              aria-valuenow="50"
+              title="拖动调整分栏，双击恢复智能布局"
+              tabindex="0"
+              hidden
+            ></div>
+            <section id="file-panel" class="workbench" aria-label="文件工作区" hidden>
+              <header class="panel-bar">
+                <h1 id="preview-path"></h1>
+                <div class="panel-actions">
+                  <button
+                    id="file-sources"
+                    class="button mini"
+                    title="数据来源"
+                    aria-label="数据来源"
+                    type="button"
+                    hidden
+                  >
+                    <span data-icon="Link2"></span>
+                  </button>
+                  <button
+                    id="compare-artifact"
+                    class="button mini"
+                    type="button"
+                    title="对比上个版本"
+                    aria-label="对比上个版本"
+                    hidden
+                  >
+                    <span data-icon="Columns2"></span><span></span>
+                  </button>
+                  <button
+                    id="mark-region"
+                    class="button mini"
+                    type="button"
+                    title="圈改"
+                    aria-label="圈改"
+                    aria-pressed="false"
+                    hidden
+                  >
+                    <span data-icon="Scan"></span><span>圈改</span>
+                  </button>
+                  <button
+                    class="button save-button"
+                    id="save-file"
+                    type="button"
+                    title="保存 · Ctrl+S"
+                    hidden
+                  >
+                    保存
+                  </button>
+                  <button
+                    class="button"
+                    id="toggle-source"
+                    type="button"
+                    aria-pressed="false"
+                    hidden
+                  >
+                    源文本
+                  </button>
+                  <button
+                    class="button"
+                    id="jump-to-line"
+                    type="button"
+                    title="跳转到行 · Ctrl+G"
+                    aria-controls="line-jump"
+                    aria-expanded="false"
+                    hidden
+                  >
+                    跳转到行
+                  </button>
+                  <button
+                    class="button mini"
+                    id="refresh-preview"
+                    type="button"
+                    aria-label="刷新文件预览"
+                    title="刷新文件预览"
+                  >
+                    <span data-icon="RotateCw"></span>
+                  </button>
+                </div>
+              </header>
+              <div id="line-jump" class="line-jump" role="group" aria-label="跳转到行" hidden>
+                <label for="line-jump-input">跳转到行</label>
+                <input
+                  id="line-jump-input"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="行号"
+                />
+                <button class="button mini" id="line-jump-confirm" type="button">跳转</button>
+                <button class="button mini" id="line-jump-cancel" type="button">取消</button>
+                <p id="line-jump-error" class="line-jump-error" role="alert" hidden></p>
+              </div>
+              <p id="file-notice" class="panel-meta file-notice" role="status" hidden></p>
+              <div id="preview-body"></div>
+              <footer id="editor-status" hidden></footer>
+            </section>
+          </div>
+          <section id="git-panel" aria-label="源代码管理" hidden>
+            <header class="repo-head">
+              <nav aria-label="Git 视图">
+                <button id="git-work-tab">改动 <span id="change-count"></span></button>
+                <button id="git-history-tab">提交图谱</button>
+                <button id="git-branches-tab">分支 <span id="branch-count"></span></button>
+              </nav>
+              <span id="git-branch"
+                ><span data-icon="GitBranch"></span><span id="git-current"></span
+              ></span>
+              <button
+                id="refresh-git"
+                class="icon"
+                data-icon="RotateCw"
+                title="刷新 Git"
+                aria-label="刷新 Git"
+              ></button>
+            </header>
+            <p id="git-action-status" role="status" hidden></p>
+            <div id="git-history" class="repo-page" hidden>
+              <div class="repo-tools">
+                <select id="history-ref" aria-label="浏览分支"></select>
+                <label class="repo-query"
+                  ><span data-icon="Search"></span
+                  ><input
+                    type="search"
+                    id="history-find"
+                    placeholder="查找提交、作者或哈希"
+                    aria-label="查找已加载的提交"
+                /></label>
+                <span id="history-match"></span
+                ><button
+                  id="history-prev"
+                  title="上一个匹配"
+                  aria-label="上一个匹配"
+                  data-icon="ArrowUp"
+                  class="icon"
+                ></button>
+                <button
+                  id="history-next"
+                  title="下一个匹配"
+                  aria-label="下一个匹配"
+                  data-icon="ArrowDown"
+                  class="icon"
+                ></button>
+              </div>
+              <div id="git-graph" aria-label="提交图谱"></div>
+              <div class="repo-foot">
+                <span id="history-count"></span
+                ><button class="button mini" id="history-more">加载更多</button>
+              </div>
+            </div>
+            <div id="git-branches" class="repo-page" hidden>
+              <div class="repo-tools">
+                <label class="repo-query"
+                  ><span data-icon="Search"></span
+                  ><input
+                    type="search"
+                    id="branch-find"
+                    placeholder="搜索本地和远程分支"
+                    aria-label="搜索分支"
+                /></label>
+                <button id="branch-create" class="primary">新建分支</button>
+              </div>
+              <div id="branch-list"></div>
+              <div class="repo-foot" id="branch-summary"></div>
+            </div>
+            <div id="git-review" class="repo-page" hidden>
+              <header id="git-detail-bar" hidden>
+                <button
+                  id="git-back"
+                  class="icon"
+                  data-icon="ArrowLeft"
+                  title="返回列表 · Esc"
+                  aria-label="返回列表"
+                ></button>
+                <strong id="git-selection"></strong>
+                <div id="compare-refs" hidden>
+                  <select id="compare-from" aria-label="比较起点"></select>
+                  <span aria-hidden="true">→</span>
+                  <select id="compare-to" aria-label="比较终点"></select>
+                </div>
+                <button id="copy-sha" class="button mini"></button>
+                <button id="compare-flip" class="button mini">交换方向</button>
+              </header>
+              <div id="git-inspector">
+                <aside>
+                  <label class="repo-query"
+                    ><span data-icon="Search"></span
+                    ><input
+                      id="git-file-find"
+                      type="search"
+                      placeholder="筛选文件"
+                      aria-label="筛选改动文件"
+                  /></label>
+                  <div id="git-changes"></div>
+                  <div id="git-reviewed" role="status" hidden></div>
+                  <form class="git-commit-form" id="git-commit-form" hidden>
+                    <label for="git-commit-message" id="git-staged-count"></label>
+                    <textarea
+                      id="git-commit-message"
+                      rows="2"
+                      maxlength="4000"
+                      placeholder="写下这次改动的目的"
+                      required
+                    ></textarea>
+                    <button class="primary" id="git-commit-button" type="submit" disabled>
+                      提交已暂存改动
+                    </button>
+                  </form>
+                </aside>
+                <section class="patch-pane">
+                  <div id="git-file-bar" hidden>
+                    <strong id="git-file-name"></strong><span id="git-stats"></span>
+                    <button class="button mini" id="git-open-file">打开文件</button>
+                  </div>
+                  <div id="git-patch-tools" hidden>
+                    <button
+                      class="icon"
+                      id="file-prev"
+                      aria-label="上一个文件"
+                      title="上一个文件"
+                      data-icon="ArrowUp"
+                    ></button>
+                    <span id="file-number"></span
+                    ><button
+                      class="icon"
+                      id="file-next"
+                      aria-label="下一个文件"
+                      title="下一个文件"
+                      data-icon="ArrowDown"
+                    ></button>
+                    <div id="git-diff-nav" hidden>
+                      <button id="git-prev" title="上一处改动" class="button mini">上一处</button>
+                      <span id="git-position"></span
+                      ><button id="git-next" title="下一处改动" class="button mini">下一处</button>
+                    </div>
+                    <button id="git-split" class="button mini" aria-pressed="false">并排</button>
+                  </div>
+                  <div id="git-patch"></div>
+                </section>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section id="terminal-panel" aria-label="内置终端" hidden>
+          <header class="terminal-header">
+            <strong>终端</strong>
+            <span id="terminal-location" role="status">打开 Git 项目后将自动启动终端</span>
+            <button id="terminal-open-project" class="button mini" type="button">打开项目</button>
+            <button id="terminal-start" class="button mini" type="button" hidden>新建</button>
+            <button id="terminal-stop" class="button mini" type="button" disabled hidden>
+              结束
+            </button>
+            <button
+              id="terminal-hide"
+              class="icon"
+              type="button"
+              aria-label="隐藏终端"
+              title="隐藏终端"
+              data-icon="ChevronDown"
+            ></button>
+          </header>
+          <div id="terminal-screen" hidden></div>
+        </section>
+      </main>
+
+      <aside id="quota" class="quota" aria-label="订阅额度" hidden>
+        <div class="quota-heading">
+          <h2>账号与订阅额度</h2>
+          <button
+            id="refresh-quota"
+            class="icon"
+            title="刷新"
+            aria-label="刷新额度"
+            data-icon="RotateCw"
+          ></button>
+          <button
+            id="close-quota"
+            class="icon"
+            title="关闭面板"
+            aria-label="关闭额度面板"
+            data-icon="X"
+          ></button>
+        </div>
+        <p id="quota-time" class="quota-time" role="status"></p>
+        <div id="quota-list"></div>
+      </aside>
+    </div>
+    <div id="project-menu" popover="auto" aria-label="项目操作">
+      <button id="archive-project"><span data-icon="Archive"></span>归档项目</button>
+      <button id="manage-projects"><span data-icon="Settings"></span>管理项目</button>
+      <button id="remove-project"><span data-icon="Trash2"></span>从列表移除</button>
+    </div>
+    <dialog id="preferences-dialog" aria-labelledby="preferences-heading">
+      <nav class="settings-nav" aria-label="设置分类">
+        <h2 id="preferences-heading">设置</h2>
+        <button data-section="general"><span data-icon="Settings"></span>通用</button>
+        <button data-section="teams"><span data-icon="Workflow"></span>团队</button>
+        <button data-section="acceptance"><span data-icon="ShieldCheck"></span>验收</button>
+        <button data-section="skills"><span data-icon="BookOpen"></span>Ekiden Skills</button>
+        <button data-section="mcp"><span data-icon="Cable"></span>MCP</button>
+        <button data-section="projects"><span data-icon="FolderClosed"></span>项目</button>
+        <button data-section="privacy"><span data-icon="LockKeyhole"></span>隐私与安全</button>
+        <button data-section="about"><span data-icon="Info"></span>关于 Ekiden</button>
+      </nav>
+      <div class="settings-content">
+        <button class="icon" id="close-settings" data-icon="X" aria-label="关闭设置"></button>
+        <p id="settings-error" role="alert" hidden></p>
+        <section id="settings-general">
+          <h2>通用</h2>
+          <label class="setting-row"
+            ><span>界面语言</span>
+            <select id="settings-language">
+              <option value="system">跟随系统</option>
+              <option value="zh-CN" lang="zh-CN">简体中文</option>
+              <option value="en" lang="en">English</option>
+            </select>
+          </label>
+          <label class="setting-row"
+            ><span>外观</span>
+            <select id="settings-theme">
+              <option value="system">跟随系统</option>
+              <option value="light">浅色</option>
+              <option value="dark">深色</option>
+            </select>
+          </label>
+          <label class="setting-row"
+            ><span>发送消息</span>
+            <select id="settings-send">
+              <option value="enter">Enter</option>
+              <option id="modifier-enter" value="modifier">Ctrl + Enter</option>
+            </select>
+          </label>
+          <label class="setting-row"
+            ><span>下一句建议<small>默认随回复生成。Codex 独立采样会额外消耗额度。</small></span>
+            <select id="settings-predictions">
+              <option value="inline">随回复生成</option>
+              <option value="sample">Codex 独立采样</option>
+              <option value="off">不显示</option>
+            </select>
+          </label>
+          <label class="setting-row"
+            ><span>启动时打开最近的项目</span>
+            <input id="settings-reopen" type="checkbox" role="switch" />
+          </label>
+        </section>
+        <section id="settings-teams" hidden>
+          <header>
+            <h2>团队</h2>
+            <button type="button" class="button" id="show-profiles">能力档案</button>
+            <button id="new-team" type="button" class="button">
+              <span data-icon="Plus"></span>新建团队
+            </button>
+          </header>
+          <p>团队保存在本机，可跨项目复用。账号和凭据由各个 Agent 单独管理。</p>
+          <div id="team-list"></div>
+        </section>
+        <section id="settings-acceptance" hidden>
+          <header><h2>验收保护</h2></header>
+          <div id="protection-list"></div>
+          <div id="scenario-list"></div>
+        </section>
+        <section id="settings-skills" hidden>
+          <header>
+            <h2>Ekiden Skills</h2>
+            <button class="button mini" id="import-skill">
+              <span data-icon="Plus"></span>导入
+            </button>
+            <button
+              class="icon"
+              id="refresh-skills"
+              data-icon="RotateCw"
+              title="重新扫描"
+              aria-label="重新扫描"
+            ></button>
+          </header>
+          <div class="skill-scope" role="group" aria-label="挂载范围">
+            <button data-scope="chat">本次会话</button>
+            <button data-scope="project">当前项目</button>
+            <button data-scope="global">所有项目</button>
+          </div>
+          <label id="skill-agent-row"
+            ><span>挂载到</span
+            ><select id="skill-agent"></select
+          ></label>
+          <p id="skill-scope-note"></p>
+          <p class="skill-privacy">
+            仅挂载信任的技能。启用后，所选 Agent 会收到技能说明和本地资源路径。
+          </p>
+          <div class="skill-filters">
+            <input
+              id="skill-search"
+              type="search"
+              placeholder="搜索技能"
+              aria-label="搜索技能"
+              autocomplete="off"
+            />
+            <select id="skill-source" aria-label="来源 Agent"></select>
+            <select id="skill-status" aria-label="技能状态">
+              <option value="all">全部技能</option>
+              <option value="active">已挂载</option>
+              <option value="saved">已收录</option>
+              <option value="archived">已归档</option>
+            </select>
+          </div>
+          <div id="skill-rows" class="skill-rows"></div>
+        </section>
+        <section id="settings-mcp" hidden>
+          <header>
+            <h2>MCP</h2>
+            <button
+              class="icon"
+              id="refresh-mcp"
+              data-icon="RotateCw"
+              title="重新扫描"
+              aria-label="重新扫描"
+            ></button>
+          </header>
+          <p>这里显示本地配置。Ekiden 不会连接服务器，也不会复制密钥或改变 Agent 的权限。</p>
+          <div class="skill-filters">
+            <input
+              id="mcp-search"
+              type="search"
+              placeholder="搜索服务器"
+              aria-label="搜索服务器"
+              autocomplete="off"
+            />
+            <select id="mcp-source" aria-label="来源 Agent"></select>
+          </div>
+          <div id="mcp-rows" class="skill-rows"></div>
+        </section>
+        <section id="settings-projects" hidden>
+          <h2>项目</h2>
+          <p>归档可以隐藏项目，随时恢复。移除后可重新打开原目录。文件、会话和草稿都会保留。</p>
+          <div id="settings-project-list"></div>
+        </section>
+        <section id="settings-privacy" hidden>
+          <h2>隐私与安全</h2>
+          <div class="storage-summary">
+            <div class="about-actions">
+              <strong>历史与草稿</strong>
+              <button class="button mini" data-resource="storage">在文件夹中查看</button>
+            </div>
+            <code id="state-location"></code>
+            <p id="database-size"></p>
+          </div>
+          <p>归档或移除项目会保留本地记录。清理或备份前请先停止所有任务。</p>
+          <details id="diagnostics">
+            <summary><span data-icon="ChevronRight"></span>预览诊断摘要</summary>
+            <p>
+              仅包含版本、系统和当前工作区最近一次任务的状态。不会上传，也不含对话、路径或账号。
+            </p>
+            <pre id="diagnostic-preview" aria-live="polite"></pre>
+            <div class="about-actions">
+              <button class="button mini" id="copy-diagnostics" disabled>复制摘要</button>
+              <span id="diagnostic-status" role="status"></span>
+            </div>
+          </details>
+          <h3>账号与自动接力</h3>
+          <div id="privacy-accounts"></div>
+          <p>在「账号与订阅额度」管理登录和顺序。移除账号会保留原生登录文件。</p>
+          <h3>发送给谁</h3>
+          <p>
+            所选
+            Agent、接力者和受托执行者可能把消息、技能和文件发送给服务商。发送前可用「交接预览」缩小范围。
+          </p>
+          <h3>文件和命令</h3>
+          <p>
+            请先检查项目配置。Agent
+            以本机权限使用工具，独立工作树只隔离文件改动。巡航仅在审查通过后本地提交。
+          </p>
+          <div class="about-actions">
+            <button class="button" data-resource="privacy">数据保留与清理</button>
+            <button class="button" data-resource="security">报告安全问题</button>
+          </div>
+        </section>
+        <section id="settings-about" hidden>
+          <h2>关于 Ekiden</h2>
+          <div class="build-brand">
+            <img width="48" height="48" src="mark.svg" alt="" />
+            <div>
+              <strong>Ekiden</strong>
+              <div id="build-id"></div>
+            </div>
+            <button class="button mini" id="copy-version" disabled>复制版本信息</button>
+          </div>
+          <div class="about-update">
+            <div class="about-actions">
+              <button class="button" id="update-check" aria-describedby="update-state" disabled>
+                <span data-icon="RotateCw" aria-hidden="true"></span>
+                <span id="update-label">检查更新</span>
+              </button>
+              <button class="button" data-resource="releases">前往下载页</button>
+            </div>
+            <p id="update-state" role="status" aria-atomic="true"></p>
+          </div>
+          <h3>本版更新</h3>
+          <ul id="build-notes"></ul>
+          <div class="about-actions">
+            <button class="button" data-resource="manual">产品首页与手册</button>
+            <button class="button" data-resource="changes">查看历史版本</button>
+          </div>
+          <p class="runtime-notice">
+            Electron 使用 FFmpeg（LGPL 2.1 或更高版本）。可在下载页获取对应源码与补丁。
+          </p>
+        </section>
+      </div>
+    </dialog>
+    <div id="chat-menu" popover="auto" aria-label="会话操作">
+      <button id="rename-chat"><span data-icon="Pencil"></span>重命名</button>
+      <button id="copy-chat"><span data-icon="Copy"></span>复制会话…</button>
+      <button id="pin-chat"><span data-icon="Pin"></span><span id="pin-label">置顶</span></button>
+      <button id="archive-chat">
+        <span data-icon="Archive"></span><span id="archive-label">归档</span>
+      </button>
+    </div>
+    <dialog id="model-dialog" aria-labelledby="model-heading">
+      <form id="model-form">
+        <header>
+          <h1 id="model-heading" tabindex="-1" autofocus>模型与自动分工</h1>
+          <button type="button" id="refresh-models">
+            <span data-icon="RotateCw"></span>刷新目录
+          </button>
+          <button
+            class="icon"
+            id="close-models"
+            type="button"
+            data-icon="X"
+            aria-label="关闭"
+          ></button>
+        </header>
+        <div class="model-grid">
+          <div id="model-agents"></div>
+          <section class="auto-roles" aria-labelledby="role-heading">
+            <h2 id="role-heading">首选 Agent</h2>
+            <div class="role-pickers">
+              <label>
+                <span><span data-icon="Map"></span>规划</span>
+                <select id="role-plan" aria-label="规划首选 Agent"></select>
+              </label>
+              <label>
+                <span><span data-icon="SquareTerminal"></span>常规实施</span>
+                <select id="role-implement" aria-label="实施首选 Agent"></select>
+              </label>
+              <label>
+                <span><span data-icon="Flag"></span>审查</span>
+                <select id="role-review" aria-label="审查首选 Agent"></select>
+              </label>
+            </div>
+            <p>自动分工时，Ekiden 会根据项目路由、终端能力和可用额度调整人选。</p>
+          </section>
+        </div>
+        <p id="model-status" role="status"></p>
+        <footer>
+          <label
+            ><input type="checkbox" role="switch" id="model-project-default" />设为项目默认</label
+          >
+          <button type="submit" class="primary" id="apply-models">应用到会话</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="branch-dialog" aria-labelledby="branch-title">
+      <form id="branch-form">
+        <h2 id="branch-title"></h2>
+        <p id="branch-origin"></p>
+        <input
+          id="branch-name"
+          aria-label="新分支名"
+          placeholder="例如 feature/login"
+          maxlength="1024"
+          autocomplete="off"
+        />
+        <p>
+          会更新工作区文件。请先保存编辑并提交已跟踪文件的改动。未跟踪文件会保留，路径冲突时将停止切换。
+        </p>
+        <div class="dialog-actions">
+          <button class="button" type="button" id="branch-cancel">取消</button
+          ><button class="primary" id="branch-accept">确认切换</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="file-compare" aria-labelledby="compare-heading">
+      <header>
+        <h2 id="compare-heading">比较文件</h2>
+        <button
+          class="icon"
+          id="compare-close"
+          data-icon="X"
+          title="关闭"
+          aria-label="关闭"
+        ></button>
+      </header>
+      <div class="compare-paths">
+        <span id="file-compare-from"></span>
+        <span aria-hidden="true">→</span>
+        <span id="file-compare-to"></span>
+      </div>
+      <div
+        id="compare-navigation"
+        class="review-diff-nav"
+        role="group"
+        aria-label="差异改动导航"
+        hidden
+      >
+        <button id="compare-split" class="button mini" type="button" aria-pressed="true">
+          并排
+        </button>
+        <button id="compare-previous" class="button mini" type="button" disabled>上一处改动</button>
+        <span
+          id="compare-position"
+          class="review-diff-position"
+          role="status"
+          aria-atomic="true"
+        ></span>
+        <button id="compare-next" class="button mini" type="button" disabled>下一处改动</button>
+      </div>
+      <div id="compare-content" class="review-patch-content" aria-label="文件差异"></div>
+    </dialog>
+    <dialog id="changes-dialog" aria-labelledby="review-heading">
+      <header>
+        <h2 id="review-heading">会话改动</h2>
+        <select id="review-session" aria-label="选择会话"></select>
+        <button
+          class="icon"
+          id="review-refresh"
+          data-icon="RotateCw"
+          title="刷新改动"
+          aria-label="刷新改动"
+        ></button>
+        <button
+          class="icon"
+          id="review-close"
+          data-icon="X"
+          title="关闭"
+          aria-label="关闭"
+        ></button>
+      </header>
+      <div class="review-info">
+        <span data-icon="GitBranch"></span><span id="review-branches"></span>
+        <span id="review-state"></span>
+      </div>
+      <div class="review-content">
+        <aside>
+          <h3 id="review-count">文件</h3>
+          <input
+            type="search"
+            id="review-filter"
+            placeholder="筛选改动文件"
+            aria-label="筛选会话文件"
+          />
+          <div id="review-files" aria-label="改动文件"></div>
+        </aside>
+        <section id="review-patch" aria-label="文件差异">
+          <div
+            id="review-diff-nav"
+            class="review-diff-nav"
+            role="group"
+            aria-label="差异改动导航"
+            hidden
+          >
+            <button id="review-split" class="button mini" aria-pressed="false" type="button">
+              并排
+            </button>
+            <button class="button mini" id="review-diff-prev" type="button" disabled>
+              上一处改动
+            </button>
+            <span
+              id="review-diff-position"
+              class="review-diff-position"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              >0 / 0</span
+            >
+            <button class="button mini" id="review-diff-next" type="button" disabled>
+              下一处改动
+            </button>
+          </div>
+          <div id="review-patch-content" class="review-patch-content"></div>
+        </section>
+      </div>
+      <footer>
+        <div id="review-status" role="status"></div>
+        <div class="review-buttons">
+          <button class="button" id="review-git">打开 Git 图谱</button>
+          <input
+            id="review-message"
+            placeholder="本次提交说明"
+            aria-label="本次提交说明"
+            maxlength="4000"
+            hidden
+          />
+          <button class="button" id="review-cancel" hidden>取消</button>
+          <button class="primary" id="review-apply" hidden></button>
+        </div>
+      </footer>
+    </dialog>
+    <dialog id="relay-dialog" aria-labelledby="relay-heading">
+      <header>
+        <h1 id="relay-heading">交接预览</h1>
+        <button
+          class="icon"
+          type="button"
+          id="relay-close"
+          data-icon="X"
+          aria-label="关闭"
+        ></button>
+      </header>
+      <div class="relay-body">
+        <label class="relay-target">接手的 Agent<select id="relay-recipient"></select></label>
+        <p id="relay-tools" role="status"></p>
+        <details id="relay-mcp">
+          <summary>核对 MCP 配置</summary>
+          <p></p>
+        </details>
+        <div id="relay-fields"></div>
+        <div id="relay-skills"></div>
+        <div class="relay-access">
+          <label><input type="checkbox" id="relay-clean" />不带聊天记录和技能</label>
+          <label><input type="checkbox" id="relay-read" />请求只读访问</label>
+        </div>
+        <p>
+          新开原生会话，只发给所选 Agent。工作区内的文件和工具仍可能可用，实际权限由 Agent 控制。
+        </p>
+        <details id="relay-payload">
+          <summary id="relay-count"></summary>
+          <pre></pre>
+        </details>
+        <p id="relay-error" role="alert" hidden></p>
+      </div>
+      <footer>
+        <button id="relay-reset" class="button" type="button" hidden>恢复自动交接</button>
+        <button id="relay-confirm" class="primary" type="button">应用到下一条消息</button>
+      </footer>
+    </dialog>
+    <dialog id="cruise-dialog" aria-labelledby="cruise-heading">
+      <header>
+        <h1 id="cruise-heading" tabindex="-1" autofocus>自主巡航</h1>
+        <label
+          class="cruise-auto-refresh"
+          id="cruise-auto-refresh-label"
+          title="自动读取本机记录。运行或等待重试的历程约每 2 秒更新一次，列表和已结束的历程每 10 秒更新一次。"
+        >
+          <input
+            type="checkbox"
+            role="switch"
+            id="cruise-auto-refresh"
+            checked
+            aria-description="自动读取本机记录。运行或等待重试的历程约每 2 秒更新一次，列表和已结束的历程每 10 秒更新一次。"
+          />
+          自动刷新
+        </label>
+        <button
+          class="icon"
+          id="cruise-refresh"
+          data-icon="RotateCw"
+          title="刷新巡航列表"
+          aria-label="刷新巡航列表"
+        ></button>
+        <button
+          class="icon"
+          id="cruise-history-refresh"
+          data-icon="RotateCw"
+          title="刷新巡航历程"
+          aria-label="刷新巡航历程"
+          hidden
+        ></button>
+        <button
+          class="icon"
+          id="cruise-close"
+          data-icon="X"
+          title="关闭"
+          aria-label="关闭巡航窗口"
+        ></button>
+      </header>
+      <div class="cruise-sheet" id="cruise-sheet">
+        <section id="cruise-scene" data-pace="idle" aria-labelledby="cruise-title">
+          <div class="cruise-caption">
+            <div class="cruise-location">
+              <span id="cruise-project"></span><span id="cruise-round"></span
+              ><span id="cruise-progress"></span><span id="cruise-handoff"></span>
+            </div>
+            <h2 id="cruise-title" aria-live="polite"></h2>
+            <p id="cruise-story"></p>
+            <div class="cruise-facts">
+              <span id="cruise-time"
+                ><span data-icon="Clock3"></span><span id="cruise-time-label"></span
+              ></span>
+              <span id="cruise-energy"
+                ><span data-icon="Gauge"></span><span id="cruise-energy-label"></span
+              ></span>
+            </div>
+          </div>
+          <svg class="cruise-country" aria-hidden="true" viewBox="0 0 400 216">
+            <defs>
+              <clipPath id="trail-clip">
+                <path d="M0 181L86 166L272 169L380 158L373 175L202 199L74 192L0 189Z" />
+              </clipPath>
+            </defs>
+            <g fill="#fff5cc" class="pony-stars">
+              <circle cx="12" cy="24" r="1.2" />
+              <circle cx="74" cy="56" r="1.4" />
+              <circle cx="160" cy="13" r=".9" />
+              <circle cx="231" cy="31" r="1.5" />
+              <circle cx="258" cy="52" r=".8" />
+              <circle cx="374" cy="15" r="1.1" />
+              <path d="M107 13l1.4 4.6 4.6 1.4-4.6 1.4L107 25l-1.4-4.6L101 19l4.6-1.4Z" />
+              <path d="M356 41l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" />
+            </g>
+            <circle class="pony-sun" cx="309" cy="42" r="24" fill="#ffdb8a" />
+            <path
+              class="pony-moon"
+              d="M319 18a23 23 0 1 0 15 31a22 22 0 0 1 -15 -31Z"
+              fill="#ffedb4"
+            />
+            <use href="cruise-art.svg#pass" />
+            <g clip-path="url(#trail-clip)">
+              <g class="pony-trail">
+                <use href="cruise-art.svg#trail" />
+                <use href="cruise-art.svg#trail" x="200" />
+                <use href="cruise-art.svg#trail" x="400" />
+              </g>
+            </g>
+            <g transform="translate(80 11)">
+              <ellipse
+                class="pony-shadow"
+                cx="116"
+                cy="170"
+                rx="66"
+                ry="6"
+                fill="#452e27"
+                opacity=".18"
+              />
+              <g class="pony-dust" fill="var(--dust)">
+                <path d="M57 166H37Q25 165 31 159Q39 156 42 160Q46 151 53 158Z" />
+                <circle cx="20" cy="154" r="3" />
+              </g>
+              <g
+                class="pony"
+                fill="none"
+                stroke="#412b32"
+                stroke-width="3.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <use class="pony-tail" href="cruise-art.svg#tail" />
+                <g transform="translate(95 123)">
+                  <g class="pony-leg pony-far pony-back">
+                    <use class="pony-shin" href="cruise-art.svg#shin" y="20" />
+                    <use href="cruise-art.svg#thigh" />
+                  </g>
+                </g>
+                <g transform="translate(156 123)">
+                  <g class="pony-leg pony-far pony-front">
+                    <use class="pony-shin" href="cruise-art.svg#shin" y="20" />
+                    <use href="cruise-art.svg#thigh" />
+                  </g>
+                </g>
+                <use href="cruise-art.svg#body" />
+                <g transform="translate(81 126)">
+                  <g class="pony-leg pony-back">
+                    <use class="pony-shin" href="cruise-art.svg#shin" y="20" />
+                    <use href="cruise-art.svg#back-hip" />
+                  </g>
+                </g>
+                <g transform="translate(144 126)">
+                  <g class="pony-leg pony-front">
+                    <use class="pony-shin" href="cruise-art.svg#shin" y="20" />
+                    <use href="cruise-art.svg#front-hip" />
+                  </g>
+                </g>
+                <g transform="rotate(-4 111 109)" stroke="none" color="#095ebb">
+                  <use
+                    id="cruise-mark"
+                    width="27"
+                    height="27"
+                    x="97"
+                    y="95"
+                    href="mark.svg#ekiden"
+                  />
+                  <text
+                    id="cruise-initial"
+                    x="111"
+                    y="117"
+                    text-anchor="middle"
+                    fill="currentColor"
+                  ></text>
+                </g>
+                <use class="pony-sash" href="cruise-art.svg#sash" />
+                <use href="cruise-art.svg#collar" />
+                <g class="pony-head">
+                  <use href="cruise-art.svg#head" />
+                  <use class="pony-eye" href="cruise-art.svg#eye" />
+                  <use class="pony-smile" href="cruise-art.svg#smile" />
+                  <path class="pony-cheer" d="M162 66Q169 55 178 65M195 62Q198 58 201 64" />
+                  <path class="pony-sleep" d="M161 65Q169 72 177 65M197 64Q199 67 201 64" />
+                  <g class="pony-pant">
+                    <path d="M162 61L176 64M197 61L201 65" />
+                    <ellipse cx="192" cy="98" rx="3.6" ry="2.9" fill="#703f3d" stroke-width="2" />
+                  </g>
+                  <use class="pony-sweat" href="cruise-art.svg#drop" />
+                  <path class="pony-worry" d="M161 55L167 51M186 98Q191 93 196 97" />
+                </g>
+              </g>
+              <g
+                class="pony-spark"
+                fill="#ffbf38"
+                stroke="#9e5c0f"
+                stroke-width="1.3"
+                stroke-linejoin="round"
+              >
+                <path d="M222 30Q223 40 231 42Q224 43 222 53Q220 43 212 42Q220 40 222 30Z" />
+                <path d="M108 8Q110 15 115 16Q110 18 108 24Q107 18 101 16Q107 15 108 8Z" />
+              </g>
+            </g>
+          </svg>
+          <button
+            type="button"
+            id="cruise-motion"
+            title="暂停小马动画"
+            aria-label="暂停小马动画"
+            class="icon"
+          >
+            <span data-icon="Pause"></span><span data-icon="Play"></span>
+          </button>
+        </section>
+
+        <div id="cruise-list-view">
+          <div class="cruise-toolbar">
+            <h2>巡航记录</h2>
+            <button
+              type="button"
+              class="cruise-filter-toggle"
+              id="cruise-filter-toggle"
+              aria-expanded="false"
+              aria-controls="cruise-filters"
+            >
+              <span data-icon="SlidersHorizontal"></span><span id="cruise-filter-text">筛选</span>
+            </button>
+            <button class="primary" type="button" id="cruise-create">
+              <span data-icon="Plus"></span>新建巡航
+            </button>
+          </div>
+          <div class="cruise-filters" id="cruise-filters" hidden>
+            <div
+              class="cruise-filter"
+              id="cruise-filter"
+              role="group"
+              aria-label="按最新轮状态筛选"
+            ></div>
+            <div class="cruise-filter-fields">
+              <label for="cruise-project-filter">项目</label>
+              <select id="cruise-project-filter"></select>
+              <input
+                type="search"
+                id="cruise-workspace-filter"
+                spellcheck="false"
+                aria-label="工作区路径"
+                placeholder="输入完整工作区路径"
+                aria-description="精确匹配最新轮工作区路径"
+              />
+              <button type="button" id="cruise-workspace-clear" disabled aria-label="清除路径筛选">
+                清除路径
+              </button>
+              <button type="button" id="cruise-filter-clear" disabled>重置筛选</button>
+            </div>
+          </div>
+          <p id="cruise-status" role="status" hidden></p>
+          <div id="cruise-rows" class="cruise-records"></div>
+          <p id="cruise-empty" class="cruise-empty" hidden></p>
+          <footer id="cruise-pager" hidden>
+            <span id="cruise-page"></span>
+            <button class="button" type="button" id="cruise-prev" disabled>上一页</button>
+            <button class="button" type="button" id="cruise-next" disabled>下一页</button>
+          </footer>
+        </div>
+        <div id="cruise-create-view" hidden>
+          <div class="cruise-create-body">
+            <div class="cruise-destination">
+              <span data-icon="FolderOpen"></span><strong id="cruise-create-workspace"></strong>
+              <span data-icon="GitBranch"></span><span id="cruise-create-branch"></span>
+            </div>
+            <div id="cruise-team-bar" hidden>
+              <label for="team-picker">团队</label>
+              <select id="team-picker"></select>
+              <button type="button" id="team-save" class="button">保存团队</button>
+            </div>
+            <form id="team-save-form" hidden>
+              <input
+                id="team-name"
+                placeholder="团队名称"
+                aria-label="团队名称"
+                maxlength="48"
+                required
+              />
+              <button type="button" id="team-discard" class="button">取消</button>
+              <button type="submit" id="team-confirm" class="primary">保存</button>
+              <small>仅保存分工、接力顺序、模型、技能和验收习惯。请勿填写私人资料。</small>
+            </form>
+            <p id="team-message" role="status" hidden></p>
+            <label id="team-repair" hidden
+              ><input id="team-repair-check" type="checkbox" /><span></span
+            ></label>
+            <label class="cruise-duration-label" for="cruise-create-task">这趟想完成什么？</label>
+            <textarea
+              id="cruise-create-task"
+              required
+              rows="3"
+              aria-describedby="cruise-create-task-hint"
+              aria-errormessage="cruise-create-task-hint"
+              placeholder="例如，修复切换项目后草稿丢失的问题，补上回归测试，保留原有快捷键。"
+            ></textarea>
+            <p id="cruise-create-task-hint" class="cruise-create-hint" role="status" hidden></p>
+            <p id="cruise-chat-source" class="cruise-create-hint" hidden></p>
+            <details id="team-extras" hidden>
+              <summary id="team-summary">技能与验收习惯</summary>
+              <label id="team-auto-skills"
+                ><input id="team-inherit" type="checkbox" checked />沿用技能绑定</label
+              >
+              <div id="cruise-mounts"></div>
+              <textarea
+                id="team-acceptance"
+                aria-label="验收习惯"
+                maxlength="800"
+                rows="2"
+                placeholder="验收习惯（可选），例如保留原始数据并标明来源"
+              ></textarea>
+            </details>
+            <p id="cruise-create-scope" class="cruise-create-hint" hidden></p>
+            <div class="clock-choice">
+              <label
+                id="cruise-clock-label"
+                for="cruise-create-duration"
+                class="cruise-duration-label"
+                >巡航时长</label
+              >
+              <button type="button" id="cruise-time-mode" aria-pressed="false">指定结束时间</button>
+            </div>
+            <input
+              type="datetime-local"
+              id="cruise-until"
+              aria-label="本地结束时间"
+              aria-describedby="cruise-create-duration-hint"
+              hidden
+            />
+            <div class="cruise-duration" id="cruise-relative">
+              <div id="cruise-presets" role="group" aria-label="常用时长">
+                <button type="button" value="30m">30 分钟</button>
+                <button type="button" value="1h">1 小时</button>
+                <button type="button" value="2h">2 小时</button>
+                <button type="button" value="8h">8 小时</button>
+              </div>
+              <input
+                id="cruise-create-duration"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="64"
+                aria-label="自定义巡航时长"
+                placeholder="自定义，如 90m"
+                aria-describedby="cruise-create-duration-hint"
+                aria-errormessage="cruise-create-error"
+              />
+            </div>
+            <p id="cruise-create-duration-hint" class="cruise-create-hint" role="status"></p>
+            <p id="cruise-create-error" role="alert" hidden></p>
+            <label class="cruise-create-check" for="cruise-create-mad-run">
+              <span
+                >疯跑模式<small>断线后重试，验证失败时接力修复。额度用尽时等待恢复。</small></span
+              >
+              <input type="checkbox" role="switch" id="cruise-create-mad-run" />
+            </label>
+            <details id="cruise-settings" hidden>
+              <summary><span>分工与模型</span><small id="cruise-lineup"></small></summary>
+              <div class="cruise-catalog-tools">
+                <span id="cruise-catalog-status" role="status">模型仅用于本次巡航。</span>
+                <button type="button" id="cruise-fit">
+                  <span data-icon="Sparkles"></span>推荐分工
+                </button>
+                <button id="cruise-refresh-models" type="button">
+                  <span data-icon="RotateCw"></span>刷新模型
+                </button>
+              </div>
+              <dl class="cruise-create-facts">
+                <div>
+                  <dt>规划</dt>
+                  <dd id="cruise-plan"></dd>
+                </div>
+                <div>
+                  <dt title="执行与修复">执行</dt>
+                  <dd id="cruise-implement"></dd>
+                </div>
+                <div>
+                  <dt>审查</dt>
+                  <dd id="cruise-review"></dd>
+                </div>
+              </dl>
+            </details>
+            <p id="cruise-create-policy">
+              Agent 按任务决定是否验证，审查通过后仅在本地提交。关闭窗口后巡航仍会继续。
+            </p>
+          </div>
+          <footer>
+            <div class="cruise-feedback">
+              <span id="cruise-create-status" role="status"></span>
+              <button id="cruise-recheck" type="button" hidden>重新检查</button>
+            </div>
+            <div class="dialog-actions">
+              <button class="button team-only" type="button" id="team-editor-back">取消</button>
+              <button
+                class="primary team-only"
+                type="submit"
+                id="team-editor-save"
+                form="team-save-form"
+                disabled
+              >
+                保存团队
+              </button>
+              <button class="button" type="button" id="cruise-create-back">返回列表</button>
+              <button class="primary" type="button" id="cruise-create-start" disabled>
+                开始巡航
+              </button>
+            </div>
+          </footer>
+        </div>
+        <div id="cruise-history-view" hidden>
+          <div id="cruise-mission" hidden>
+            <div><strong id="cruise-mode"></strong><span id="cruise-task"></span></div>
+            <button type="button" class="button" id="cruise-stop" hidden>停止巡航</button>
+          </div>
+          <p id="cruise-stop-error" role="alert" hidden></p>
+          <div class="cruise-toolbar">
+            <button class="cruise-back" type="button" id="cruise-history-back">
+              <span data-icon="ChevronLeft"></span>返回列表
+            </button>
+            <h2 id="cruise-history-heading">每轮进展</h2>
+            <button class="button" type="button" id="cruise-view-toggle" hidden>巡航报告</button>
+            <button
+              type="button"
+              class="cruise-filter-toggle"
+              id="cruise-history-filter-toggle"
+              aria-expanded="false"
+              aria-controls="cruise-history-filters"
+            >
+              <span data-icon="SlidersHorizontal"></span
+              ><span id="cruise-history-filter-text">筛选</span>
+            </button>
+          </div>
+          <section id="cruise-delivery" hidden></section>
+          <details id="cruise-inbox" hidden>
+            <summary id="note-summary"></summary>
+            <form id="note-form">
+              <select id="note-kind" aria-label="待办类型">
+                <option value="task">优先处理</option>
+                <option value="constraint">遵守约束</option>
+                <option value="skip">跳过事项</option>
+              </select>
+              <input
+                id="note-text"
+                autocomplete="off"
+                placeholder="例如，记得兼容 macOS"
+                aria-label="下一轮待办"
+                required
+                maxlength="400"
+              />
+              <button id="note-add" class="button" type="submit">加入</button>
+            </form>
+            <p id="note-error" role="alert" hidden></p>
+            <ol id="note-list"></ol>
+            <p id="note-hint"></p>
+          </details>
+          <section id="cruise-brief" hidden aria-labelledby="brief-heading">
+            <h2 id="brief-heading"></h2>
+            <p id="brief-timing"></p>
+            <p id="brief-counts"></p>
+            <div class="journey" aria-hidden="true">
+              <div class="journey-sky"></div>
+              <svg class="journey-arrival" viewBox="0 0 34 60">
+                <path d="M5 57V3" stroke="#122b43" stroke-width="3" stroke-linecap="round" />
+                <path
+                  d="M5 4c10-6 18 7 28 1L26 14l6 10C21 29 16 17 5 22Z"
+                  fill="#227bdf"
+                  stroke="#123d74"
+                />
+                <path
+                  d="m11 12 4 4 9-6"
+                  stroke="white"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  fill="none"
+                />
+              </svg>
+              <svg class="journey-previous" viewBox="0 0 228 184">
+                <use href="#journey-runner" />
+              </svg>
+              <svg class="journey-pony" viewBox="0 0 228 184">
+                <ellipse cx="113" cy="172" rx="81" ry="7" fill="#182a46" opacity=".24" />
+                <g
+                  id="journey-runner"
+                  stroke="#412b32"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="3.1"
+                  fill="none"
+                >
+                  <use href="cruise-art.svg#tail" />
+                  <g style="--coat: #be6538; --sock: #dab493">
+                    <g transform="translate(95 123) rotate(-16)">
+                      <use href="cruise-art.svg#shin" y="20" />
+                      <use href="cruise-art.svg#thigh" />
+                    </g>
+                    <g transform="translate(156 123) rotate(-18)">
+                      <use href="cruise-art.svg#shin" y="20" />
+                      <use href="cruise-art.svg#thigh" />
+                    </g>
+                  </g>
+                  <use href="cruise-art.svg#body" />
+                  <g transform="translate(81 126) rotate(10)">
+                    <use href="cruise-art.svg#shin" y="20" />
+                    <use href="cruise-art.svg#back-hip" />
+                  </g>
+                  <g transform="translate(144 126) rotate(13)">
+                    <use href="cruise-art.svg#shin" y="20" />
+                    <use href="cruise-art.svg#front-hip" />
+                  </g>
+                  <use href="mark.svg#ekiden" x="97" y="96" width="27" height="27" stroke="none" />
+                  <use href="cruise-art.svg#sash" />
+                  <use href="cruise-art.svg#collar" />
+                  <use href="cruise-art.svg#head" />
+                  <use href="cruise-art.svg#eye" />
+                  <use href="cruise-art.svg#smile" />
+                </g>
+              </svg>
+            </div>
+            <div id="journey-steps" role="group" aria-label="接力回放"></div>
+            <input
+              type="range"
+              min="0"
+              step="1"
+              id="journey-position"
+              aria-label="定位巡航事件"
+              hidden
+            />
+            <div class="journey-detail">
+              <button
+                type="button"
+                class="icon"
+                id="journey-play"
+                data-icon="Play"
+                aria-label="播放巡航旅程"
+              ></button>
+              <button
+                type="button"
+                class="icon"
+                id="journey-prev"
+                data-icon="ChevronLeft"
+                aria-label="上个事件"
+                title="上个事件"
+              ></button>
+              <p id="journey-note" role="status"></p>
+              <button
+                type="button"
+                class="icon"
+                id="journey-next"
+                data-icon="ChevronRight"
+                aria-label="下个事件"
+                title="下个事件"
+              ></button>
+            </div>
+            <p class="brief-secondary" id="brief-partial" hidden>
+              部分历史记录缺少事件或时间，仅展示可核实的部分。
+            </p>
+            <div id="brief-concerns"></div>
+            <div id="brief-results"></div>
+            <div id="brief-actions"></div>
+          </section>
+          <div class="cruise-filters" id="cruise-history-filters" hidden>
+            <div
+              class="cruise-filter"
+              id="cruise-history-filter"
+              role="group"
+              aria-label="按轮次状态筛选"
+            ></div>
+            <div class="cruise-filter-fields">
+              <label class="cruise-filter-option">
+                <input type="checkbox" id="cruise-history-with-commit" />仅显示有提交的轮次
+              </label>
+              <button type="button" id="cruise-history-filter-clear" disabled>重置筛选</button>
+            </div>
+          </div>
+          <p id="cruise-history-status" role="status" hidden></p>
+          <button class="button" type="button" id="cruise-history-retry" hidden>重试</button>
+          <div id="cruise-history-rows"></div>
+          <p id="cruise-history-empty" class="cruise-empty" hidden></p>
+          <footer id="cruise-history-pager" hidden>
+            <span id="cruise-history-page"></span>
+            <button class="button" type="button" id="cruise-history-prev" disabled>上一页</button>
+            <button class="button" type="button" id="cruise-history-next" disabled>下一页</button>
+          </footer>
+          <details id="cruise-technical">
+            <summary>巡航详情</summary>
+            <dl>
+              <div>
+                <dt>巡航 ID</dt>
+                <dd><code id="cruise-history-id"></code></dd>
+              </div>
+              <div>
+                <dt>最新运行 ID</dt>
+                <dd><code id="cruise-history-run"></code></dd>
+              </div>
+              <div>
+                <dt>工作区</dt>
+                <dd id="cruise-history-path"></dd>
+              </div>
+              <div>
+                <dt>轮次</dt>
+                <dd id="cruise-history-progress"></dd>
+              </div>
+              <div>
+                <dt>截止时间</dt>
+                <dd id="cruise-history-deadline"></dd>
+              </div>
+            </dl>
+            <p>关闭窗口不会停止巡航。如需从检查点恢复，请先在终端检查当前工作区和运行记录。</p>
+          </details>
+        </div>
+      </div>
+    </dialog>
+    <dialog
+      id="unsaved-dialog"
+      aria-labelledby="unsaved-title"
+      aria-describedby="unsaved-description"
+    >
+      <h2 id="unsaved-title">有未保存的改动</h2>
+      <p id="unsaved-description">
+        文件 <code id="unsaved-path" dir="ltr"></code> 还有未保存的草稿。关闭前要保存吗？
+      </p>
+      <p id="unsaved-error" role="alert" hidden></p>
+      <div class="dialog-actions unsaved-actions">
+        <button class="button" id="unsaved-cancel" type="button">取消</button>
+        <button class="button" id="unsaved-discard" type="button">放弃改动</button>
+        <button class="primary" id="unsaved-save" type="button">保存并关闭</button>
+      </div>
+    </dialog>
+    <dialog id="rename-dialog">
+      <form id="rename-form">
+        <h2>重命名会话</h2>
+        <label for="chat-name">会话名称</label>
+        <input id="chat-name" maxlength="100" required autocomplete="off" />
+        <p id="rename-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button" type="button" id="cancel-rename">取消</button>
+          <button class="primary" id="save-name" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="light-drop" hidden>
+      <div><span data-icon="Files"></span>放开以添加资料</div>
+    </div>
+    <dialog id="light-dialog" class="studio-sheet" aria-labelledby="light-title">
+      <form id="light-form">
+        <header>
+          <h1 id="light-title">轻任务</h1>
+          <button type="button" id="my-tools" class="button">
+            <span data-icon="Repeat2"></span>我的工具
+          </button>
+          <button
+            type="button"
+            class="icon"
+            id="light-close"
+            aria-label="关闭"
+            data-icon="X"
+          ></button>
+        </header>
+        <div class="studio-body">
+          <div id="tool-current" hidden></div>
+          <textarea
+            id="light-goal"
+            maxlength="8000"
+            rows="3"
+            placeholder="描述你想要的成果，例如，把调研记录整理成一份 10 页提案"
+            aria-label="任务目标"
+            required
+          ></textarea>
+          <div id="light-files"></div>
+          <button id="light-pick" type="button">
+            <span data-icon="Plus"></span><span id="light-pick-label">选择资料或拖到这里</span>
+          </button>
+          <div class="light-pair">
+            <label
+              >任务类型<select id="light-kind">
+                <option value="auto">自动识别</option>
+                <option value="deck">演示文稿</option>
+                <option value="sheet">数据表格</option>
+                <option value="writing">文稿</option>
+                <option value="rename">批量重命名</option>
+                <option value="other">其他</option>
+              </select></label
+            >
+            <label>交给谁<select id="light-worker"></select></label>
+          </div>
+          <label class="light-trial">
+            <span><strong>先试做</strong><small id="trial-label"></small></span>
+            <input type="checkbox" id="light-trial" role="switch" checked />
+          </label>
+          <button id="light-path" type="button" title="更改保存位置">
+            <span data-icon="FolderOpen"></span><bdi id="light-destination"></bdi
+            ><span data-icon="ChevronRight"></span>
+          </button>
+          <p>在独立文件夹中使用资料副本。确认后，所选 Agent 可能会将内容发送给模型服务。</p>
+          <p id="light-error" role="alert" hidden></p>
+          <div id="light-setup" class="setup-actions" hidden>
+            <button type="button" id="light-guide">安装与登录</button>
+            <button type="button" id="light-refresh">重新检测</button>
+          </div>
+        </div>
+        <footer>
+          <span id="light-status" role="status"></span>
+          <button type="submit" id="light-start" class="primary" disabled>开始试做</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="new-project-dialog">
+      <form id="project-form">
+        <h2>新建项目</h2>
+        <label for="project-name">项目名称</label>
+        <input
+          id="project-name"
+          required
+          maxlength="100"
+          placeholder="例如 my-project"
+          autocomplete="off"
+        />
+        <p>选择上级目录后，创建同名文件夹并初始化 Git 仓库。</p>
+        <p id="project-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button" type="button" id="cancel-project">取消</button
+          ><button class="primary" type="submit" id="create-project">选择位置并创建</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="reference-dialog">
+      <header>
+        <h2>引用项目文件</h2>
+        <button class="icon" id="close-reference" data-icon="X" aria-label="关闭"></button>
+      </header>
+      <input
+        id="reference-filter"
+        type="search"
+        placeholder="查找文件"
+        autocomplete="off"
+        aria-label="查找引用文件"
+      />
+      <div id="reference-results"></div>
+    </dialog>
+  </body>
+</html>

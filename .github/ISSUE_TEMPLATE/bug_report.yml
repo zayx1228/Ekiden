@@ -1,0 +1,41 @@
+name: Report a bug · 报告问题
+description: Share steps to reproduce a desktop or CLI problem. 描述一条可复现的操作路径。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste unedited logs or private data.** For sensitive reports, read [SECURITY.md](https://github.com/zayx1228/Ekiden/blob/main/SECURITY.md).
+        请清除账号、凭据、私人路径和代码。安全问题请按安全指南私下报告。
+  - type: input
+    id: build
+    attributes:
+      label: Version and build · 版本与构建
+      description: Settings → About Ekiden → Copy version info. 设置 → 关于 Ekiden → 复制版本信息。
+      placeholder: Ekiden v0.6.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment and agent versions · 运行环境与 Agent 版本
+      placeholder: macOS arm64 · Ekiden.app · Codex + OpenCode
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce · 复现步骤
+      description: 说明初始状态、执行的操作或命令，以及问题出现的时机。
+      placeholder: |
+        1. 在未打开项目时展开终端
+        2. 从最近项目中选择一个 Git 仓库
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results · 预期结果与实际表现
+      description: You may preview and copy a summary in Privacy & security. Remove sensitive details. 可在「隐私与安全」预览后复制诊断摘要，请勿粘贴原始日志或 status --json 输出。
+    validations:
+      required: true

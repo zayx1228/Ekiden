@@ -1,0 +1,505 @@
+#view-cruises:not(.cruising) .cruise-companion,
+#view-cruises.cruising > svg:not(.cruise-companion) {
+  display: none;
+}
+#view-cruises .cruise-companion {
+  width: 26px;
+  height: 24px;
+}
+
+/* A single, continuous ridge across the bottom of the scene. */
+#cruise-scene {
+  --sky: light-dark(#edf6fe, #202c3b);
+  --sky-ink: light-dark(#162940, #f1f6ff);
+  --sky-text: light-dark(#44576c, #c3d1df);
+  --cloud: light-dark(#fcfeff, #304054);
+  --birds: light-dark(#7d9db5, #8296ae);
+  --peak: light-dark(#bed8ee, #344860);
+  --snow: light-dark(#e6f1fc, #536581);
+  --foothill: light-dark(#a3cabb, #2c4853);
+  --trees: light-dark(#70a998, #1e3d40);
+  --grass: light-dark(#bbdc97, #416752);
+  --grass-shadow: light-dark(#97c77e, #2a5044);
+  --leaf: light-dark(#56966d, #719976);
+  --wood: light-dark(#e1af74, #977c66);
+  --wood-edge: light-dark(#866444, #3b3944);
+  --path: light-dark(#f7dea7, #977766);
+  --pebble: light-dark(#d7ac70, #715747);
+  --dust: light-dark(#fffae5, #cfb59c);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 50%;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--sky);
+  color: var(--sky-ink);
+  border-radius: 14px;
+}
+.cruise-country {
+  width: 100%;
+  align-self: end;
+  overflow: visible;
+  z-index: -1;
+}
+.cruise-caption {
+  padding: 24px 0 34px 26px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cruise-location,
+.cruise-facts,
+.cruise-facts > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--sky-text);
+}
+.cruise-location {
+  font-weight: 530;
+}
+.cruise-location::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--signal, var(--birds));
+}
+#cruise-project,
+#cruise-handoff {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#cruise-round,
+#cruise-progress {
+  flex: none;
+}
+.cruise-location span + span:not(:empty)::before {
+  content: "·";
+  margin-right: 7px;
+}
+#cruise-dialog #cruise-title {
+  margin: 9px 0 5px;
+  font-size: clamp(20px, 3vw, 25px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.32;
+  text-wrap: balance;
+}
+#cruise-story {
+  color: var(--sky-text);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cruise-facts {
+  gap: 8px 17px;
+  flex-wrap: wrap;
+  margin-top: 17px;
+}
+.cruise-facts:not(:has(> span:not([hidden]))) {
+  display: none;
+}
+#cruise-energy {
+  font-weight: 550;
+  color: var(--warn);
+}
+#cruise-scene #cruise-motion {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  color: var(--sky-text);
+}
+#cruise-motion svg {
+  fill: currentColor;
+  stroke-width: 0;
+}
+#cruise-scene:is([data-pace="idle"], [data-pace="alert"], [data-pace="rest"], [data-pace="done"])
+  #cruise-motion,
+#cruise-scene[data-paused="true"] [data-icon="Pause"],
+#cruise-scene:not([data-paused="true"]) [data-icon="Play"] {
+  display: none;
+}
+.pony {
+  --coat: #e89450;
+  --sock: #ffedd3;
+}
+.pony-far {
+  --coat: #be6538;
+  --sock: #dab493;
+}
+.pony-back {
+  transform: rotate(12deg);
+}
+.pony-front {
+  transform: rotate(-8deg);
+}
+.pony-far {
+  transform: rotate(-12deg);
+}
+.pony-far.pony-front {
+  transform: rotate(12deg);
+}
+#cruise-initial {
+  font-size: 23px;
+  font-weight: 750;
+}
+.pony-stars,
+.pony-moon,
+.pony-dust,
+.pony-spark,
+.pony-sweat,
+.pony-cheer,
+.pony-sleep,
+.pony-pant,
+.pony-worry {
+  display: none;
+}
+#cruise-scene[data-night="true"] {
+  color-scheme: dark;
+  --sky: linear-gradient(160deg, #152037, #233959 70%, #435a78);
+  --warn: #ffd5a0;
+}
+#cruise-scene[data-night="true"] .pony-sun {
+  display: none;
+}
+#cruise-scene[data-night="true"] :is(.pony-moon, .pony-stars) {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  .pony-sun {
+    display: none;
+  }
+  .pony-moon {
+    display: block;
+  }
+}
+
+/* A diagonal trot. The body rises between contacts, knees fold on the
+   recovery stroke, and the second pair lands half a stride later. */
+.pony-shin {
+  transform-origin: 0 20px;
+}
+.pony-head {
+  transform-origin: 143px 76px;
+}
+.pony-tail {
+  transform-origin: 72px 106px;
+}
+.pony-sash {
+  transform-origin: 132px 82px;
+}
+.pony-eye {
+  transform-origin: 171px 67px;
+}
+.pony-shadow {
+  transform-origin: 116px 170px;
+}
+#cruise-scene[data-pace="run"] {
+  --stride: 740ms;
+}
+#cruise-scene[data-pace="tired"] {
+  --stride: 1250ms;
+}
+#cruise-scene[data-pace="walk"] {
+  --stride: 1490ms;
+}
+#cruise-scene:is([data-pace="run"], [data-pace="tired"], [data-pace="walk"]) {
+  --step: 34deg;
+  --rise: -7px;
+  --neck: -4deg;
+  .pony {
+    animation: pony-bounce calc(var(--stride) / 2) ease-in-out infinite;
+  }
+  .pony-shadow {
+    animation: pony-ground calc(var(--stride) / 2) ease-in-out infinite;
+  }
+  .pony-leg {
+    --delay: 0s;
+    animation: pony-stride var(--stride) ease-in-out var(--delay) infinite;
+  }
+  .pony-back:not(.pony-far),
+  .pony-front.pony-far {
+    --delay: calc(var(--stride) / -2);
+  }
+  .pony-shin {
+    animation: pony-fold var(--stride) ease-in-out var(--delay) infinite;
+  }
+  .pony-sash {
+    animation: pony-wave calc(var(--stride) / 2) ease-in-out infinite alternate;
+  }
+  .pony-tail {
+    animation: pony-flick var(--stride) ease-in-out infinite;
+  }
+  .pony-head {
+    animation: pony-nod calc(var(--stride) / 2) ease-in-out infinite;
+  }
+  .pony-trail {
+    animation: pony-track calc(var(--stride) * 1.75) linear infinite;
+  }
+}
+#cruise-scene[data-pace="run"] .pony-dust {
+  display: block;
+  animation: pony-cloud var(--stride) ease-out infinite;
+}
+#cruise-scene:is([data-pace="tired"], [data-pace="walk"]) {
+  --step: 19deg;
+  --rise: -2px;
+}
+#cruise-scene[data-pace="tired"] {
+  --neck: 13deg;
+  .pony-head {
+    transform: rotate(13deg);
+  }
+  .pony-pant,
+  .pony-sweat {
+    display: block;
+  }
+  .pony-sweat {
+    animation: pony-drop 1.6s linear infinite;
+  }
+  .pony-eye,
+  .pony-smile {
+    display: none;
+  }
+}
+#cruise-scene[data-pace="done"] {
+  .pony-cheer,
+  .pony-spark {
+    display: block;
+  }
+  .pony-eye {
+    display: none;
+  }
+  .pony-head {
+    transform: rotate(-6deg);
+  }
+}
+#cruise-scene[data-pace="alert"] {
+  .pony-worry {
+    display: block;
+  }
+  .pony-smile {
+    display: none;
+  }
+  .pony-head {
+    transform: rotate(7deg);
+  }
+}
+#cruise-scene[data-pace="rest"] {
+  .pony-sleep {
+    display: block;
+  }
+  .pony-eye {
+    display: none;
+  }
+  .pony-head {
+    transform: rotate(14deg);
+  }
+  .pony-sash {
+    transform: rotate(-24deg);
+  }
+}
+#cruise-scene:not([data-pace="run"]) .pony-tail {
+  transform: rotate(-22deg);
+}
+#cruise-scene[data-pace="run"] .pony-eye {
+  animation: pony-blink 4.7s infinite;
+}
+/* A greeting at the station, without implying that a task has started. */
+@media (prefers-reduced-motion: no-preference) {
+  #cruise-scene[data-pace="idle"] :is(.pony-head, .pony-tail) {
+    transition: transform 260ms ease-out;
+  }
+  #cruise-scene[data-pace="idle"]:not([data-paused="true"]):is(
+      :hover,
+      :has(~ #cruise-list-view #cruise-create:focus-visible)
+    ) {
+    .pony-head {
+      transform: rotate(-7deg);
+    }
+    .pony-tail {
+      transform: rotate(5deg);
+    }
+  }
+}
+#cruise-scene[data-paused="true"] .cruise-country * {
+  animation-play-state: paused;
+}
+@keyframes pony-stride {
+  0%,
+  100% {
+    transform: rotate(calc(-1 * var(--step)));
+  }
+  50% {
+    transform: rotate(var(--step));
+  }
+  82% {
+    transform: rotate(calc(-1.18 * var(--step)));
+  }
+}
+@keyframes pony-fold {
+  0%,
+  50%,
+  100% {
+    transform: rotate(0);
+  }
+  71% {
+    transform: rotate(59deg);
+  }
+}
+@keyframes pony-bounce {
+  0%,
+  100% {
+    transform: translateY(var(--rise));
+  }
+  50% {
+    transform: translateY(0);
+  }
+}
+@keyframes pony-ground {
+  0%,
+  100% {
+    transform: scaleX(0.8);
+    opacity: 0.12;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 0.21;
+  }
+}
+@keyframes pony-wave {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+@keyframes pony-flick {
+  0%,
+  100% {
+    transform: rotate(-9deg);
+  }
+  50% {
+    transform: rotate(14deg);
+  }
+}
+@keyframes pony-nod {
+  0%,
+  100% {
+    transform: rotate(var(--neck));
+  }
+  50% {
+    transform: rotate(calc(var(--neck) + 4deg));
+  }
+}
+@keyframes pony-track {
+  to {
+    transform: translateX(-200px);
+  }
+}
+@keyframes pony-blink {
+  0%,
+  92%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes pony-drop {
+  0% {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+  30% {
+    transform: translateY(-4.4px);
+    opacity: 1;
+  }
+  55% {
+    transform: translateY(-0.55px);
+  }
+  78% {
+    transform: translateY(5px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+@keyframes pony-cloud {
+  0% {
+    transform: translate(16px, 4px);
+    opacity: 0;
+  }
+  24% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-21px, -10px);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .cruise-caption {
+    padding: 18px 0 35px 20px;
+  }
+  .cruise-facts {
+    gap: 5px 11px;
+  }
+}
+@media (max-width: 640px) {
+  #cruise-scene {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cruise-caption {
+    padding: 17px 18px 0;
+  }
+  .cruise-location {
+    padding-right: 34px;
+  }
+  #cruise-dialog #cruise-title {
+    margin-top: 5px;
+    font-size: 21px;
+  }
+  .cruise-country {
+    width: min(100%, 400px);
+    justify-self: end;
+  }
+  .cruise-facts {
+    margin-top: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #cruise-scene #cruise-motion {
+    display: none;
+  }
+  #cruise-scene[data-pace="run"] {
+    .pony-front:not(.pony-far),
+    .pony-back.pony-far {
+      transform: rotate(-33deg);
+    }
+    .pony-back:not(.pony-far),
+    .pony-front.pony-far {
+      transform: rotate(30deg);
+    }
+    .pony-front.pony-far .pony-shin {
+      transform: rotate(32deg);
+    }
+  }
+}
+@media (prefers-contrast: more) {
+  #cruise-scene {
+    --sky-text: var(--sky-ink);
+  }
+}

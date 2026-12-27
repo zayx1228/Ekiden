@@ -1,0 +1,868 @@
+#cruise-dialog {
+  width: min(824px, 96vw);
+  max-width: none;
+  max-height: min(816px, 94vh);
+  padding: 0;
+  overflow: hidden;
+  font-size: 14px;
+  background: var(--surface);
+  box-shadow: var(--sheet-shadow);
+  --detail: var(--muted);
+  --rule: var(--line);
+}
+#cruise-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#cruise-dialog header {
+  gap: 8px;
+  padding: 0 16px 0 24px;
+  min-height: 56px;
+  margin: 0;
+}
+#cruise-dialog h1 {
+  margin-right: auto;
+  font-size: var(--title);
+  font-weight: 600;
+  outline: none;
+}
+#cruise-dialog :is(label, p, h2) {
+  margin: 0;
+}
+#cruise-dialog h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+#cruise-dialog .icon {
+  width: 32px;
+  height: 32px;
+  color: var(--detail);
+}
+#cruise-dialog .icon:hover {
+  color: var(--ink);
+}
+#cruise-dialog [data-icon] > svg {
+  width: 16px;
+  height: 16px;
+}
+#cruise-dialog :is(input, button, summary) {
+  -webkit-app-region: no-drag;
+}
+#cruise-dialog button:disabled {
+  color: var(--muted);
+  background: var(--fill);
+  opacity: 1;
+}
+#cruise-dialog button.primary:disabled {
+  background: var(--side);
+  color: var(--detail);
+}
+#cruise-dialog .cruise-auto-refresh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--detail);
+  min-height: 32px;
+}
+.cruise-sheet {
+  min-height: 0;
+  padding: 6px 24px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Projects and rounds share a single reading order, including at narrow widths. */
+.cruise-toolbar,
+#cruise-dialog footer,
+.cruise-filter,
+.cruise-filter-fields,
+.cruise-duration {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#cruise-scene:not([hidden]) ~ div .cruise-toolbar {
+  margin-top: 21px;
+}
+.cruise-toolbar {
+  margin-bottom: 9px;
+}
+.cruise-toolbar h2 {
+  flex: 1;
+}
+#cruise-dialog .dialog-actions {
+  margin: 0;
+}
+#cruise-dialog :is(.button, .primary, .cruise-filter-toggle, .cruise-back) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--control);
+  font-weight: 530;
+  white-space: nowrap;
+  border-radius: var(--radius);
+}
+#cruise-dialog .button {
+  border: 1px solid var(--line);
+}
+#cruise-dialog :is(.cruise-filter-toggle, .cruise-back) {
+  padding: 0 8px;
+  color: var(--detail);
+}
+#cruise-dialog .cruise-back {
+  margin-left: -8px;
+}
+#cruise-dialog :is(.cruise-filter-toggle, .cruise-back):hover,
+#cruise-dialog .cruise-filter-toggle[aria-expanded="true"] {
+  background: var(--hover);
+}
+#cruise-list-view[data-empty="true"] .cruise-toolbar {
+  justify-content: center;
+  margin-bottom: 0;
+}
+#cruise-list-view[data-empty="true"] :is(.cruise-toolbar h2, .cruise-filter-toggle) {
+  display: none;
+}
+.cruise-filters {
+  background: var(--side);
+  padding: 14px 16px;
+  border-radius: 10px;
+  margin: 10px 0;
+}
+.cruise-filter,
+.cruise-filter-fields {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.cruise-filter-fields {
+  margin-top: 12px;
+}
+.cruise-filter-option {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  min-height: 24px;
+}
+.cruise-filter-option input {
+  margin: 0;
+}
+#cruise-dialog :is(#cruise-workspace-filter, #cruise-project-filter) {
+  background: var(--surface);
+  flex: 1;
+  min-width: 150px;
+  height: 34px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#cruise-project-filter:not(:has([value="manual"]:checked))
+  ~ :is(#cruise-workspace-filter, #cruise-workspace-clear) {
+  display: none;
+}
+.cruise-filter-fields button {
+  font-size: 13px;
+  color: var(--accent);
+  padding: 6px;
+}
+.cruise-filter-fields :last-child {
+  margin-left: auto;
+}
+#cruise-dialog .cruise-filter-fields button:disabled {
+  background: transparent;
+}
+#cruise-dialog :is(.cruise-empty, #cruise-status, #cruise-history-status) {
+  margin: 16px 0;
+  font-size: 14px;
+  color: var(--detail);
+  overflow-wrap: anywhere;
+}
+#cruise-dialog :is(#cruise-status, #cruise-history-status) {
+  color: var(--danger);
+}
+.cruise-record,
+#cruise-history-rows summary {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(75px, 11%) minmax(120px, 23%) 95px 12px;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  min-height: 64px;
+}
+.cruise-record:last-child,
+#cruise-history-rows details:last-child summary {
+  border-bottom-color: transparent;
+}
+#cruise-dialog .cruise-record:disabled {
+  background: transparent;
+}
+.cruise-record:not(:disabled):hover,
+#cruise-history-rows summary:hover {
+  background: var(--hover);
+  border-radius: 8px;
+}
+.cruise-record::after,
+#cruise-history-rows summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid var(--muted);
+  border-top: 1.6px solid var(--muted);
+  transform: rotate(45deg);
+}
+#cruise-history-rows details[open] summary::after {
+  transform: rotate(135deg);
+}
+.cruise-record-name {
+  min-width: 0;
+}
+.cruise-record-project,
+.cruise-byline,
+.cruise-result {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cruise-record-project {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 580;
+}
+.cruise-byline {
+  color: var(--muted);
+  margin-top: 2px;
+}
+.cruise-handoff {
+  display: block;
+  margin-top: 4px;
+  color: var(--detail);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cruise-result,
+.cruise-deadline {
+  min-width: 0;
+  text-align: right;
+  color: var(--detail);
+}
+.cruise-deadline-hint,
+.cruise-deadline-note {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.cruise-deadline-note {
+  color: var(--warn);
+}
+.cruise-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  justify-self: end;
+  font-weight: 520;
+  color: var(--signal, var(--detail));
+}
+#cruise-dialog :is([data-state="running"], [data-pace="run"], [data-pace="walk"]) {
+  --signal: var(--accent);
+}
+#cruise-dialog :is([data-state="succeeded"], [data-pace="done"]) {
+  --signal: var(--success);
+}
+#cruise-dialog
+  :is([data-state="blocked"], [data-state="unverified"], [data-pace="alert"], [data-pace="tired"]) {
+  --signal: var(--warn);
+}
+#cruise-dialog [data-state="failed"] {
+  --signal: var(--danger);
+}
+.cruise-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#cruise-dialog footer {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 16px;
+  flex-wrap: wrap;
+  color: var(--detail);
+  font-size: 13px;
+}
+#cruise-dialog footer > :first-child {
+  margin-right: auto;
+}
+#cruise-history-rows summary {
+  grid-template-columns: minmax(0, 1fr) auto 95px 12px;
+  list-style: none;
+  position: relative;
+  padding-left: 28px;
+}
+#cruise-history-rows .cruise-byline {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#cruise-history-rows details {
+  position: relative;
+}
+#cruise-history-rows details:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  width: 1px;
+  top: 34px;
+  bottom: -34px;
+  background: var(--edge);
+}
+#cruise-history-rows summary::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 2px solid var(--signal, var(--detail));
+  background: var(--surface);
+}
+#cruise-history-rows
+  summary:is([data-outcome="running"], [data-outcome="cancelled"])
+  .cruise-result {
+  display: none;
+}
+@media (min-width: 641px) {
+  #cruise-history-rows summary:is([data-outcome="running"], [data-outcome="cancelled"]) {
+    grid-template-columns: minmax(0, 1fr) 95px 12px;
+  }
+}
+#cruise-history-rows .cruise-state::before {
+  display: none;
+}
+#cruise-dialog dl {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: var(--side);
+  font-size: 13px;
+}
+#cruise-history-rows dl {
+  margin: 6px 0 6px 28px;
+}
+#cruise-dialog dl > div {
+  display: grid;
+  grid-template-columns: 98px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+#cruise-dialog dl > div + div {
+  margin-top: 8px;
+}
+#cruise-dialog dt {
+  color: var(--detail);
+}
+#cruise-dialog dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#cruise-dialog code {
+  font: 13px/1.55 var(--mono);
+}
+#cruise-technical,
+#cruise-settings {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--detail);
+}
+#cruise-dialog details:not(#cruise-history-rows details) > summary {
+  padding: 6px 0;
+}
+#cruise-technical p {
+  margin-top: 8px;
+}
+
+/* New cruise */
+#cruise-dialog:has(#cruise-create-view:not([hidden])) {
+  width: min(632px, 96vw);
+}
+.cruise-destination {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--detail);
+  font-size: 13px;
+}
+.cruise-destination :is(strong, #cruise-create-branch) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cruise-destination strong {
+  color: var(--ink);
+  margin-right: 9px;
+}
+#cruise-create-task {
+  display: block;
+  min-height: 98px;
+  max-height: 220px;
+  padding: 11px 13px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--surface);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-app-region: no-drag;
+}
+#cruise-create-task::placeholder {
+  color: var(--muted);
+}
+#cruise-dialog .cruise-duration-label {
+  margin: 18px 0 9px;
+  font-weight: 570;
+  color: var(--ink);
+  font-size: 15px;
+}
+.cruise-duration {
+  flex-wrap: wrap;
+}
+#cruise-presets {
+  display: flex;
+  flex: 2 1 284px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--side);
+}
+#cruise-presets button {
+  flex: 1;
+  font-size: 13px;
+  color: var(--secondary);
+  border-radius: 7px;
+  height: 32px;
+}
+#cruise-presets button:hover {
+  background: var(--hover);
+}
+#cruise-presets button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--raised);
+  box-shadow: 0 1px 4px #0001;
+}
+#cruise-dialog #cruise-create-duration {
+  flex: 1 1 145px;
+  min-width: 0;
+  background: var(--surface);
+  padding: 7px 10px;
+  height: 38px;
+  font-size: 14px;
+}
+#cruise-dialog input::placeholder {
+  color: var(--muted);
+}
+#cruise-dialog :is(.cruise-create-hint, #cruise-create-error, #cruise-create-policy) {
+  font-size: 13px;
+  margin-top: 8px;
+  line-height: 1.6;
+  color: var(--detail);
+}
+#cruise-dialog #cruise-create-task-hint[data-over="true"] {
+  color: var(--danger);
+}
+#cruise-dialog
+  :is(
+    #cruise-create-error,
+    #cruise-create-status[data-error="true"],
+    #cruise-stop-error,
+    #cruise-stop
+  ) {
+  color: var(--danger);
+}
+#cruise-dialog .cruise-create-check {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 540;
+  border-block: 1px solid var(--line);
+  padding-block: 15px;
+  margin-block: 18px 14px;
+  cursor: pointer;
+}
+.cruise-create-check small {
+  margin-top: 2px;
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--detail);
+}
+#cruise-settings {
+  scroll-margin-block-start: 6px;
+}
+#cruise-settings summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 550;
+}
+#cruise-settings > summary {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+#cruise-settings > summary > span {
+  flex: none;
+}
+#cruise-lineup {
+  flex: 1;
+  margin-inline-start: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--detail);
+  font-size: var(--caption);
+  font-weight: 450;
+  text-align: right;
+}
+#cruise-settings[open] #cruise-lineup {
+  display: none;
+}
+#cruise-settings dl {
+  margin: 6px 0 12px;
+}
+.cruise-catalog-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.cruise-catalog-tools #cruise-catalog-status {
+  margin-right: auto;
+  flex: 1 1 230px;
+}
+#cruise-fit,
+#cruise-refresh-models {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: var(--caption);
+  flex: none;
+  color: var(--accent);
+  padding: 5px 8px;
+  font-weight: 520;
+}
+#cruise-fit svg,
+#cruise-refresh-models svg {
+  width: 14px;
+  height: 14px;
+}
+#cruise-fit:hover,
+#cruise-refresh-models:hover {
+  background: var(--accent-soft);
+}
+#cruise-dialog .cruise-create-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 12px;
+}
+#cruise-dialog .cruise-create-facts > div {
+  grid-column: 1/-1;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+  align-items: baseline;
+  padding: 6px 0;
+}
+.cruise-role-controls {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(0, 2fr) minmax(var(--effort-width, 82px), 0.85fr);
+  gap: 6px;
+}
+.cruise-role-controls:lang(en) {
+  --effort-width: 154px;
+}
+#cruise-settings select {
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  font: inherit;
+  color: var(--ink);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background-color: var(--raised);
+  padding: 0 10px;
+  text-overflow: ellipsis;
+}
+#cruise-settings select:disabled {
+  color: var(--muted);
+}
+#cruise-settings select:enabled:hover {
+  border-color: var(--edge);
+}
+#cruise-settings .cruise-role-relay {
+  font-size: 12px;
+  color: var(--detail);
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .cruise-role-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(86px, 0.7fr);
+  }
+  .cruise-role-controls select:nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+#cruise-dialog #cruise-settings details.cruise-role-relay > summary {
+  color: var(--detail);
+  font-weight: 400;
+  padding: 0;
+}
+#cruise-settings .cruise-role-relay > summary:hover {
+  text-decoration: underline;
+}
+.cruise-role-relay[open] > div {
+  margin-top: 6px;
+}
+.cruise-role-candidates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.cruise-role-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.55;
+}
+.cruise-role-rank {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--detail);
+  font-size: 12px;
+  font-weight: 550;
+}
+.cruise-role-candidate:first-child .cruise-role-rank {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.cruise-role-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+  color: var(--ink);
+}
+.cruise-role-config {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--detail);
+}
+#cruise-mission {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--side);
+  border-radius: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#cruise-mode {
+  margin-right: 10px;
+  font-size: 13px;
+  color: var(--detail);
+}
+#cruise-task {
+  white-space: pre-wrap;
+}
+#cruise-dialog #cruise-stop {
+  flex: none;
+  background: var(--surface);
+}
+#cruise-dialog #cruise-stop:hover {
+  background: var(--hover);
+}
+@media (min-height: 470px) {
+  .cruise-sheet:has(#cruise-create-view:not([hidden])),
+  #cruise-create-view {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  #cruise-create-view {
+    margin-inline: -9px;
+  }
+  #cruise-create-view footer {
+    margin-inline: 9px;
+  }
+  .cruise-create-body {
+    margin-block: -5px;
+    padding: 5px 9px;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
+#cruise-dialog #cruise-create-view footer {
+  margin-top: 18px;
+}
+.cruise-feedback {
+  flex: 1 1 250px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  max-height: 100px;
+  overflow: auto;
+}
+#cruise-recheck {
+  color: var(--accent);
+  margin-left: 5px;
+  font-weight: 550;
+}
+#cruise-create-scope {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .cruise-sheet {
+    padding: 4px 20px 18px;
+  }
+  .cruise-record {
+    gap: 10px;
+  }
+}
+@media (max-width: 640px) {
+  #cruise-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    padding: 0;
+    border-radius: 16px;
+  }
+  #cruise-dialog header {
+    padding: 0 7px 0 14px;
+    gap: 5px;
+  }
+  .cruise-sheet {
+    padding: 4px 16px 16px;
+  }
+  #cruise-scene:not([hidden]) ~ div .cruise-toolbar {
+    margin-top: 13px;
+  }
+  .cruise-toolbar {
+    gap: 4px;
+  }
+  #cruise-dialog
+    :is(
+      .button,
+      .primary,
+      .cruise-back,
+      .cruise-filter-toggle,
+      .icon,
+      .cruise-auto-refresh,
+      .cruise-filter-option
+    ) {
+    min-height: 44px;
+  }
+  #cruise-dialog :is(.primary, .cruise-filter-toggle, .cruise-back) {
+    padding-inline: 9px;
+  }
+  #cruise-dialog .icon {
+    width: 44px;
+  }
+  .cruise-record,
+  #cruise-history-rows summary {
+    grid-template-columns: minmax(0, 1fr) auto 9px;
+    grid-template-rows: auto auto;
+    gap: 2px 8px;
+  }
+  .cruise-record-name,
+  #cruise-history-rows .cruise-record-name {
+    grid-row: 1 / 3;
+  }
+  .cruise-state {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .cruise-record::after,
+  #cruise-history-rows summary::after {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+  .cruise-record:not(:has(.cruise-state[data-state="running"])) .cruise-deadline,
+  .cruise-record:has(.cruise-state[data-state="running"]) .cruise-result {
+    display: none;
+  }
+  .cruise-deadline {
+    max-width: 142px;
+  }
+  #cruise-dialog dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  #cruise-dialog dt {
+    font-weight: 600;
+  }
+  #cruise-dialog .dialog-actions {
+    margin-left: auto;
+  }
+  #cruise-dialog #cruise-project-filter {
+    height: 42px;
+    min-width: 112px;
+  }
+  #cruise-dialog #cruise-workspace-filter {
+    flex-basis: 100%;
+  }
+  .cruise-filter,
+  .cruise-filter-fields {
+    gap: 1px 14px;
+  }
+  .cruise-filters {
+    padding: 8px 12px;
+  }
+  #cruise-presets button {
+    height: 43px;
+  }
+  #cruise-dialog #cruise-create-duration {
+    height: 44px;
+  }
+}
+@media (max-width: 375px) {
+  #cruise-dialog header img,
+  #cruise-history-heading {
+    display: none;
+  }
+  #cruise-dialog .cruise-back {
+    margin-right: auto;
+  }
+  #cruise-dialog header {
+    gap: 1px;
+  }
+}
+@media (prefers-contrast: more) {
+  #cruise-dialog {
+    --detail: var(--ink);
+    --rule: var(--edge);
+  }
+}

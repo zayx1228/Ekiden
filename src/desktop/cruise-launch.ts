@@ -1,0 +1,357 @@
+import { quotaSnapshot } from "../agents/quota.js";
+import { t } from "../i18n.js";
+import { fork } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+
+import { z } from "zod";
+
+import type { Adapters, Role, SelectableModel } from "../adapters/types.js";
+import { probeAgents } from "../adapters/status.js";
+import { byRole, workflowRoles } from "../agents/roles.js";
+import { canSetEffort, modelCatalog } from "../agents/models.js";
+import { labelOf, specOf } from "../agents/registry.js";
+import {
+  fallbackProviders,
+  autopilotBranch,
+  autopilotRoles,
+  requireAutopilotRoles,
+} from "../autopilot-round.js";
+import { cruiseTask, modelEffort, type AppConfig, type RunOptions } from "../config.js";
+import { CRUISE_TASK_MAX_LENGTH } from "../cruise-task.js";
+import { acceptanceText } from "../teams.js";
+import { mountSelection } from "../relay.js";
+import { parseDuration, validDeadline } from "../duration.js";
+import { clean, type Store } from "../store.js";
+import { withCruiseAccounts } from "../runtime.js";
+import { accountLabel, cruiseAccountQueue, providerOf } from "../accounts.js";
+import { snapshot, workspaceKey } from "../workspace.js";
+import { previewLabel, previewEffort, previewModel } from "./agent-preview.js";
+import type { CruiseChoices, CruisePreview, CruiseRoleCandidate } from "./contracts.js";
+
+const agentIndex = z.number().int().nonnegative();
+const catalogInput = z.strictObject({ token: z.uuid(), agent: agentIndex });
+export const assignments = z.partialRecord(
+  z.enum(workflowRoles),
+  z.strictObject({
+    agent: agentIndex,
+    fallbacks: z.array(agentIndex).max(32).optional(),
+    model: z.string().max(200).optional(),
+    effort: z.string().min(1).max(120).optional(),
+  }),
+);
+
+const cruiseFields = {
+  assignments: assignments.optional(),
+  token: z.uuid(),
+  task: cruiseTask,
+  acceptance: acceptanceText.optional(),
+  mounts: mountSelection.optional(),
+  madRun: z.boolean(),
+};
+const submission = z.union([
+  z.strictObject({ ...cruiseFields, duration: z.string().max(64) }),
+  z.strictObject({ ...cruiseFields, until: z.number().int().positive() }),
+]);
+
+function checkIdle(store: Store, root: string) {
+  if (store.workspaceBusy(root))
+    throw new Error(t("这个工作区还有任务在执行，请等它结束后再启动。"));
+}
+
+function cruiseCandidate(adapters: Adapters, config: AppConfig, id: string): CruiseRoleCandidate {
+  const spec = specOf(adapters, id);
+  const settings = spec?.settingsFrom ?? id;
+  // Keep the known provider name visible while sanitizing the full account label.
+  const label =
+    accountLabel(config, id, (name) => previewLabel(name, "")) ??
+    previewLabel(labelOf(adapters, id), id);
+  const configured = config.models[settings];
+  const model = configured === undefined ? undefined : previewModel(configured);
+  const rawEffort = modelEffort(settings, spec, config);
+  const effortSchema = spec?.effort;
+  const effort =
+    rawEffort !== undefined && (!effortSchema || effortSchema.safeParse(rawEffort).success)
+      ? previewEffort(rawEffort)
+      : undefined;
+  const modelDefault: CruiseRoleCandidate["modelDefault"] = model
+    ? undefined
+    : spec?.models === "required-catalog"
+      ? "auto"
+      : spec?.models === "configured"
+        ? "local"
+        : "default";
+  const effortDefault: CruiseRoleCandidate["effortDefault"] = effort
+    ? undefined
+    : spec?.models === "configured"
+      ? "local"
+      : "default";
+  return {
+    label,
+    ...(model ? { model } : { modelDefault }),
+    ...(effort ? { effort } : { effortDefault }),
+  };
+}
+
+/** Project each configured role queue using the same preflight and model/effort
+ * rules as dispatch, without probing or running any agent. */
+export function cruiseRoles(
+  adapters: Adapters,
+  config: AppConfig,
+): Record<Role, CruiseRoleCandidate[]> {
+  const queues = autopilotRoles({ config });
+  return byRole((role) =>
+    queues[role].map((id, index) => {
+      const candidate = cruiseCandidate(adapters, config, id);
+      if (index && (adapters[id]?.spec.settingsFrom ?? id) === config.roles[role])
+        candidate.inheritsSelection = true;
+      return candidate;
+    }),
+  );
+}
+
+/** Keep the full configuration in the main process. The form can only
+ * confirm the inspected checkout, never supply a path, command or adapter. */
+export async function prepareCruise(
+  store: Store,
+  cwd: string,
+  root: string,
+  project: { config: AppConfig; adapters: Adapters },
+  signal: AbortSignal,
+) {
+  const key = workspaceKey(root);
+  checkIdle(store, key);
+  const branch = await autopilotBranch(cwd, signal).catch(() => {
+    throw new Error(t("请先切换到本地分支，并完成进行中的 Git 操作。"));
+  });
+  const workspace = await snapshot(cwd, signal).catch(() => {
+    throw new Error(t("无法检查工作区，请确认项目已有 Git 提交并重试。"));
+  });
+  if (workspace.root !== key) throw new Error(t("Git 根目录已变化，请重新打开项目。"));
+  if (workspace.changes.length)
+    throw new Error(t("工作区有未提交的改动。请先提交或用 Git 贮藏改动，再重新检查。"));
+  const team = prepareTeam(cwd, project, branch);
+  return { ...team, expected: { root: key, head: workspace.head, branch } };
+}
+
+/** Settings can manage a team without a clean checkout. This plan can list
+ * models but cannot be submitted to the cruise supervisor. */
+export function prepareTeam(
+  cwd: string,
+  project: { config: AppConfig; adapters: Adapters },
+  branch = "",
+) {
+  const { config } = project;
+  const adapters = withCruiseAccounts(project.adapters, config);
+  const providers = Object.keys(adapters).filter(
+    (id) => providerOf(config, id) === id && (adapters[id]?.spec.settingsFrom ?? id) === id,
+  );
+  if (!providers.length) throw new Error(t("没有可用的 Agent，请先安装或配置 Agent。"));
+  const choices: CruiseChoices = {
+    fallbacks: byRole((role) => fallbackProviders(config, role).map((id) => providers.indexOf(id))),
+    primary: byRole((role) => providers.indexOf(config.roles[role])),
+    agents: providers.map((id) => {
+      const queues = cruiseRoles(adapters, {
+        ...config,
+        roles: byRole(() => id),
+      });
+      const label = previewLabel(labelOf(adapters, id), id);
+      return { label, source: adapters[id]!.spec.models, queues };
+    }),
+  };
+  const preview: CruisePreview = {
+    choices,
+    token: randomUUID(),
+    cwd,
+    branch: branch.replace(/^refs\/heads\//, ""),
+    ...(config.autopilotFocus && { scope: clean(config.autopilotFocus) }),
+  };
+  return {
+    preview,
+    config,
+    adapters,
+    providers,
+    catalogs: new Map<number, SelectableModel[]>(),
+  };
+}
+
+export type PreparedTeam = ReturnType<typeof prepareTeam>;
+export type PreparedCruise = Awaited<ReturnType<typeof prepareCruise>>;
+
+const unavailableChoice = "模型选项已变化，请刷新模型后再试。";
+
+/** Probe only selected providers when the user opens the role editor. No
+ * inference, command line, raw adapter errors or account paths cross IPC. */
+export async function cruiseCatalog(plan: PreparedTeam, value: unknown, signal: AbortSignal) {
+  const input = catalogInput.safeParse(value);
+  if (!input.success || input.data.token !== plan.preview.token)
+    throw new Error(t(unavailableChoice));
+  const { agent } = input.data;
+  const id = plan.providers[agent];
+  if (!id) throw new Error(t(unavailableChoice));
+  const { adapters, config } = plan;
+  const spec = adapters[id]!.spec;
+  const ids = cruiseAccountQueue(config, id);
+  const probes = await probeAgents(
+    Object.fromEntries(ids.map((key) => [key, adapters[key]!])),
+    plan.preview.cwd,
+    signal,
+  );
+  signal.throwIfAborted();
+  const entries = new Map<string, SelectableModel>();
+  // Preserve account order within each group. If the whole pool is limited,
+  // the user can still prepare a team for when its first account recovers.
+  const now = Date.now();
+  const candidates = ids.flatMap((key) => {
+    const status = probes[key];
+    if (!status || "error" in status || !status.authenticated) return [];
+    return [{ status, limited: quotaSnapshot(status.quota, now).exhausted }];
+  });
+  for (const { status } of candidates.sort((a, b) => Number(a.limited) - Number(b.limited))) {
+    for (const entry of modelCatalog(status)) {
+      const model = previewModel(entry.id);
+      if (
+        !model ||
+        model !== entry.id ||
+        entries.has(model) ||
+        (spec.modelId && !spec.modelId.safeParse(model).success)
+      )
+        continue;
+      const efforts = canSetEffort(spec.models, model)
+        ? entry.efforts.filter(
+            (level) =>
+              previewEffort(level) === level &&
+              (!spec.effort || spec.effort.safeParse(level).success),
+          )
+        : [];
+      entries.set(model, {
+        id: model,
+        name: model,
+        efforts,
+        ...(entry.isDefault && { isDefault: true }),
+        ...(entry.defaultEffort &&
+          efforts.includes(entry.defaultEffort) && { defaultEffort: entry.defaultEffort }),
+      });
+    }
+    if (entries.size) break;
+  }
+  const result = [...entries.values()];
+  plan.catalogs.set(agent, result);
+  return result;
+}
+
+/** Match choices against this one preview. Snapshot overrides by role, so
+ * another provider taking the baton keeps its own models and variants. */
+export function applyCruiseChoices(
+  plan: PreparedTeam,
+  choices: z.infer<typeof assignments> | undefined,
+) {
+  const roles = { ...plan.config.roles };
+  const config = {
+    ...plan.config,
+    roles,
+    autopilotFallbacks: { ...plan.config.autopilotFallbacks },
+  };
+  const cruiseModels: NonNullable<RunOptions["cruiseModels"]> = {};
+  for (const role of workflowRoles) {
+    const choice = choices?.[role];
+    if (!choice) continue;
+    const id = plan.providers[choice.agent];
+    if (!id) throw new Error(t(unavailableChoice));
+    roles[role] = id;
+    if (choice.fallbacks) {
+      const providers = choice.fallbacks.map((index) => {
+        const provider = plan.providers[index];
+        if (!provider || provider === id) throw new Error(t(unavailableChoice));
+        return provider;
+      });
+      if (new Set(providers).size !== providers.length) throw new Error(t(unavailableChoice));
+      config.autopilotFallbacks[role] = providers;
+      if (role === "review") delete config.standbyReviewer;
+    }
+    const { model, effort } = choice;
+    if (model === undefined && !effort) continue;
+    const entries = plan.catalogs.get(choice.agent) ?? [];
+    const selected = model
+      ? entries.find((item) => item.id === model)
+      : entries.find((item) => item.isDefault);
+    if (
+      (model && !selected) ||
+      (effort &&
+        (!canSetEffort(plan.adapters[id]!.spec.models, model) ||
+          !selected?.efforts.includes(effort)))
+    )
+      throw new Error(t(unavailableChoice));
+    cruiseModels[role] = { ...(model && { model }), ...(effort && { effort }) };
+  }
+  requireAutopilotRoles(plan.adapters, { config });
+  return { config, ...(Object.keys(cruiseModels).length && { cruiseModels }) };
+}
+
+export function launchCruise(store: Store, plan: PreparedCruise, value: unknown) {
+  const input = submission.safeParse(value);
+  if (!input.success || input.data.token !== plan.preview.token)
+    throw new Error(
+      t("请重新检查项目，并填写 1 到 ") + CRUISE_TASK_MAX_LENGTH + t(" 字的巡航任务。"),
+    );
+  const { task, madRun } = input.data;
+  const now = Date.now();
+  if ("until" in input.data && !validDeadline(input.data.until, now))
+    throw new Error(t("请选择至少一分钟以后的截止时间。"));
+  const deadline =
+    "until" in input.data ? input.data.until : now + parseDuration(input.data.duration, now);
+  checkIdle(store, plan.expected.root);
+  const id = randomUUID();
+  const start = {
+    cwd: plan.preview.cwd,
+    ...applyCruiseChoices(plan, input.data.assignments),
+    ...(input.data.acceptance && { acceptance: input.data.acceptance }),
+    ...(input.data.mounts && { mounts: store.skills.selected(input.data.mounts) }),
+    expected: plan.expected,
+    task,
+    deadline,
+    madRun,
+  };
+
+  // Use the bundled CLI even when the user has no global ekiden executable.
+  // Disconnect only after SQLite confirms that the first round was inserted.
+  return new Promise<string>((resolve, reject) => {
+    const child = fork(join(import.meta.dirname, "..", "cli.js"), ["--cruise-desktop"], {
+      detached: true,
+      windowsHide: true,
+      execArgv: [],
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    });
+    let settled = false;
+    const timer = setTimeout(
+      () => finish(t("未能确认启动状态，请先查看巡航记录，避免重复启动。")),
+      45_000,
+    );
+    const failed = () => finish(t("无法启动巡航，请重新检查分支、工作区和项目配置。"));
+    function finish(message: string) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.off("exit", failed);
+      child.off("message", started);
+      if (child.connected) child.disconnect();
+      child.unref();
+      try {
+        if (store.latestCruiseRun(id)) resolve(id);
+        else reject(new Error(message));
+      } catch (error) {
+        reject(error);
+      }
+    }
+    function started(message: unknown) {
+      if (message === "started") finish(t("暂时无法读取巡航记录，请刷新后核对。"));
+    }
+    child.once("error", failed);
+    child.once("exit", failed);
+    child.on("message", started);
+    child.send({ directory: store.directory, id, start }, (error) => {
+      if (error) failed();
+    });
+  });
+}

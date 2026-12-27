@@ -1,0 +1,165 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "models": {
+      "default": {},
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "efforts": {
+      "default": {},
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 120 }
+    },
+    "agents": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "not": { "enum": ["auto", "constructor"] }
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "command": {
+            "minItems": 1,
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "shell": { "type": "boolean" },
+              "shellRequiresApproval": { "type": "boolean" },
+              "streaming": { "type": "boolean" },
+              "resumeSameModel": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": { "type": "string", "minLength": 1 },
+            "additionalProperties": { "type": "string" }
+          },
+          "permission": { "type": "string", "enum": ["deny", "allow"] }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      },
+      "description": "Local ACP launch commands. Review these before running an unfamiliar project."
+    },
+    "accountPools": {
+      "type": "object",
+      "properties": {
+        "codex": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 48, "pattern": "^[a-z][a-z0-9-]*$" },
+              "home": { "type": "string" }
+            },
+            "required": ["id", "home"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["codex"],
+      "additionalProperties": false,
+      "description": "Separate local account directories. Never put tokens in this file."
+    },
+    "coordinator": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "delegates": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
+    "roles": {
+      "type": "object",
+      "properties": {
+        "plan": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "implement": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "review": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+      },
+      "additionalProperties": false,
+      "description": "Preferred agents for planning, implementation and review."
+    },
+    "fallback": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
+    "routes": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "general",
+          "planning",
+          "review",
+          "implementation",
+          "documentation",
+          "testing",
+          "debugging",
+          "refactoring"
+        ]
+      },
+      "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
+    "allowUnknownQuota": { "default": false, "type": "boolean" },
+    "standbyReviewer": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "autopilotFallbacks": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "plan": {
+          "default": [],
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+        },
+        "implement": {
+          "default": [],
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+        },
+        "review": {
+          "default": [],
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Ordered backup agents for each cruise role."
+    },
+    "autopilotFocus": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Limit each planning round to this goal."
+    },
+    "timeoutSeconds": {
+      "default": 900,
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 86400,
+      "description": "Independent timeout per round, in seconds."
+    },
+    "testCommands": {
+      "type": "array",
+      "items": { "minItems": 1, "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "description": "Optional checks. Each command is an executable followed by its arguments."
+    },
+    "autopilotEvidenceCommands": {
+      "type": "array",
+      "items": { "minItems": 1, "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "description": "Additional checks available to supply missing review evidence."
+    },
+    "autopilotRepairLimit": { "type": "integer", "minimum": 1, "maximum": 5 },
+    "autopilotWorktreeSetup": {
+      "type": "array",
+      "items": { "minItems": 1, "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "description": "Setup commands for a new isolated checkout."
+    },
+    "$schema": { "type": "string", "minLength": 1, "description": "Editor metadata only." }
+  },
+  "additionalProperties": false,
+  "title": "Ekiden project configuration"
+}

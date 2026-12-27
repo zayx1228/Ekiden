@@ -1,0 +1,13 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "/ekiden.json",
+        "/examples/ekiden.json",
+        "/examples/autopilot.json",
+        "/examples/agent.json"
+      ],
+      "url": "./schemas/ekiden.schema.json"
+    }
+  ]
+}

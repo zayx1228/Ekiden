@@ -1,0 +1,824 @@
+import type { Diagnostics } from "../diagnostics.js";
+import type { RuleCheck, Protection, RuleChange } from "../protections.js";
+import type { ProgressIssue } from "../run.js";
+import type { buildProfiles, Feedback } from "./profiles.js";
+import type { toolSuggestion, toolHistory } from "./tool-service.js";
+import type { ToolEdit, PersonalTool, ToolRef } from "../personal-tools.js";
+import type { undoChoices, UndoInput, UndoPreview } from "./undo.js";
+import type { scenarios, Scenario, ScenarioRequest, DemoStep } from "../scenarios.js";
+import type { DataRequest, DataView } from "../data-references.js";
+import type { LightTask, LightSetup, LightFile, LightRequest } from "../light-task.js";
+import type { TeamRef } from "../teams.js";
+import type { Suggestion } from "../next-steps.js";
+import type { CruiseInbox, NoteChange, CruiseNote } from "../cruise-inbox.js";
+import type { RelayPreview, Handoff, MountOption, MountSelection } from "../relay.js";
+import type { ExplorerEdit } from "./explorer-files.js";
+import type { ExplorerCommand, ExplorerMenuInput } from "./explorer-menu.js";
+import type { AgentProbes } from "../adapters/status.js";
+import type {
+  AgentId,
+  CommandApproval,
+  ModelSource,
+  PrimaryChoice,
+  Role,
+  SelectableModel,
+} from "../adapters/types.js";
+import type {
+  Attempt,
+  ChatChange,
+  ChatHead,
+  CruiseListing,
+  CruiseRoundListing,
+  NewChatDraft,
+  Run,
+  Status,
+} from "../store.js";
+import type { AppConfig, ModelSettings } from "../config.js";
+import type { AccountAction, AccountPreferences } from "../accounts.js";
+import type { Preferences, ProjectChange, SavedProject } from "../preferences.js";
+import type { SkillRequest, SkillTarget, SkillCatalog } from "../skills.js";
+import type { RunActivityEntry } from "../run-logs.js";
+import type { MessageMatch } from "../message-search.js";
+import type { WorkspaceLocation } from "../workspace.js";
+
+export type { RunActivityEntry } from "../run-logs.js";
+
+/** The renderer only needs the agent identity, quota title and model controls. */
+export interface DesktopAgent {
+  id: AgentId;
+  label: string;
+  /** Local SVG symbol for a recognized tool. Custom agents use a monogram. */
+  mark?: string;
+  /** Quota panel title; a pool shared with another agent is named in it. */
+  quotaTitle: string;
+  models: ModelSource;
+}
+
+export interface DesktopRun {
+  accountLabels?: Record<string, string>;
+  id: string;
+  conversationId: string;
+  conversationTitle: string;
+  request: string;
+  status: Run["status"];
+  phase: Run["phase"];
+  mode: Run["options"]["mode"];
+}
+
+export interface ConversationTurn extends DesktopRun {
+  sampleOnly?: true;
+  checksByRule?: RuleCheck[];
+  primary: AgentId;
+  /** The agent this turn actually routed to, when it is still registered. */
+  actualPrimary?: AgentId | undefined;
+  routing: Run["routing"];
+  transfer: Run["transfer"];
+  tokens: number | undefined;
+  cachedInput: number;
+  model?: string | undefined;
+  workers: RunDetail["attempts"];
+  implementation?: string | undefined;
+  answer?: string | undefined;
+  review?: string | undefined;
+  message?: string | undefined;
+  /** Activity of this turn, so older tool calls stay with their message. */
+  activity?: RunActivityEntry[];
+}
+
+/** Latest cleaned output tail and monotonic sequence of output events for a live run. */
+export interface RunOutputSnapshot {
+  text: string;
+  seq: number;
+}
+
+export interface RunEvent {
+  runId: string;
+  event: string;
+  message: string;
+  /** Sequence of a live output delta, matching the controller's snapshot sequence. */
+  seq?: number | undefined;
+}
+
+export interface ProjectEntry {
+  name: string;
+  path: string;
+  kind: "directory" | "file" | "link";
+}
+
+export interface TextPreview {
+  kind: "text";
+  text: string;
+  truncated: boolean;
+  revision?: string;
+  /** Exact bytes read from the source file when this preview came from disk. */
+  bytesRead?: number;
+}
+
+export interface OfficePreview {
+  kind: "office";
+  format: "pptx" | "xlsx" | "docx";
+  parts: Record<string, string>;
+  revision: string;
+  bytesRead: number;
+}
+
+export type FilePreview =
+  | OfficePreview
+  | { kind: "pdf"; data: Uint8Array; revision: string; bytesRead: number }
+  | TextPreview
+  | { kind: "image"; src: string; revision?: string; bytes?: number; bytesRead?: number }
+  | { kind: "unavailable"; reason: string; bytesRead?: number };
+
+export interface GitCommit {
+  parents: string[];
+  id: string;
+  short: string;
+  refs: string[];
+  author: string;
+  date: string;
+  subject: string;
+}
+
+export interface GitBranch {
+  ref: string;
+  name: string;
+  tip: string;
+  remote: boolean;
+  upstream: string;
+  occupied: string;
+}
+
+export interface GitRange {
+  to: string;
+  from?: string;
+}
+export interface GitFileStat {
+  path: string;
+  status: string;
+  added: number | null;
+  deleted: number | null;
+}
+export type GitPatch = { path: string } & (
+  { kind: "staged" | "unstaged" | "untracked" } | ({ kind: "history" } & GitRange)
+);
+export interface BranchAction {
+  root: string;
+  branch: string;
+  head: string;
+  name: string;
+  create: boolean;
+  tip?: string;
+}
+
+export interface GitChange {
+  path: string;
+  status: string;
+}
+
+export function isUnmerged(status: string) {
+  return ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].includes(status);
+}
+export function hasStaged(status: string) {
+  return status[0] !== " " && status !== "??" && status !== "!!" && !isUnmerged(status);
+}
+
+export interface ProjectGit {
+  canSwitch?: boolean;
+  branch: string | undefined;
+  graph: GitCommit[];
+  head: string;
+  current: string;
+  branches: GitBranch[];
+  more: boolean;
+  ahead: number;
+  behind: number;
+  upstream: string;
+  conflicts: number;
+  total: number;
+
+  changes: GitChange[];
+  changesTruncated: boolean;
+  stagedCount: number;
+  stagedRevision: string;
+  detached: boolean;
+  limit: number;
+}
+
+export interface SessionFile {
+  path: string;
+  status: string;
+  pending: boolean;
+  conflict: boolean;
+}
+
+export interface ChangeReview {
+  id: string;
+  source: string;
+  target: string;
+  revision: string;
+  files: SessionFile[];
+  state: "local" | "empty" | "pending" | "ready" | "merged" | "removed";
+  blocker: string;
+  commit?: string;
+}
+
+export interface ConflictSide {
+  exists: boolean;
+  text?: string;
+}
+
+export interface SessionPatch {
+  diff: string;
+  integratedDiff?: string;
+  conflict?: {
+    ours: ConflictSide;
+    theirs: ConflictSide;
+    result?: string;
+  };
+}
+
+export type Resolution =
+  { path: string; use: "ours" | "theirs" } | { path: string; use: "manual"; text: string };
+
+export type IntegrationAction = { id: string; revision: string } & (
+  | { action: "commit"; message: string }
+  | { action: "merge"; choices: Resolution[] }
+  | { action: "cleanup" }
+);
+
+export type TerminalEvent =
+  { id: string; type: "data"; data: string } | { id: string; type: "exit"; code: number };
+
+export interface ProjectChats {
+  root: string;
+  cwd: string;
+  current: boolean;
+  runs: ChatHead[];
+  /** Unsent drafts for chats that have no run yet. */
+  drafts: NewChatDraft[];
+}
+
+/** One configured candidate in a cruise role queue. Only display data crosses
+ * IPC: no raw config, command, path or credential. */
+export interface CruiseRoleCandidate {
+  label: string;
+  /** A second account of the selected provider follows this role's overrides. */
+  inheritsSelection?: true;
+  /** Configured model for the agent, inherited from its account parent when applicable. */
+  model?: string | undefined;
+  /** Model choice when none is configured. `local` means the agent decides itself. */
+  modelDefault?: "default" | "auto" | "local" | undefined;
+  /** Effective reasoning effort after applying the agent's model rules. */
+  effort?: string | undefined;
+  /** Effort choice when none applies. `local` means Ekiden has no setting for this agent. */
+  effortDefault?: "default" | "local" | undefined;
+}
+
+/** Indexes are scoped to the inspected checkout. No adapter IDs or commands
+ * from the renderer are ever used to start a process. */
+export interface CruiseChoices {
+  primary: Record<Role, number>;
+  /** Provider indices only. Native accounts stay within each provider. */
+  fallbacks?: Record<Role, number[]>;
+  agents: {
+    label: string;
+    source: ModelSource;
+    queues: Record<Role, CruiseRoleCandidate[]>;
+  }[];
+}
+export type CruiseAssignments = Partial<
+  Record<
+    Role,
+    {
+      agent: number;
+      fallbacks?: number[];
+      /** Omitted inherits project settings, empty uses the agent's own defaults. */
+      model?: string;
+      effort?: string;
+    }
+  >
+>;
+
+export interface TeamSelection extends TeamRef {
+  name: string;
+}
+export interface TeamSummary extends TeamSelection {
+  invalidMounts?: boolean;
+  members: Record<Role, string>;
+  skills: string[];
+  acceptance: string;
+  madRun: boolean;
+}
+export interface TeamPreset extends TeamSummary {
+  assignments: CruiseAssignments;
+  mounts?: MountSelection;
+  unavailable?: boolean;
+}
+export interface TeamCatalog {
+  /** Never reapply numeric selections to a different provider ordering. */
+  orderKey: string;
+  presets: TeamPreset[];
+  skills: MountOption[];
+  recent?: Omit<TeamPreset, keyof TeamSummary> & Pick<TeamSummary, "acceptance" | "madRun">;
+}
+export type TeamChange =
+  | {
+      action: "save";
+      token: string;
+      name: string;
+      ref?: TeamRef;
+      assignments?: CruiseAssignments;
+      acceptance: string;
+      madRun: boolean;
+      mounts?: MountSelection;
+    }
+  | { action: "rename"; ref: TeamRef; name: string }
+  | { action: "remove"; ref: TeamRef };
+export interface CruisePreview {
+  choices: CruiseChoices;
+  token: string;
+  cwd: string;
+  branch: string;
+  scope?: string;
+}
+
+/** The latest round, with only the additional fields used by the desktop. */
+export interface DesktopCruise extends CruiseListing {
+  canCancel?: boolean;
+  locked?: true;
+  inbox?: CruiseInbox & { accepting: boolean };
+  /** A small projection of the latest checkpoint, never the entire run or probe. */
+  stage?: {
+    phase: Run["phase"];
+    branch?: string;
+    objective?: string;
+    task?: string;
+    madRun?: boolean;
+    waiting?: boolean;
+    /** Safe retry summary from the current checkpoint; never raw errors or IDs. */
+    retry?: {
+      reason?: "transport" | "session_missing" | "setup";
+      /** Epoch milliseconds for the next attempt, when the checkpoint has one. */
+      readyAt?: number;
+      /** Earliest cutoff for a setup or first-plan retry, in epoch milliseconds. */
+      deadline?: number;
+      /** Human label of the next agent, only when the checkpoint fixes it. */
+      agent?: string;
+    };
+    preparing?: boolean;
+    noWork?: boolean;
+    failure?: Run["failureKind"];
+    agent?: {
+      label: string;
+      mark?: string;
+      /** Only identities shared with the subscription panel can use its readings. */
+      quotaId?: AgentId;
+      startedAt?: number;
+      quota?: { usedPercent: number; resetsAt?: string | undefined }[];
+    };
+    previous?: string;
+    /** Trustworthy progress from this round's persisted attempts; absent when
+     * older records lack enough evidence to tell the stage apart. */
+    progress?: {
+      /** Repair stages started this round; 0 means the first development. */
+      repairs: number;
+    };
+  };
+}
+
+export interface CruiseMilestone {
+  kind:
+    | "start"
+    | "commit"
+    | "preserved"
+    | "quota"
+    | "quota_pending"
+    | "rate_limit"
+    | "transport"
+    | "session_missing"
+    | "relay"
+    | "recovered"
+    | "return"
+    | "resume"
+    | "escalate"
+    | "stop";
+  round: number;
+  at?: number | undefined;
+  phase?: Run["phase"] | undefined;
+  agent?: string | undefined;
+  from?: string | undefined;
+  objective?: string | undefined;
+}
+
+export interface CruiseResult extends DesktopCruiseRound {
+  verification: Run["verification"];
+  verdict?: "PASS" | "BLOCK";
+  stalled?: true;
+  isolated?: true;
+  repeats?: number;
+  earlier?: Omit<CruiseResult, "earlier" | "repeats">[];
+  editable: boolean;
+}
+
+export interface Delivery {
+  runId: string;
+  round: number;
+  commit: string;
+  at: number;
+  retained: boolean;
+  checks: "agent" | "passed";
+  late: boolean;
+}
+
+export interface DeliveryWindow {
+  otherProject?: true;
+  onTime?: Delivery;
+  after?: Delivery;
+}
+
+export interface CruiseBrief {
+  cruiseId: string;
+  runId: string;
+  task?: string;
+  rounds: number;
+  commits: number;
+  incidents: number;
+  relays: number;
+  recoveries: number;
+  resumes: number;
+  ending: "active" | "unfinished" | "cancelled" | "no-work" | "deadline" | "max-rounds" | "ended";
+  startedAt?: number;
+  stoppedAt?: number;
+  partial: boolean;
+  events: CruiseMilestone[];
+  results: CruiseResult[];
+  concerns: CruiseResult[];
+  active: boolean;
+  currentProject: boolean;
+  deadline?: number;
+}
+
+export interface CruiseEvidence {
+  observation?: Pick<Suggestion, "evidence" | "files" | "commit">;
+  checksByRule?: RuleCheck[];
+  progress?: { agent: string; issue: ProgressIssue; method?: string }[];
+  criteria: string[];
+  summary?: string;
+  checks?: string;
+  review?: string;
+  note?: string;
+  stages: { phase: Role | "repair"; agent: string; replies: number }[];
+  earlierStages?: true;
+  instructions?: CruiseNote[];
+}
+
+export interface CruisePage {
+  /** Zero-based page index the rows belong to. */
+  page: number;
+  /** Fixed page size; the renderer never chooses it. */
+  size: number;
+  cruises: DesktopCruise[];
+  hasNext: boolean;
+}
+
+/** Persisted, user-facing round endings derived only from checkpoint facts. */
+export type CruiseRoundOutcome =
+  | "committed"
+  | "no-task"
+  | "no-change"
+  | "review-blocked"
+  | "verification-failed"
+  | "stop-unconfirmed"
+  | "running"
+  | "cancelled"
+  | "ended";
+
+export interface DesktopCruiseRound extends CruiseRoundListing {
+  origin?: Pick<Suggestion, "agent" | "role" | "round">;
+  objective?: string;
+  /** Omitted only when the record cannot support even a conservative outcome. */
+  outcome?: CruiseRoundOutcome;
+  /** The round checkpoint differed from its starting workspace and has no commit. */
+  uncommitted?: true;
+}
+
+/** One fixed-size page of one cruise's persisted rounds, newest first. */
+export interface CruiseHistoryPage {
+  cruiseId: string;
+  /** Only an unfiltered first page can identify the latest round. */
+  current?: DesktopCruise;
+  /** Zero-based page index the rows belong to. */
+  page: number;
+  /** Fixed page size; the renderer never chooses it. */
+  size: number;
+  rounds: DesktopCruiseRound[];
+  hasNext: boolean;
+}
+
+export interface DesktopBuild {
+  version: string;
+  /** Older installations may have a separate build number sequence. */
+  edition?: "private" | "public";
+  number?: number;
+  revision?: string;
+  notes: { en: string[]; "zh-CN": string[] };
+  platform: string;
+}
+export interface DataOverview {
+  directory: string;
+  databaseBytes: number | null;
+  accounts: { provider: string; count: number; automatic: boolean }[];
+}
+export type UpdateResult =
+  | {
+      status: "unavailable" | "invalid" | "unpublished" | "rate-limited" | "timeout";
+    }
+  | {
+      status: "available" | "current" | "local" | "ahead" | "other-edition";
+      number: number;
+      version: string;
+    };
+
+export interface DesktopSnapshot {
+  workspace: WorkspaceLocation | null;
+  coordinator: AgentId | null;
+  /** Registered agents, whatever registry they came from. */
+  agents: DesktopAgent[];
+  projectRoles?: AppConfig["roles"];
+  runs: ChatHead[];
+  modelSettings?: ModelSettings;
+  issue?: string;
+  projects: ProjectChats[];
+  archivedProjects?: SavedProject[];
+}
+
+export interface ConversationPage {
+  conversation: ConversationTurn[];
+  hasEarlier?: boolean;
+}
+
+export interface RunDetail extends DesktopRun, ConversationPage {
+  prediction?: string;
+  fork?: { from: string; source: string; pending: boolean };
+  light?: LightTask;
+  team?: TeamSelection;
+  trialReadOnly?: boolean;
+  approval?: (CommandApproval & { id: string; agent: string }) | undefined;
+  cwd: string;
+  primary: AgentId;
+  /** The agent this run actually routed to, never a preference or coordinator fallback. */
+  actualPrimary?: AgentId | undefined;
+  selection: PrimaryChoice;
+  collaboration: "auto" | "solo";
+  modelSettings: ModelSettings;
+  verification: Run["verification"];
+  tokenSum: number | undefined;
+  message?: string | undefined;
+  cancelRequested: boolean;
+  /** A stop was never confirmed. Wait for the acknowledgement instead of sending. */
+  locked: boolean;
+  attempts: Pick<
+    Attempt,
+    "phase" | "agent" | "model" | "state" | "reason" | "usage" | "observation"
+  >[];
+  activity: RunActivityEntry[];
+  /** Present only for a running task owned by this window's controller. */
+  output?: RunOutputSnapshot | undefined;
+  verificationOutput?: string | undefined;
+  review?: string | undefined;
+}
+
+/** Navigation intent captured in the requesting window before the project
+ * opens, so a snapshot that arrives first cannot change its meaning. */
+export interface DesktopNavigation {
+  chat: string | null;
+  wasWelcome: boolean;
+}
+
+export type LoginResult = "completed" | "cancelled" | "timeout" | "failed" | "busy" | "unavailable";
+
+export interface ClipBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface PreviewClip {
+  root: string;
+  path: string;
+  revision: string;
+  bounds: ClipBounds;
+  region: ClipBounds;
+  page: string;
+}
+export interface DraftClip {
+  /** Exact text inserted on attach. Never passed through IPC as attachment metadata. */
+  insertion?: string;
+  id: string;
+  src: string;
+  label: string;
+  share: boolean;
+}
+
+export interface DesktopApi {
+  onCloseRequest(listener: () => Promise<boolean>): void;
+  readonly inScenario?: boolean;
+  cruiseArtifact(input: {
+    id: string;
+    path: string;
+  }): Promise<{ before?: FilePreview; after?: FilePreview }>;
+  captureClip(input: PreviewClip): Promise<{ id: string; src: string }>;
+  lightSetup(refresh?: boolean): Promise<LightSetup>;
+  pickLightFiles(): Promise<LightFile[]>;
+  chooseLightDestination(): Promise<string>;
+  onLightDrop(
+    listener: (value: { pending?: boolean; files?: LightFile[]; error?: string }) => void,
+  ): void;
+  removeLightFile(id: string): Promise<LightFile[]>;
+  clearLightFiles(): Promise<void>;
+  startLight(input: LightRequest): Promise<void>;
+  approveTrial(input: {
+    id: string;
+    primary: PrimaryChoice;
+    team?: TeamRef;
+    collaboration: "auto" | "solo";
+    modelSettings: ModelSettings;
+  }): Promise<string>;
+  prepareTeam(): Promise<CruisePreview>;
+  listTeams(): Promise<TeamSummary[]>;
+  editTeam(input: TeamChange): Promise<TeamRef | undefined>;
+  teamCatalog(input: { token: string; from?: string }): Promise<TeamCatalog>;
+  changeCruiseNote(input: NoteChange): Promise<CruiseInbox>;
+  relayPreview(input: { from: string; recipient?: string }): Promise<RelayPreview>;
+  cruiseEvidence(runId: string): Promise<CruiseEvidence>;
+  deliveryWindow(cruiseId: string): Promise<DeliveryWindow>;
+  exportDelivery(runId: string): Promise<string | undefined>;
+  protectionSettings(): Promise<{
+    root: string;
+    rules: Protection[];
+    suite?: { digest: string; commands: string };
+  }>;
+  updateProtection(input: {
+    root: string;
+    change: RuleChange;
+    digest?: string;
+  }): Promise<Protection[]>;
+  agentProfiles(input: { task: string; token?: string }): Promise<ReturnType<typeof buildProfiles>>;
+  resultFeedback(input: { id: string; vote?: Feedback | null }): Promise<Feedback | undefined>;
+  toolSuggestion(input: string): Promise<Awaited<ReturnType<typeof toolSuggestion>>>;
+  editPersonalTool(input: ToolEdit): Promise<PersonalTool | undefined>;
+  personalTools(input: string | undefined): Promise<ReturnType<typeof toolHistory>>;
+  toolLocation(input: ToolRef): Promise<{ root: string; chat: string }>;
+  undoChoices(input: string): Promise<ReturnType<typeof undoChoices>>;
+  previewUndo(input: UndoInput): Promise<UndoPreview>;
+  acceptUndo(input: string): Promise<string>;
+  scenarios(): Promise<ReturnType<typeof scenarios>>;
+  onScenariosChanged(listener: (automatic: boolean) => void): () => void;
+  scenario(input: string): Promise<Scenario>;
+  changeScenario(input: ScenarioRequest): Promise<void>;
+  scenarioSession(): Promise<{ name: string; steps?: DemoStep[] }>;
+  scenarioCapture(input: DemoStep): Promise<void>;
+  scenarioDone(): Promise<void>;
+  dataStamp(input: string): Promise<string>;
+  linkedData(input: DataRequest): Promise<DataView>;
+  resultFiles(input: string): Promise<{ names: string[]; complete: boolean }>;
+  cruiseBrief(cruiseId: string): Promise<CruiseBrief | undefined>;
+  readonly isMac: boolean;
+  snapshot(): Promise<DesktopSnapshot>;
+  buildInfo(): Promise<DesktopBuild>;
+  checkUpdate(): Promise<UpdateResult>;
+  dataOverview(): Promise<DataOverview>;
+  diagnostics(): Promise<Diagnostics>;
+  openResource(
+    name: "releases" | "manual" | "setup" | "privacy" | "security" | "storage" | "changes",
+  ): Promise<void>;
+  preferences(): Promise<Preferences & { systemLocale: string }>;
+  updatePreferences(patch: Partial<Preferences>): Promise<Preferences>;
+  onPreferences(listener: (value: Preferences) => void): () => void;
+  changeProject(change: ProjectChange): Promise<DesktopSnapshot>;
+  skills(input: SkillRequest): Promise<SkillCatalog>;
+  skillSummary(input: {
+    target: SkillTarget;
+    agent: string;
+    handoff?: MountSelection;
+    team?: TeamRef;
+  }): Promise<string[]>;
+  previewSkill(input: { id: string; version: string }): Promise<string>;
+  importSkill(): Promise<boolean>;
+  onSkillsChanged(listener: () => void): () => void;
+  chooseWorkspace(): Promise<DesktopSnapshot>;
+  createProject(name: string): Promise<DesktopSnapshot>;
+  navigate(input: { root: string; chat?: string }): Promise<void>;
+  forkChat(input: {
+    root: string;
+    chat: string;
+    from: string;
+  }): Promise<{ id: string; snapshot: DesktopSnapshot }>;
+  changeChat(input: { root: string; chat: string; change: ChatChange }): Promise<DesktopSnapshot>;
+  reviewChanges(id: string): Promise<ChangeReview>;
+  sessionPatch(input: { id: string; revision: string; path: string }): Promise<SessionPatch>;
+  integrate(input: IntegrationAction): Promise<ChangeReview>;
+  onNavigate(listener: (navigation: DesktopNavigation) => void): () => void;
+  quotas(
+    root: string | null,
+  ): Promise<{ checkedAt: number; probes: AgentProbes; accounts?: AccountPreferences }>;
+  changeAccount(
+    action: AccountAction,
+    root: string | null,
+  ): Promise<LoginResult | AccountPreferences>;
+  loginAgent(agent: string, root: string | null): Promise<LoginResult>;
+  cancelAgentLogin(agent: string): Promise<void>;
+  onLoginCode(listener: (value: { agent: string; code: string }) => void): () => void;
+  prepareCruise(): Promise<CruisePreview>;
+  cruiseCatalog(input: { token: string; agent: number }): Promise<SelectableModel[]>;
+  startCruise(
+    input: {
+      token: string;
+      task: string;
+      acceptance?: string;
+      madRun: boolean;
+      assignments?: CruiseAssignments;
+      mounts?: MountSelection;
+    } & ({ duration: string } | { until: number }),
+  ): Promise<string>;
+  /** Read-only newest-round summaries of every cruise, one page at a time.
+   * An optional status or non-empty status list filters by each cruise's
+   * newest round before paging, matching the listed statuses as a union. An
+   * optional non-blank workspace path keeps only cruises whose newest round
+   * persisted exactly that path, intersected with any status filter. */
+  cruises(input: {
+    page: number;
+    status?: Status | readonly Status[] | undefined;
+    cwd?: string | undefined;
+  }): Promise<CruisePage>;
+  /** Read-only persisted rounds of one cruise, newest first, one fixed-size
+   * page at a time. An optional status or non-empty status list filters by
+   * each round's realtime status before paging, matching as a union. An
+   * optional boolean keeps only rounds with a persisted non-blank commit. */
+  cruiseHistory(input: {
+    cruiseId: string;
+    page: number;
+    status?: Status | readonly Status[] | undefined;
+    onlyWithCommit?: boolean | undefined;
+  }): Promise<CruiseHistoryPage>;
+  saveModelDefaults(input: { root: string; settings: ModelSettings }): Promise<DesktopSnapshot>;
+  task(id: string): Promise<RunDetail>;
+  findMessages(input: { root: string; query: string }): Promise<MessageMatch[]>;
+  earlierTurns(input: { root: string; chat: string; before: string }): Promise<ConversationPage>;
+  start(input: {
+    task: string;
+    clips?: { id: string; share: boolean }[];
+    primary: PrimaryChoice;
+    followUp?: string;
+    /** Local id of a new chat's unsent draft, cleared once the run exists. */
+    newDraft?: string;
+    /** Exact composer text submitted, so only that draft is cleared on success. */
+    draft?: string;
+    placement?: "local" | "worktree" | "auto";
+    collaboration: "auto" | "solo";
+    handoff?: Handoff;
+    team?: TeamRef;
+    modelSettings?: ModelSettings;
+  }): Promise<string>;
+  cancel(id: string): Promise<void>;
+  decideCommand(input: { run: string; id: string; accept: boolean }): Promise<void>;
+  resume(id: string): Promise<string>;
+  acknowledge(id: string): Promise<void>;
+  onRunEvent(listener: (event: RunEvent) => void): () => void;
+  files(path: string, root?: string): Promise<{ entries: ProjectEntry[]; truncated: boolean }>;
+  fileIndex(root?: string): Promise<string[]>;
+  explorerMenu(input: ExplorerMenuInput): Promise<ExplorerCommand | null>;
+  compareExplorer(input: { root: string; path: string; other: string }): Promise<string>;
+  editExplorer(input: ExplorerEdit): Promise<string | null>;
+  revealEntry(input: { root: string; path: string }): Promise<void>;
+  absolutePath(input: { root: string; path: string }): Promise<string>;
+  preview(path: string, root?: string, maxBytes?: number): Promise<FilePreview>;
+  saveFile(input: {
+    root: string;
+    path: string;
+    revision: string;
+    text: string;
+  }): Promise<TextPreview>;
+  git(root?: string, options?: { ref: string; limit: number }): Promise<ProjectGit>;
+  gitFiles(root: string, range: GitRange): Promise<GitFileStat[]>;
+  gitPatch(root: string, query: GitPatch): Promise<string>;
+  switchBranch(input: BranchAction): Promise<void>;
+  commit(id: string, root?: string): Promise<string>;
+  diff(path: string, root?: string): Promise<string>;
+  setStaged(input: { root: string; path: string; staged: boolean }): Promise<void>;
+  createCommit(input: { root: string; message: string; revision: string }): Promise<string>;
+  startTerminal(
+    size: {
+      cols: number;
+      rows: number;
+    },
+    root: string,
+    directory?: string,
+  ): Promise<{ id: string; cwd: string; shell: string }>;
+  terminalInput(id: string, data: string): void;
+  resizeTerminal(id: string, cols: number, rows: number): void;
+  acknowledgeTerminal(id: string, size: number): void;
+  stopTerminal(id: string): Promise<void>;
+  onTerminal(listener: (event: TerminalEvent) => void): () => void;
+  copy(text: string): Promise<void>;
+}

@@ -1,0 +1,173 @@
+name: Build desktop
+
+on:
+  workflow_call:
+    inputs:
+      windows_signing:
+        type: string
+        required: true
+    secrets:
+      SIGNPATH_API_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  WINDOWS_SIGNING: ${{ inputs.windows_signing }}
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+    with:
+      smoke_in_package: true
+
+  # Unsigned builds can overlap verification. Restore "needs: check" on
+  # this job and set smoke_in_package to false before enabling SignPath.
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: ${{ matrix.platform == 'windows-x64' && 160 || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2025
+            command: desktop:installer
+          - platform: macos-arm64
+            runner: macos-15
+            command: desktop:pack:mac
+    env:
+      npm_config_electron_mirror: https://github.com/electron/electron/releases/download/
+      npm_config_electron_builder_binaries_mirror: https://github.com/electron-userland/electron-builder-binaries/releases/download/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@24
+          require-lockfile: true
+          cache: true
+      - run: pnpm ${{ matrix.command }}
+        env:
+          EKIDEN_BUILD_NUMBER: ${{ github.run_number }}
+      - name: Check Windows signing inputs
+        id: pe
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'signpath'
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        shell: pwsh
+        run: |
+          if (($env:CHECK_RESULTS | ConvertFrom-Json).check.result -ne 'success') { throw "SignPath requires a successful check dependency" }
+          node scripts/check-package.mjs build/windows/win-unpacked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version + '.0'
+          foreach ($file in @('Ekiden.exe', 'Uninstall Ekiden.exe')) {
+            $info = (Get-Item -LiteralPath "build/windows/unsigned-inner/$file").VersionInfo
+            if ($info.ProductName -cne 'Ekiden' -or $info.ProductVersion -cne $version) { throw "Wrong metadata in $file" }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Stage windows-inner for SignPath
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'signpath'
+        id: inner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-windows-inner-${{ github.run_attempt }}
+          path: build/windows/unsigned-inner/*.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign windows-inner
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'signpath'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-inner
+          github-artifact-id: ${{ steps.inner.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.pe.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/windows/signed-inner
+      - name: Verify signed payload and rebuild NSIS
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'signpath'
+        shell: pwsh
+        run: |
+          ./scripts/check-windows.ps1 -Phase inner
+          node scripts/windows-installer.mjs assemble
+      - name: Stage windows-installer for SignPath
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'signpath'
+        id: outer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-windows-installer-${{ github.run_attempt }}
+          path: build/windows/repack/Ekiden-windows-x64-setup.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign windows-installer
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'signpath'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ${{ steps.outer.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.pe.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/windows/signed-setup
+      - name: Install, check and uninstall Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          EKIDEN_RUNNER: ${{ runner.environment }}
+        run: ./scripts/check-windows.ps1 -Phase installer
+      - name: Archive and test Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          tar.exe -a -cf Ekiden-windows-x64.zip -C build/windows/win-unpacked .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $folder = New-Item -ItemType Directory -Path smoke
+          tar.exe -xf Ekiden-windows-x64.zip -C $folder
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/check-package.mjs $folder.FullName
+      - name: Archive and test macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent release/mac-arm64/Ekiden.app Ekiden-macos-arm64.zip
+          ditto -x -k Ekiden-macos-arm64.zip smoke
+          codesign --verify --deep --strict smoke/Ekiden.app
+          node scripts/check-package.mjs smoke
+      # Reuse the build on this platform. Run only after the Windows install
+      # check, which needs a clean runner, and before uploading any downloads.
+      - name: Exercise the built desktop in isolated profiles
+        if: env.WINDOWS_SIGNING == 'unsigned'
+        run: node scripts/check-desktop.mjs
+      # check-package already checked both example configurations through
+      # the bundled CLI in each extracted archive.
+      - name: Check handoff and branch isolation offline
+        if: env.WINDOWS_SIGNING == 'unsigned'
+        run: pnpm example:relay
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: Ekiden-${{ matrix.platform }}*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 1

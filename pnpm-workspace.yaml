@@ -1,0 +1,28 @@
+# Retire these exact exceptions on the next lint-chain refresh. Confirm that
+# the frozen install succeeds without them under pnpm's default age policy.
+minimumReleaseAgeExclude:
+  - "@typescript-eslint/eslint-plugin@8.75.0"
+  - "@typescript-eslint/parser@8.75.0"
+  - "@typescript-eslint/project-service@8.75.0"
+  - "@typescript-eslint/scope-manager@8.75.0"
+  - "@typescript-eslint/tsconfig-utils@8.75.0"
+  - "@typescript-eslint/type-utils@8.75.0"
+  - "@typescript-eslint/types@8.75.0"
+  - "@typescript-eslint/typescript-estree@8.75.0"
+  - "@typescript-eslint/utils@8.75.0"
+  - "@typescript-eslint/visitor-keys@8.75.0"
+  - eslint-config-prettier@10.2.0
+  - typescript-eslint@8.75.0
+
+# Packaging tools still request older ranges. Recheck these pins on builder upgrades.
+overrides:
+  "minimatch@>=7 <11": 11.0.10
+  "plist@3": 5.0.1
+  "semver@7": 7.8.6
+  "tar@7": 8.1.12
+
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  esbuild: true
+  node-pty: true
