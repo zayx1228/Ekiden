@@ -2,6 +2,56 @@ name: Publish website
 
 # Publishing the guide is independent of packaging the offline site.
 on:
+  push:
+    branches: [main]
+    paths:
+      # Keep the published chapters and assets in sync with site/manual.mjs.
+      - "site/**"
+      - "docs/assets/**"
+      - "docs/guide/*.md"
+      - "docs/cli/*.md"
+      - "docs/CLI.md"
+      - "docs/CLI.zh-CN.md"
+      - "docs/COMPATIBILITY.md"
+      - "docs/COMPATIBILITY.zh-CN.md"
+      - "docs/DESKTOP.md"
+      - "docs/DESKTOP.zh-CN.md"
+      - "docs/MAINTAINERS.md"
+      - "docs/MAINTAINERS.zh-CN.md"
+      - "README.md"
+      - "README.zh-CN.md"
+      - "CHANGELOG.md"
+      - "CHANGELOG.zh-CN.md"
+      - "PRIVACY.md"
+      - "PRIVACY.zh-CN.md"
+      - "SECURITY.md"
+      - "SECURITY.zh-CN.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "examples/README.md"
+      - "examples/README.zh-CN.md"
+      - "examples/self-development.md"
+      - "examples/self-development.zh-CN.md"
+      - "examples/ekiden.json"
+      - "examples/autopilot.json"
+      - "examples/weekly-sales.csv"
+      - "desktop/mark.svg"
+      - "desktop/agent-marks.svg"
+      - "desktop/LICENSE-*.txt"
+      # Site build, release metadata and link checks.
+      - ".github/workflows/pages.yml"
+      - "scripts/build-site.mjs"
+      - "scripts/verify-site.mjs"
+      - "scripts/publish-desktop.ts"
+      - "scripts/repository.mjs"
+      - "scripts/sync-links.mjs"
+      - "src/markdown-heading.ts"
+      - "src/repository.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - "tsconfig.build.json"
   workflow_dispatch:
 
 permissions:

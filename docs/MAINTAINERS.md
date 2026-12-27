@@ -37,7 +37,9 @@ try {
 
 ## Offline product site
 
-Run `pnpm site:build` in the checkout and open `build/site/index.html` or `build/site/index.zh-CN.html`. Both work from disk. Distribute the complete directory. The desktop app includes the same files under `resources/guide`. To download the site as an artifact, [run Check manually](#desktop-releases) on `main`. Only this standalone run saves `ekiden-guide` for seven days. To update the [website](https://zayx1228.github.io/Ekiden/), run [Publish website](https://github.com/zayx1228/Ekiden/actions/workflows/pages.yml) manually on the public repository’s `main` branch. It deploys only `build/site` to GitHub Pages. Check both languages and a download link after publishing.
+Run `pnpm site:build` in the checkout and open `build/site/index.html` or `build/site/index.zh-CN.html`. Both work from disk. Distribute the complete directory. The desktop app includes the same files under `resources/guide`. To download the site as an artifact, [run Check manually](#desktop-releases) on `main`. Only this standalone run saves `ekiden-guide` for seven days.
+
+[Publish website](https://github.com/zayx1228/Ekiden/actions/workflows/pages.yml) automatically updates the [website](https://zayx1228.github.io/Ekiden/) when a push to the public repository’s `main` branch changes a [listed site input](../.github/workflows/pages.yml). These include published guides, assets and shared build files such as `package.json` and `pnpm-lock.yaml`. Keep the paths in sync with [the manual](../site/manual.mjs) when adding content. Only `build/site` goes to GitHub Pages. To redeploy without changes, run the workflow manually on `main`. Check both languages and a download link after publishing.
 
 Edit the [site sources](../site/home.mjs), user guides and [case library](../examples/README.md) in the repository. The generator uses an explicit list in [manual.mjs](../site/manual.mjs). Add paired pages and licensed assets there. Run `pnpm docs:compat` after changing the adapter registry. The build checks local URLs, anchors, labels, assets and external resource restrictions.
 
@@ -47,7 +49,7 @@ When changing a homepage screenshot, check the full PNG for private content firs
 
 Ekiden checks the official `zayx1228/Ekiden` release feed without credentials. Keep the `repository` field in `package.json` aligned with the [approved destination](../src/repository.ts). Leave npm’s `private` flag enabled to prevent accidental registry publication. Run `pnpm docs:links`, `pnpm docs:compat` and `pnpm site:build` when updating links or supported agents.
 
-Verify the release, checksums and links before manually running **Publish website**. Deployment is restricted to the official repository’s main branch. See the [upgrade guide](./guide/projects.md).
+Verify the release, checksums and links before merging changes to the download page. See the [upgrade guide](./guide/projects.md).
 
 ## Version policy
 
