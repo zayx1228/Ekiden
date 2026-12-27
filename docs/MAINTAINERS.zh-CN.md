@@ -63,10 +63,12 @@ Ekiden 匿名查询官方仓库 `zayx1228/Ekiden` 的正式版。请确保 `pack
 
 如果 PR 只改动根目录、`docs/` 或 `examples/` 下的 Markdown 文件，Linux 会运行 `pnpm test:docs`，同时保留敏感信息扫描、链接检查、构建和示例验证。找不到比较基线时运行全套检查。
 
-每天北京时间 03:00（UTC 19:00），**Desktop** 检查官方仓库 `main` 的最新提交。若该提交尚未发布，工作流会验证全部平台，并打包 Windows x64 和 macOS arm64 客户端。全部通过后发布 GitHub Release。失败或取消的构建可在下次运行时重试。
+每天北京时间 03:00（UTC 19:00），**Desktop** 会比较最近一次完整发布的桌面版与当前 `main`。如果只改了官网、文档、示例或测试，计划步骤会输出 `no-desktop-changes`，跳过打包和发布。[官网](https://zayx1228.github.io/Ekiden/index.zh-CN.html)独立更新，离线手册随下一次桌面版发布。
+
+只要还有未发布的客户端、依赖、打包或发布流程改动，即使最后一次提交只改了文档，工作流也会执行全平台检查，打包 Windows x64 和 macOS arm64 客户端，全部通过后发布 GitHub Release。失败或取消的运行不会改变比较基准。
 
 - 只做全平台检查时，选择 **Actions → Check → Run workflow** 或执行 `gh workflow run check.yml --ref main`。
-- 要打包并发布，在 **Actions → [Desktop](https://github.com/zayx1228/Ekiden/actions/workflows/desktop.yml) → Run workflow** 选择 `main`，或执行 `gh workflow run desktop.yml --ref main`。如果最近一次验证通过的正式版已使用该提交，工作流会跳过打包。需要重新打包时，勾选 **Rebuild** 或加上 `-f rebuild=true`。
+- 要打包并发布，在 **Actions → [Desktop](https://github.com/zayx1228/Ekiden/actions/workflows/desktop.yml) → Run workflow** 选择 `main`，或执行 `gh workflow run desktop.yml --ref main`。手动运行也可单独发布离线手册更新。如果最近一次验证通过的正式版已使用该提交，工作流会跳过打包。需要重新打包时，勾选 **Rebuild** 或加上 `-f rebuild=true`。
 - 多个发布请求依次执行。发布前和清理旧版本前，工作流都会确认该提交仍是远程 `main` 的最新提交。
 
 **仅在已审查的历史改写后使用。** 常规发布和重新打包都会拒绝分叉。先备份已发布文件，核对提交映射并审查新 main 的内容。仅允许替换同一产品版本的构建。在本机运行 `node -p "require('node:crypto').hash('sha256', 'OLD:NEW')"`，将 `OLD` 换成最新已验证正式版的完整提交号，`NEW` 换成已审查的 main 完整提交号，使用小写且不留空格。再将结果填入 `gh workflow run desktop.yml --ref main -f rebuild=true -f migration=DIGEST`。计划和发布两个任务都会核对这对提交、版本、旧标签及校验清单。任一提交变化都要重新审查，回退仍会被拒绝。

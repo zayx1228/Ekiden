@@ -1,4 +1,5 @@
 import { hash } from "node:crypto";
+import { testRepository } from "./helpers/cruise-repository.js";
 import { expect, it, vi } from "vitest";
 
 import {
@@ -21,8 +22,11 @@ const manifest = (names: string[]) =>
 const digests = new Map(payloads.map((name) => [name, checksum(name)] as const));
 digests.set("SHA256SUMS", checksum(manifest(payloads)));
 
-function build(id: number, product = "0.0." + id) {
-  const sha = id.toString(16).padStart(12, "0").padEnd(40, "0");
+function build(
+  id: number,
+  product = "0.0." + id,
+  sha = id.toString(16).padStart(12, "0").padEnd(40, "0"),
+) {
   return {
     id,
     name: "Ekiden " + (product ? "v" + product + " · " : "") + "#" + id + " · " + sha.slice(0, 12),
@@ -101,7 +105,7 @@ it("skips the last published SHA across pages and permits an explicit rebuild wi
     draft: true,
   });
   expect(planDesktop(gh, next.target_commitish)).toBe("unchanged");
-  expect(planDesktop(gh, next.target_commitish, true)).toBe("build");
+  expect(planDesktop(gh, next.target_commitish, { rebuild: true })).toBe("build");
   for (const call of gh.mock.calls) {
     expect(call[0]).toBe("api");
     expect(call).not.toContain("--method");
@@ -123,9 +127,59 @@ it("can ship a first build, retry an interrupted draft or ship another commit of
   );
 });
 
+it("skips only scheduled site, guide and test updates since the last published desktop", () => {
+  const f = testRepository({
+    "src/app.ts": "app",
+    "docs/guide/chats.md": "guide",
+    "tests/app.test.ts": "tests",
+    "site/home.mjs": "site",
+    "scripts/check-desktop.mjs": "smoke",
+    ".github/workflows/pages.yml": "pages",
+  });
+  const base = build(25, version, f.git("rev-parse", "HEAD"));
+  const { gh, main, comparison, contents } = github(26, base);
+  const scheduled = () => planDesktop(gh, main.object.sha, { scheduledCheckout: f.cwd });
+  const commit = () => {
+    f.git("add", "-A");
+    f.git("commit", "-qm", "change");
+    main.object.sha = f.git("rev-parse", "HEAD");
+  };
+  f.write("site/home.mjs", "redesign");
+  f.write("scripts/check-desktop.mjs", "new offline guide test");
+  f.write(".github/workflows/pages.yml", "automate");
+  commit();
+  f.write("README.zh-CN.md", "links");
+  f.write("docs/guide/chats.md", "update");
+  f.write("tests/app.test.ts", "test change");
+  commit();
+  expect(scheduled()).toBe("no-desktop-changes");
+  expect(planDesktop(gh, main.object.sha)).toBe("build");
+  comparison.status = "diverged";
+  expect(scheduled).toThrow("not an ancestor");
+  comparison.status = "ahead";
+  const tip = main.object.sha;
+  main.object.sha = "b".repeat(40);
+  expect(scheduled).toThrow("Could not compare desktop release inputs");
+  main.object.sha = tip;
+  contents.clear();
+  expect(scheduled).toThrow("Unknown manifest");
+
+  // Unpublished code cannot be hidden by a later documentation-only commit.
+  f.write("src/app.ts", "new app");
+  commit();
+  f.write("README.zh-CN.md", "more links");
+  commit();
+  expect(scheduled()).toBe("build");
+  // A rename into docs must still count as deleting a shipped file.
+  f.write("src/app.ts", "app");
+  f.git("mv", "src/app.ts", "docs/old.md");
+  commit();
+  expect(scheduled()).toBe("build");
+});
+
 it("does not start native builds for stale runs, broken tags, bad checksums or unavailable release data", () => {
   const { gh, next, main, contents, tags } = github(26, build(26, version));
-  expect(planDesktop(gh, build(25).target_commitish, true)).toBe("stale");
+  expect(planDesktop(gh, build(25).target_commitish, { rebuild: true })).toBe("stale");
   expect(gh).toHaveBeenCalledTimes(1);
   gh.mockReturnValueOnce(JSON.stringify(main)).mockReturnValueOnce("[]");
   expect(() => planDesktop(gh, next.target_commitish)).toThrow("Invalid release listing");
@@ -136,7 +190,7 @@ it("does not start native builds for stale runs, broken tags, bad checksums or u
   contents.set(next.assets.find((a) => a.name === "SHA256SUMS")!.id, "wrong");
   expect(() => planDesktop(gh, next.target_commitish)).toThrow("checksums");
   tags.clear();
-  expect(() => planDesktop(gh, next.target_commitish, true)).toThrow("Tag moved");
+  expect(() => planDesktop(gh, next.target_commitish, { rebuild: true })).toThrow("Tag moved");
 });
 
 it.each(["behind", "diverged", "identical", ""])(
@@ -144,7 +198,9 @@ it.each(["behind", "diverged", "identical", ""])(
   (status) => {
     const { gh, next, comparison } = github(26, build(25));
     comparison.status = status;
-    expect(() => planDesktop(gh, next.target_commitish, true)).toThrow("not an ancestor");
+    expect(() => planDesktop(gh, next.target_commitish, { rebuild: true })).toThrow(
+      "not an ancestor",
+    );
   },
 );
 
@@ -154,9 +210,11 @@ it("permits a reviewed same-version rewrite only for the confirmed pair of commi
   const sha = next.target_commitish;
   const migration = hash("sha256", old.target_commitish + ":" + sha);
   comparison.status = "diverged";
-  expect(() => planDesktop(gh, sha, false, migration)).toThrow("explicit rebuild");
-  expect(() => planDesktop(gh, sha, true, migration.slice(1))).toThrow("reviewed release");
-  expect(planDesktop(gh, sha, true, migration)).toBe("build");
+  expect(() => planDesktop(gh, sha, { migration })).toThrow("explicit rebuild");
+  expect(() => planDesktop(gh, sha, { rebuild: true, migration: migration.slice(1) })).toThrow(
+    "reviewed release",
+  );
+  expect(planDesktop(gh, sha, { rebuild: true, migration })).toBe("build");
   expect(gh.mock.calls.every((call) => call[0] === "api" && !call.includes("--method"))).toBe(true);
   const publish = () => publishDesktop(gh, "26", sha, digests, "unsigned", migration);
   expect(publish).toThrow("Unknown manifest");
@@ -177,8 +235,10 @@ it("resumes a verified migration after publication without replacing files or ro
   const migration = hash("sha256", old.target_commitish + ":" + sha);
   const { gh, comparison, deleted } = github(26, current, old);
   comparison.status = "diverged";
-  expect(() => planDesktop(gh, sha, true, migration, "27")).toThrow("reviewed release");
-  expect(planDesktop(gh, sha, true, migration, "26")).toBe("build");
+  expect(() => planDesktop(gh, sha, { rebuild: true, migration, run: "27" })).toThrow(
+    "reviewed release",
+  );
+  expect(planDesktop(gh, sha, { rebuild: true, migration, run: "26" })).toBe("build");
   expect(() => publishDesktop(gh, "26", sha, digests, "unsigned", "bad")).toThrow(
     "reviewed release",
   );
@@ -188,7 +248,7 @@ it("resumes a verified migration after publication without replacing files or ro
     false,
   );
   const done = github(26, current, build(24), build(23), build(22));
-  expect(planDesktop(done.gh, sha, true, migration, "26")).toBe("unchanged");
+  expect(planDesktop(done.gh, sha, { rebuild: true, migration, run: "26" })).toBe("unchanged");
   publishDesktop(done.gh, "26", sha, digests, "unsigned", migration);
   expect(done.deleted()).toEqual([]);
 });
@@ -199,7 +259,7 @@ it.each(["behind", "identical", "ahead", ""])("rejects migration on comparison %
   comparison.status = status;
   const sha = next.target_commitish;
   const migration = hash("sha256", old.target_commitish + ":" + sha);
-  expect(() => planDesktop(gh, sha, true, migration)).toThrow("divergent");
+  expect(() => planDesktop(gh, sha, { rebuild: true, migration })).toThrow("divergent");
 });
 
 it("fails closed on missing, changed or damaged migration baselines before writing", () => {
@@ -208,7 +268,7 @@ it("fails closed on missing, changed or damaged migration baselines before writi
   const migration = hash("sha256", old.target_commitish + ":" + sha);
   for (const history of [[], [build(25)], [old, build(27, version)]]) {
     const { gh } = github(26, ...history);
-    expect(() => planDesktop(gh, sha, true, migration)).toThrow("reviewed release");
+    expect(() => planDesktop(gh, sha, { rebuild: true, migration })).toThrow("reviewed release");
     expect(() => publishDesktop(gh, "26", sha, digests, "unsigned", migration)).toThrow(
       "reviewed release",
     );
@@ -218,12 +278,12 @@ it("fails closed on missing, changed or damaged migration baselines before writi
   }
   const { gh, contents, main, comparison } = github(26, old);
   comparison.status = "diverged";
-  expect(planDesktop(gh, sha, true, migration)).toBe("build");
+  expect(planDesktop(gh, sha, { rebuild: true, migration })).toBe("build");
   contents.clear();
   const publish = () => publishDesktop(gh, "26", sha, digests, "unsigned", migration);
   expect(publish).toThrow("Unknown manifest");
   main.object.sha = "b".repeat(40);
-  expect(planDesktop(gh, sha, true, migration)).toBe("stale");
+  expect(planDesktop(gh, sha, { rebuild: true, migration })).toBe("stale");
   expect(publish).toThrow("live main");
   expect(gh.mock.calls.every((call) => call[0] === "api" && !call.includes("--method"))).toBe(true);
 });

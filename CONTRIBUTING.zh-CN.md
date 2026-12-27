@@ -53,7 +53,7 @@ pnpm test:examples
 
 ## 维护主分支
 
-权限、数据库迁移、审批逻辑与发布流程优先走 PR 审查。推送到 `main`、`codex/**`、`release/**` 或向 `main` 提交 PR 时，GitHub 会运行 [Linux 检查](./.github/workflows/check.yml)。**Desktop** 每天检查 `main`，打包并发布通过验证的新版本。如需单独验证全平台，可手动运行 **Check**。详见[备份与发布流程](./docs/MAINTAINERS.zh-CN.md#桌面发布)。
+权限、数据库迁移、审批逻辑与发布流程优先走 PR 审查。推送到 `main`、`codex/**`、`release/**` 或向 `main` 提交 PR 时，GitHub 会运行 [Linux 检查](./.github/workflows/check.yml)。**Desktop** 每天检查 `main`。自上次桌面版发布以来如果只改了官网、文档、示例或测试，工作流会跳过打包和发布。如需单独验证全平台，可手动运行 **Check**。详见[备份与发布流程](./docs/MAINTAINERS.zh-CN.md#桌面发布)。
 
 - 每份克隆可运行一次 `pnpm guard:install` 安装推送检查。已有自定义钩子会保留，请先审阅[脚本](./scripts/pre-push.sh)再手动集成。
 - 直接推送前先提交，再在干净的工作区运行 `pnpm verify:main`。它依次检查环境、构建一次、执行桌面验收（Windows 和 macOS）、示例及全套检查。守护进程测试复用本次构建，单独跑 `pnpm test` 时仍从源码启动。再次验证会让旧结果失效。钩子拦截删除、非快进更新和未通过检查的提交，其他分支照常使用。

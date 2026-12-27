@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -245,8 +245,55 @@ function checkMigration(gh: Gh, published: Build[], sha: string, migration: stri
   return "ready";
 }
 
+// Only the scheduled build can defer the bundled guide until the next desktop
+// release. Unknown files still trigger a build. Treat moves as delete + add so
+// moving source into an excluded directory cannot hide a desktop change.
+function desktopChanged(cwd: string, base: string, head: string) {
+  const deferred = [
+    "site/**",
+    "docs/**",
+    "examples/**",
+    "*.md",
+    ".github/workflows/pages.yml",
+    "scripts/build-site.mjs",
+    "scripts/verify-site.mjs",
+    "scripts/refresh-site-previews.mjs",
+    "scripts/compatibility.ts",
+    "scripts/sync-links.mjs",
+    "tests/**",
+    "vitest.config.ts",
+    "scripts/check-desktop.mjs",
+    "scripts/example-relay.mjs",
+    "scripts/test-changes.mjs",
+    "scripts/test-selection.ts",
+  ];
+  const diff = spawnSync(
+    "git",
+    [
+      "diff",
+      "--quiet",
+      "--no-renames",
+      base,
+      head,
+      "--",
+      ".",
+      ...deferred.map((pattern) => ":(exclude,glob)" + pattern),
+    ],
+    { cwd, encoding: "utf8", timeout: 30_000, windowsHide: true },
+  );
+  if (diff.error) throw diff.error;
+  if (diff.status !== 0 && diff.status !== 1)
+    throw new Error("Could not compare desktop release inputs: " + diff.stderr.trim());
+  return diff.status === 1;
+}
+
 // Only a successful release counts, so a failed or cancelled run can be retried.
-export function planDesktop(gh: Gh, sha: string, rebuild = false, migration = "", run = "") {
+export function planDesktop(
+  gh: Gh,
+  sha: string,
+  options: { rebuild?: boolean; migration?: string; run?: string; scheduledCheckout?: string } = {},
+) {
+  const { rebuild = false, migration = "", run = "", scheduledCheckout } = options;
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid build");
   if (liveMain(gh) !== sha) return "stale";
   const published = publishedBuilds(listReleases(gh));
@@ -261,9 +308,17 @@ export function planDesktop(gh: Gh, sha: string, rebuild = false, migration = ""
     return rebuild ? "build" : "unchanged";
   }
   // Never turn a rewind or divergent history into an automatic rollback.
-  checkTag(gh, latest);
   if (compare(gh, latest, sha) !== "ahead")
     throw new Error("The latest desktop release is not an ancestor of main.");
+  if (
+    scheduledCheckout &&
+    !rebuild &&
+    !desktopChanged(scheduledCheckout, latest.target_commitish, sha)
+  ) {
+    checkPublished(gh, latest);
+    return "no-desktop-changes";
+  }
+  checkTag(gh, latest);
   return "build";
 }
 
@@ -394,13 +449,12 @@ function manualMigration() {
 }
 
 if (import.meta.main && process.argv[2] === "--plan") {
-  const decision = planDesktop(
-    gh,
-    process.env.GITHUB_SHA ?? "",
-    process.env.REBUILD === "true",
-    manualMigration(),
-    process.env.GITHUB_RUN_NUMBER,
-  );
+  const decision = planDesktop(gh, process.env.GITHUB_SHA ?? "", {
+    rebuild: process.env.REBUILD === "true",
+    migration: manualMigration(),
+    run: process.env.GITHUB_RUN_NUMBER ?? "",
+    scheduledCheckout: process.env.GITHUB_EVENT_NAME === "schedule" ? process.cwd() : "",
+  });
   console.log("Desktop release decision:", decision);
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, "build=" + (decision === "build") + "\n");

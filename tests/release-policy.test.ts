@@ -55,6 +55,7 @@ it("checks the official main branch daily and supports explicit manual rebuilds"
     "github.ref == 'refs/heads/main' && github.repository_id == '1512711347' && github.event.repository.private == false",
   );
   expect(desktop.jobs.plan.outputs.build).toBe("${{ steps.plan.outputs.build }}");
+  expect(desktop.jobs.plan.steps[0].with["fetch-depth"]).toBe(0);
   const plan = desktop.jobs.plan.steps.find((s: { id?: string }) => s.id === "plan");
   expect(plan.run).toContain("node scripts/publish-desktop.ts --plan");
   expect(plan.env.REBUILD).toBe(
