@@ -13,6 +13,7 @@ import { declaredSpec } from "../src/agents/registry.js";
 import { configSchema } from "../src/config.js";
 import { readSkill } from "../src/skill-files.js";
 import { Store } from "../src/store.js";
+import { workspaceKey } from "../src/workspace.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
@@ -407,7 +408,7 @@ it.each([true, false])(
     );
     const doc = await readSkill(file, f.cwd, [], AbortSignal.timeout(2000));
     const { id, version } = doc.info;
-    const target = { project: f.cwd, chat: "" };
+    const target = { project: workspaceKey(f.cwd), chat: "" };
     f.store.skills.change(
       target,
       { id, version, action: "bind", scope: "project", agent: "dev", enabled: true },

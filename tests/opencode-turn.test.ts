@@ -160,7 +160,8 @@ it.each([
 );
 
 it("asks the desktop about the complete OpenCode command once and honors denial and cancellation", async () => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-"));
+  // Match the native path used by workspace discovery and the shell approval check.
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "ekiden-opencode-"));
   const cwd = join(dir, "repo");
   mkdirSync(cwd);
   writeFileSync(join(cwd, "serve"), server);
@@ -176,7 +177,7 @@ it("asks the desktop about the complete OpenCode command once and honors denial 
     await vi.waitFor(
       () => {
         const detail = ui.detail(id);
-        if (asking) expect(detail.approval).toBeDefined();
+        if (asking) expect(detail.approval, detail.status + " " + detail.message).toBeDefined();
         else expect(detail.status).not.toBe("running");
       },
       { timeout: 10000 },
