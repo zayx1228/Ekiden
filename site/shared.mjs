@@ -75,7 +75,7 @@ function navigation({ t, file, zh }, base, peer, isHome) {
         <details class="product-menu"><summary>${t("Product", "产品")}${icon(ChevronDown, 15)}</summary>
           <div class="menu-panel"><div>${areas}</div><div>${more}</div></div>
         </details>
-        ${guide}<a href="${base + file("index")}#case">${t("Built with Ekiden", "开发实录")}</a>${updates}
+        ${guide}${cases}${updates}
       </div>
       <div class="nav__end">
         <a class="github" href="${repository}">GitHub ${icon(ArrowUpRight, 15)}</a><a class="language" lang="${zh ? "en" : "zh-CN"}" hreflang="${zh ? "en" : "zh-CN"}" href="${peer}">${icon(Languages, 17)}${zh ? "English" : "中文"}</a>

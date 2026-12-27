@@ -102,21 +102,16 @@ export function compatibility(zh: boolean) {
       ),
       t("## Tested versions and limits", "## 实测版本与限制"),
       t(
-        "The [Windows cruise examples](../examples/self-development.md) summarize roles and outcomes. The table lists versions observed by 2026-12-23. Individual turns do not identify an exact version. No minimum or latest provider version is implied.",
-        "[Windows 巡航案例](../examples/self-development.zh-CN.md)概述了分工和结果。下表收录了截至 2026-12-23 观察到的版本，无法逐轮对应，也不能用来推断服务商的最低或最新版本。",
+        "These versions were observed on Windows by 2026-12-23. They do not indicate the minimum or latest version supported by each provider.",
+        "下表列出截至 2026-12-23 在 Windows 上记录的版本。各服务商支持的最低版本和最新版本请查阅各自的文档。",
       ),
       table(
         zh
-          ? ["工具及 Windows 历史版本", "实际项目中的工作", "本地模拟覆盖"]
-          : [
-              "Tool and observed Windows versions",
-              "Recorded project work",
-              "Local fixture coverage",
-            ],
+          ? ["工具及 Windows 历史版本", "本地模拟覆盖"]
+          : ["Tool and observed Windows versions", "Local fixture coverage"],
         [
           [
             "Codex CLI · `0.177.1`, `0.177.4`, `0.178.0-alpha.5`",
-            t("Planning and review on Dec 14 and 15, 2026", "2026 年 12 月 14、15 日的规划和审查"),
             t(
               "[Turn boundaries, account isolation](../tests/codex-turn-isolation.test.ts)",
               "[回合边界和账号隔离](../tests/codex-turn-isolation.test.ts)",
@@ -125,17 +120,12 @@ export function compatibility(zh: boolean) {
           [
             "OpenCode · `2.4.1`",
             t(
-              "Implementation and repairs on Dec 14 and 15, 2026",
-              "2026 年 12 月 14、15 日的实施和修复",
-            ),
-            t(
               "[Stream loss and recovery without replay](../tests/opencode-turn.test.ts)",
               "[断流恢复与防止重复提交](../tests/opencode-turn.test.ts)",
             ),
           ],
           [
             "ZCode · `0.18.3`",
-            t("Planning and review on Dec 14, 2026", "2026 年 12 月 14 日的规划和审查"),
             t(
               "[Batch turns, session resume and quota windows](../tests/zcode.test.ts)",
               "[批处理、会话恢复与额度窗口](../tests/zcode.test.ts)",
@@ -143,7 +133,6 @@ export function compatibility(zh: boolean) {
           ],
           [
             t("ACP servers · version varies", "ACP 服务端 · 版本随工具而异"),
-            t("No provider run recorded here", "此处没有逐家服务商的实测记录"),
             t(
               "[Model selection, permissions and session loading](../tests/acp.test.ts)",
               "[模型选择、权限和会话载入](../tests/acp.test.ts)",
@@ -153,7 +142,7 @@ export function compatibility(zh: boolean) {
       ),
       t(
         "A [Windows check](./HANDOFF.md#verification-and-limits) paired Codex CLI `0.172.0` with a simulated local Responses endpoint for `thread/sample`. It checked stale turns and tool-only replies. Live sampling availability depends on your CLI and account.",
-        "另一次 [Windows 验证](./HANDOFF.md#verification-and-limits)使用 Codex CLI `0.172.0` 和本机模拟 Responses 接口检查 `thread/sample`，覆盖过期回合和仅返回工具调用的场景。真实采样能力取决于你的 CLI 与账号。",
+        "[Windows 验证](./HANDOFF.md#verification-and-limits)使用 Codex CLI `0.172.0` 和本机模拟 Responses 接口检查 `thread/sample`，覆盖过期回合和仅返回工具调用的场景。真实采样能力取决于你的 CLI 与账号。",
       ),
       t("## Native adapters", "## 原生适配器"),
       native,

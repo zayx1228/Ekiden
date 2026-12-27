@@ -36,7 +36,7 @@ it("publishes site inputs on main and keeps manual rebuilds available", () => {
     "docs/DESKTOP.zh-CN.md",
     "README.md",
     "CHANGELOG.zh-CN.md",
-    "examples/self-development.md",
+    "examples/README.md",
     "desktop/agent-marks.svg",
     "scripts/build-site.mjs",
     "src/markdown-heading.ts",

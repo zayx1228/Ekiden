@@ -1,53 +1,97 @@
 <p align="center">
-  <img src="./desktop/mark.svg" width="66" height="66" alt="" />
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/ekiden.svg#still">
+    <img src="./docs/assets/ekiden.svg" width="100%" alt="Ekiden. A relay pony in a blue sash runs beside a lake. Its saddle changes from a pencil to code to a check mark." />
+  </picture>
 </p>
 
-<h1 align="center">Ekiden</h1>
+<h1 align="center">Switch agents mid-task.</h1>
 
-<p align="center"><strong>Switch coding agents without starting the conversation over.</strong></p>
+<p align="center">Ekiden brings your coding agents into one conversation, on desktop and in the terminal.</p>
 
 <p align="center">
-  <a href="https://zayx1228.github.io/Ekiden/">Website</a> &nbsp; · &nbsp;
-  <a href="https://github.com/zayx1228/Ekiden/releases/latest"><strong>Download for Windows &amp; macOS</strong></a> &nbsp; · &nbsp;
-  <a href="./docs/DESKTOP.md">User guide</a> &nbsp; · &nbsp;
-  <a href="#installation">Run from source</a> &nbsp; · &nbsp;
+  <a href="https://github.com/zayx1228/Ekiden/releases/latest"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="#try-a-local-relay">Demo</a> &nbsp;·&nbsp;
+  <a href="https://zayx1228.github.io/Ekiden/">Website</a> &nbsp;·&nbsp;
+  <a href="./docs/DESKTOP.md">Docs</a> &nbsp;·&nbsp;
   <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
+<p align="center">
+  <img src="./docs/assets/branch-en.png" width="100%" alt="Codex suggests a local index. OpenCode weighs the cost of keeping it fresh. A branch explores debouncing instead.">
+  <br><sub>One search box, two approaches. Shown with a sample task.</sub>
+</p>
+
+<details>
+<summary><strong>Watch a handoff</strong> &nbsp; Why does search feel slow?</summary>
+
+![Illustrated handoff from a Codex diagnosis of slow search to an OpenCode patch and back to Codex for review](./docs/assets/handoff.gif)
+
+</details>
+
+<details>
+<summary><strong>See the desktop</strong> &nbsp; From plan to diff</summary>
+
+Start with a question about a broken table of contents. Why do links to empty headings jump to the top of the page?
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/workspace-dark.png">
-  <img src="./docs/assets/workspace-light.png" width="100%" alt="Ekiden desktop with a project, a conversation and a file review in one window">
+  <img src="./docs/assets/workspace-light.png" width="100%" alt="Ekiden workspace with project chats on the left and a proposed fix for empty headings on the right">
 </picture>
+
+After implementation, open the diff and check how the new code handles an empty heading.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/review-dark.png">
+  <img src="./docs/assets/review-light.png" width="100%" alt="Reviewing the change to heading anchors in the file diff">
+</picture>
+
+</details>
+
+<details>
+<summary><strong>Your call</strong> &nbsp; Tests passed. Ready to commit?</summary>
+
+**Try clearing the search box.** Imagine typing “cat” and deleting it before the results arrive. The field is empty, yet a list of cats pops up.
+
+The tests covered typing but missed clearing the field. Ask the writer to add a regression test for that late response. Autopilot needs both passing checks and an independent review before it commits.
+
+[See how to review a cruise](./docs/guide/autopilot.md#review-a-cruise)
+
+</details>
 
 <!-- guide -->
 
-Ekiden brings the agents you already use into one desktop app and CLI. Open a Git project or drop in a document. Start with one signed-in agent. Add another when you want a second opinion or a different tool for the job.
+## Switch agents in one conversation
 
-[Autopilot](#autopilot) · [Agent handoff](#switch-agents-in-one-conversation) · [Account failover](#account-failover) · [Installation](#installation)
+The pony passes a blue sash. Your agents pass a brief you can read and edit. Try it with a bug like this one.
+
+“Search freezes every time I type. Find out why before changing any code.”
+
+1. Ask an agent to investigate. If it suggests two fixes, branch from its reply to explore both.
+2. Open **Routing and collaboration → Review handoff**. Choose a writer, check the goal and constraints, and edit the excerpts. Select **Apply to next message** and send your request.
+3. Switch back for review, inspect the diff and decide when to commit.
+
+Agents can also work together within a reply. A lead that supports delegation can keep investigating while the writer edits. Only one agent writes to a workspace at a time. In desktop chats, compatible workers can ask you to approve a command. Check the command and directory, then allow it once or deny it. [Explore delegation and approvals](./docs/guide/chats.md#work-together-in-one-reply).
+
+One agent is enough to start. Or have Codex investigate, OpenCode implement and a fresh session review the patch. Claude Agent, Gemini CLI, Kimi Code and other tools can join through ACP. [Check agent capabilities](./docs/COMPATIBILITY.md).
+
+[Edit a handoff](./docs/guide/chats.md#control-the-handoff) · [Branch from a reply](./docs/guide/branching.md) · [Connect your own agent](./docs/ADAPTER_GUIDE.md)
 
 ## Autopilot
 
-Give Ekiden a goal, a time window and a team. Each round selects one useful change, makes it and requests a read-only review. Approved changes become local commits. When time runs out, the active round can finish. Nothing is pushed for you.
+Give a cruise a goal like “Keep drafts when I switch projects. Add a regression test and preserve the keyboard shortcuts.” Choose a time window and a team. Each round tackles one reviewable change. Only approved changes become local commits. Autopilot never pushes. The active round can finish after the deadline.
 
-[Set up a first cruise](./docs/guide/autopilot.md#start-a-cruise) · [See six commits and the seventh round that stopped](./examples/self-development.md)
+- **Leave a note for the next round.** Add “Keep drafts in brand-new chats too” and move it up the queue.
+- **Review the result.** Open the cruise report to compare checks, review decisions and committed changes.
+- **Recover from interruptions.** Mad Run can retry or switch agents after confirming the previous attempt stopped. If its status is uncertain, check the workspace first.
 
-![A two-hour cruise with simulated local agents, from selecting models to the first commit](./docs/assets/autopilot.gif)
+[Start a cruise](./docs/guide/autopilot.md#start-a-cruise) · [Plan the next round](./docs/guide/autopilot.md#choose-what-to-work-on-next) · [Review a delivery](./docs/guide/autopilot.md#review-a-cruise)
 
-## Switch agents in one conversation
+### Account failover
 
-Ask Codex why search feels slow. Give OpenCode the diagnosis and let it implement the fix. Switch back to Codex for review. You can inspect or edit what the next agent receives, or branch from a specific reply to try a different approach.
+When an account hits a confirmed limit, Ekiden checks whether retrying is safe. It tries eligible accounts for the same agent in your chosen order before considering a fallback agent. If it can't confirm the previous attempt stopped, it pauses.
 
-[Review a handoff](./docs/guide/chats.md#control-the-handoff) · [Branch a conversation](./docs/guide/branching.md)
-
-![Illustrated handoff from a Codex diagnosis to an OpenCode patch and back to Codex](./docs/assets/handoff.gif)
-
-## Account failover
-
-Choose which accounts can take over and in what order. After a confirmed quota limit, Ekiden checks whether retrying is safe. It tries the next eligible account for the same agent before switching providers. An uncertain task stays paused for review.
-
-[Set account order](./docs/guide/accounts.md) · [Check agent support](./docs/COMPATIBILITY.md)
-
-![Illustrated example of a safe retry on a second Codex account before using a backup agent](./docs/assets/failover.gif)
+[Set account order](./docs/guide/accounts.md#manage-multiple-accounts) · [Watch a handoff between accounts](./docs/assets/failover.gif)
 
 ## Installation
 
@@ -70,11 +114,20 @@ pnpm env:check
 pnpm desktop
 ```
 
+## Try a local relay
+
+Once dependencies are installed, open another terminal in the checkout. The demo uses a temporary Git repository and two simulated local agents. No provider login or model calls are needed.
+
+```sh
+pnpm build
+pnpm example:relay
+```
+
+Over six messages, the original chat takes the Copper route and a branch explores Indigo. When the first agent returns, the script checks that each conversation kept its own history. For independent file edits, use [separate worktrees](./docs/guide/worktrees.md).
+
 [First conversation](./docs/guide/quickstart.md#ask-about-a-project) · [Quick tasks](./docs/guide/quick-tasks.md) · [Skills](./docs/guide/skills.md) · [CLI](./docs/CLI.md) · [Troubleshooting](./docs/guide/troubleshooting.md)
 
-## Built with Ekiden
-
-We use Ekiden to work on this repository. [Follow a real cruise](./examples/self-development.md) through a review handoff, a failed check and the decision to stop. The animations above use simulated tasks and accounts.
+## Get involved
 
 [Contribute](./CONTRIBUTING.md) · [Build an adapter](./docs/ADAPTER_GUIDE.md) · [Roadmap](./docs/DEVELOPMENT_ROADMAP.md) · [Q&A](https://github.com/zayx1228/Ekiden/discussions/categories/q-a) · [Changelog](./CHANGELOG.md)
 

@@ -15,7 +15,7 @@
       }
     });
     for (const item of all(
-      ".agents span, .tour h2, .tour-links, .relay-info, .account-demo, .case-copy, .run-summary, .faq h2, .answers, .packages, .footer-columns",
+      ".agents span, .tour h2, .tour-links, .relay-info, .account-demo, .faq h2, .answers, .packages, .footer-columns",
     ))
       observer.observe(item);
   }

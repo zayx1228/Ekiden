@@ -12,13 +12,7 @@ const chapters = [
   [
     "Get started",
     "开始使用",
-    [
-      "docs/DESKTOP",
-      "docs/guide/quickstart",
-      "docs/COMPATIBILITY",
-      "examples/README",
-      "examples/self-development",
-    ],
+    ["docs/DESKTOP", "docs/guide/quickstart", "docs/COMPATIBILITY", "examples/README"],
   ],
   [
     "Conversations",

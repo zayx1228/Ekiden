@@ -16,14 +16,14 @@ Use Node.js 24 LTS, pnpm and Git for source builds. The desktop downloads bundle
 
 ## Tested versions and limits
 
-The [Windows cruise examples](../examples/self-development.md) summarize roles and outcomes. The table lists versions observed by 2026-12-23. Individual turns do not identify an exact version. No minimum or latest provider version is implied.
+These versions were observed on Windows by 2026-12-23. They do not indicate the minimum or latest version supported by each provider.
 
-| Tool and observed Windows versions | Recorded project work | Local fixture coverage |
-| --- | --- | --- |
-| Codex CLI · `0.177.1`, `0.177.4`, `0.178.0-alpha.5` | Planning and review on Dec 14 and 15, 2026 | [Turn boundaries, account isolation](../tests/codex-turn-isolation.test.ts) |
-| OpenCode · `2.4.1` | Implementation and repairs on Dec 14 and 15, 2026 | [Stream loss and recovery without replay](../tests/opencode-turn.test.ts) |
-| ZCode · `0.18.3` | Planning and review on Dec 14, 2026 | [Batch turns, session resume and quota windows](../tests/zcode.test.ts) |
-| ACP servers · version varies | No provider run recorded here | [Model selection, permissions and session loading](../tests/acp.test.ts) |
+| Tool and observed Windows versions | Local fixture coverage |
+| --- | --- |
+| Codex CLI · `0.177.1`, `0.177.4`, `0.178.0-alpha.5` | [Turn boundaries, account isolation](../tests/codex-turn-isolation.test.ts) |
+| OpenCode · `2.4.1` | [Stream loss and recovery without replay](../tests/opencode-turn.test.ts) |
+| ZCode · `0.18.3` | [Batch turns, session resume and quota windows](../tests/zcode.test.ts) |
+| ACP servers · version varies | [Model selection, permissions and session loading](../tests/acp.test.ts) |
 
 A [Windows check](./HANDOFF.md#verification-and-limits) paired Codex CLI `0.172.0` with a simulated local Responses endpoint for `thread/sample`. It checked stale turns and tool-only replies. Live sampling availability depends on your CLI and account.
 

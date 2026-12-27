@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { posix as path, sep } from "node:path";
 
+import { DOMParser } from "@xmldom/xmldom";
 import MarkdownIt from "markdown-it";
 import { expect, it } from "vitest";
 
@@ -66,6 +67,12 @@ it("keeps both compatibility tables in sync with the adapter and account registr
 
 const index = new Map(pages.map((file) => [file, inspect(file)]));
 
+function hasFragment(file: string, fragment: string) {
+  if (!file.endsWith(".svg")) return index.get(file)?.anchors.has(fragment);
+  const svg = new DOMParser().parseFromString(readFileSync(file, "utf8"), "image/svg+xml");
+  return svg.getElementById(fragment) !== null;
+}
+
 it("resolves local guide links, screenshots and section links with exact filename casing", () => {
   const entries = new Map<string, Set<string>>();
   const contains = (parent: string, name: string) => {
@@ -84,7 +91,7 @@ it("resolves local guide links, screenshots and section links with exact filenam
           (part, i, parts) => part !== ".." && contains(parts.slice(0, i).join("/") || ".", part),
         );
       const empty = !link.trim() || link === "#";
-      if (empty || !exists || (fragment && !index.get(dest)?.anchors.has(fragment)))
+      if (empty || !exists || (fragment && !hasFragment(dest, fragment)))
         broken.push(file + " → " + link);
     }
   }

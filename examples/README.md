@@ -4,8 +4,6 @@
 
 Start with a copy of a small project or the [sample sales file](./weekly-sales.csv). Desktop requests use your own tools and may cost money. Share only files the selected provider is allowed to read.
 
-**See a real outcome.** [Ekiden builds Ekiden](./self-development.md) follows two cruises through nine commits, six interrupted attempts and a blocked review.
-
 ## Run an example offline
 
 In a source checkout with Node.js 24, pnpm and Git, install the locked dependencies and build once. Installation may use the network.

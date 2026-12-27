@@ -6,7 +6,7 @@
 
 - **[Desktop user guide](./DESKTOP.md)** · [Get started](./guide/quickstart.md) · [Branch a conversation](./guide/branching.md) · [Troubleshoot](./guide/troubleshooting.md)
 - **[Command line](./CLI.md)** · [Configure a project](./cli/configuration.md) · [Run a workflow](./cli/workflows.md) · [Start a cruise](./cli/autopilot.md)
-- [Compatibility](./COMPATIBILITY.md) · [Examples](../examples/README.md) · [Ekiden builds Ekiden](../examples/self-development.md)
+- [Compatibility](./COMPATIBILITY.md) · [Examples](../examples/README.md)
 - [Changelog](../CHANGELOG.md) · [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)
 
 ## Develop Ekiden

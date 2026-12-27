@@ -16,16 +16,16 @@
 
 ## 实测版本与限制
 
-[Windows 巡航案例](../examples/self-development.zh-CN.md)概述了分工和结果。下表收录了截至 2026-12-23 观察到的版本，无法逐轮对应，也不能用来推断服务商的最低或最新版本。
+下表列出截至 2026-12-23 在 Windows 上记录的版本。各服务商支持的最低版本和最新版本请查阅各自的文档。
 
-| 工具及 Windows 历史版本 | 实际项目中的工作 | 本地模拟覆盖 |
-| --- | --- | --- |
-| Codex CLI · `0.177.1`, `0.177.4`, `0.178.0-alpha.5` | 2026 年 12 月 14、15 日的规划和审查 | [回合边界和账号隔离](../tests/codex-turn-isolation.test.ts) |
-| OpenCode · `2.4.1` | 2026 年 12 月 14、15 日的实施和修复 | [断流恢复与防止重复提交](../tests/opencode-turn.test.ts) |
-| ZCode · `0.18.3` | 2026 年 12 月 14 日的规划和审查 | [批处理、会话恢复与额度窗口](../tests/zcode.test.ts) |
-| ACP 服务端 · 版本随工具而异 | 此处没有逐家服务商的实测记录 | [模型选择、权限和会话载入](../tests/acp.test.ts) |
+| 工具及 Windows 历史版本 | 本地模拟覆盖 |
+| --- | --- |
+| Codex CLI · `0.177.1`, `0.177.4`, `0.178.0-alpha.5` | [回合边界和账号隔离](../tests/codex-turn-isolation.test.ts) |
+| OpenCode · `2.4.1` | [断流恢复与防止重复提交](../tests/opencode-turn.test.ts) |
+| ZCode · `0.18.3` | [批处理、会话恢复与额度窗口](../tests/zcode.test.ts) |
+| ACP 服务端 · 版本随工具而异 | [模型选择、权限和会话载入](../tests/acp.test.ts) |
 
-另一次 [Windows 验证](./HANDOFF.md#verification-and-limits)使用 Codex CLI `0.172.0` 和本机模拟 Responses 接口检查 `thread/sample`，覆盖过期回合和仅返回工具调用的场景。真实采样能力取决于你的 CLI 与账号。
+[Windows 验证](./HANDOFF.md#verification-and-limits)使用 Codex CLI `0.172.0` 和本机模拟 Responses 接口检查 `thread/sample`，覆盖过期回合和仅返回工具调用的场景。真实采样能力取决于你的 CLI 与账号。
 
 ## 原生适配器
 

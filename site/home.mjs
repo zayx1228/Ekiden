@@ -189,57 +189,6 @@ function accounts({ t, file }) {
   </div></section>`;
 }
 
-function evidence({ t, file }) {
-  const results = [
-    ["Cruise list", "巡航列表"],
-    ["Result limit", "返回条数"],
-    ["Page offset", "分页偏移"],
-    ["Draft recovery", "草稿恢复"],
-    ["Unsent messages", "新会话草稿"],
-    ["Desktop history", "桌面历史列表"],
-  ];
-  const facts = [
-    [7, "Rounds", "轮巡航"],
-    [6, "Local commits", "个本地提交"],
-    [1, "Blocked review", "次审查拦截"],
-  ];
-  return `<section id="case" class="section evidence" aria-labelledby="case-h">
-    <div class="wrap">
-      <div class="case-copy">
-        <h2 id="case-h">${t("Built with Ekiden", "用 Ekiden 开发 Ekiden")}</h2>
-        <p>${t(
-          "In one cruise, Ekiden added a history view and restored missing drafts in its own codebase. Round seven passed the tests after a fix. The reviewer blocked the commit.",
-          "一次巡航加上了历史列表，还修好了草稿丢失的问题。第七轮修复后复测通过，审查依然拦下了这次改动，代码没有提交。",
-        )}</p>
-      </div>
-      <div class="run-summary" data-ui="cruise-history">
-      <dl class="run-totals">${facts.map(([n, en, cn]) => `<div><dt>${t(en, cn)}</dt><dd>${n}</dd></div>`).join("")}</dl>
-      <svg class="round-path" viewBox="0 0 700 36" role="img" aria-label="${t("Rounds one to six committed. Round seven blocked.", "前六轮已提交，第七轮被拦下。")}">
-        <path d="M20 18H570" stroke="#6cbfed" stroke-width="2" fill="none"/>
-        <path d="M570 18H680" stroke="#ffbd88" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
-        ${results
-          .map(
-            (
-              [en, cn],
-              index,
-            ) => `<g transform="translate(${20 + 110 * index},18)"><title>${index + 1} · ${t(en, cn)}</title>
-          <circle r="12" fill="#0e2e4c" stroke="#7ad8ff" stroke-width="2"/>
-          <path d="M-5 0l3.5 3.5 6.5-7" stroke="#7ad8ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-        </g>`,
-          )
-          .join("")}
-        <g transform="translate(680,18)"><title>7 · ${t("Review blocked", "审查未通过")}</title>
-          <circle r="12" fill="#392c2e" stroke="#ffbd88" stroke-width="2"/>
-          <path d="M-5 0H5" stroke="#ffbd88" stroke-width="2.2" stroke-linecap="round"/>
-        </g>
-      </svg>
-      <div class="rounds" role="list" aria-label="${t("Changes by round", "每轮提交")}">${results.map(([en, cn], i) => `<div role="listitem"><span>${t("Round " + (i + 1), "第 " + (i + 1) + " 轮")}</span>${t(en, cn)}</div>`).join("")}</div>
-      </div>
-      <a href="${file("examples/self-development")}" class="inline">${t("Review each round", "逐轮查看结果")}${icon(ArrowRight)}</a>
-    </div>
-  </section>`;
-}
-
 function faq({ t, file }) {
   const questions = [
     [
@@ -397,7 +346,6 @@ export function home(zh, { version }) {
     ${agents(locale)}
     ${tour(locale)}
     ${accounts(locale)}
-    ${evidence(locale)}
     ${faq(locale)}
     ${downloads(locale, version)}
   </main>

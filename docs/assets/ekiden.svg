@@ -1,0 +1,416 @@
+<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 412" width="1200" height="412" role="img" aria-labelledby="title desc">
+  <title id="title">Ekiden</title>
+  <desc id="desc">A relay pony in a blue sash gallops beside a mountain lake. Its saddle changes from a pencil to code to a check mark. A little red train crosses the bay.</desc>
+  <!-- Self-contained for Markdown image viewers. Artwork adapted from this
+       project's desktop/cruise-art.svg and desktop/mark.svg. -->
+  <style>
+    :root {
+      --sky:#80ceff; --haze:#e1f7ff; --rim:#fff4c9; --ink:#0d2a56;
+      --cloud:#fffef7; --shade:#d3eaff; --ridge:#83b9de; --ice:#558bc9; --snow:#fffefd;
+      --far:#5997bc; --near:#377da1; --town:#22617a; --window:#fff4c6;
+      --sea:#61bde1; --glint:#e1ffff; --tide:#9fe3ef; --pier:#315b72; --arch:#5e90a5;
+      --pine:#165450; --tree:#227966; --leaf:#5ea959; --meadow:#96ce51; --grass:#e0ed77;
+      --earth:#b9794e; --road:#ffda8e; --sand:#f4ad61; --lit:#fff5b6;
+      --coat:#e89450; --sock:#ffedd3;
+    }
+    .night { display:none }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --sky:#0d1943; --haze:#344995; --rim:#f59988; --ink:#fff7df;
+        --cloud:#646dbc; --shade:#404b91; --ridge:#515e9e; --ice:#3d4581; --snow:#ffc3bc;
+        --far:#393e79; --near:#272d66; --town:#171f4f; --window:#ffcd76;
+        --sea:#293874; --glint:#ffbb96; --tide:#595597; --pier:#131f49; --arch:#363e6f;
+        --pine:#081933; --tree:#103353; --leaf:#16606d; --meadow:#228384; --grass:#77d6a7;
+        --earth:#20224a; --road:#9683ab; --sand:#665d92; --lit:#e6b79c;
+      }
+      .day { display:none }
+      .night { display:inline }
+    }
+    .rear { --coat:#b96439; --sock:#dbac88 }
+    .hoof { transform-origin:0 20px }
+    .tail { transform-origin:72px 106px }
+    .face { transform-origin:143px 76px }
+    .eyes { transform-origin:168px 66px }
+    .scarf { transform-origin:128px 82px }
+    .shadow { transform-origin:116px 170px }
+    .hind { transform:rotate(36deg) }
+    .fore { transform:rotate(-44deg) }
+    .rear.hind { transform:rotate(-16deg) }
+    .rear.fore { transform:rotate(23deg) }
+    .code,.check { opacity:0 }
+    @media (prefers-reduced-motion:no-preference) {
+      .run { animation:bound .72s cubic-bezier(.45,0,.55,1) infinite }
+      .hind { animation:push .72s linear infinite }
+      .fore { animation:reach .72s linear infinite }
+      .hind .hoof { animation:kick .72s linear infinite }
+      .fore .hoof { animation:fold .72s linear infinite }
+      .rear,.rear .hoof { animation-delay:-.128s }
+      .tail { animation:swish .72s ease-in-out infinite }
+      .face { animation:nod .72s ease-in-out infinite }
+      .eyes { animation:blink 5.2s infinite }
+      .scarf { animation:wave .36s ease-in-out infinite alternate }
+      .shadow { animation:ground .72s ease-in-out infinite }
+      .dust { animation:puff .72s ease-out infinite }
+      .road { animation:travel 1.8s linear infinite }
+      .verge { animation:travel 1.3s linear infinite }
+      .train { animation:cross 29s linear -8.1s infinite }
+      .drift { animation:float 28s ease-in-out infinite alternate }
+      .ripple { animation:float 10s ease-in-out infinite alternate }
+      .spark { animation:light 2.7s ease-in-out infinite alternate }
+      .meteor { animation:shoot 11s ease-out infinite }
+      .plan,.code,.check { animation:leg 9s linear infinite }
+      .code { animation-delay:-6s }
+      .check { animation-delay:-3s }
+    }
+    @keyframes bound {
+      0%,100% { transform:translateY(-10px) }
+      27% { transform:translateY(-1px) }
+      53% { transform:translateY(-5px) }
+      73% { transform:translateY(-2px) }
+    }
+    @keyframes push {
+      0%,100% { transform:rotate(47deg) }
+      25% { transform:rotate(-12deg) }
+      47% { transform:rotate(-43deg) }
+      70% { transform:rotate(0) }
+      88% { transform:rotate(43deg) }
+    }
+    @keyframes reach {
+      0%,100% { transform:rotate(-47deg) }
+      26% { transform:rotate(0) }
+      48% { transform:rotate(43deg) }
+      76% { transform:rotate(-31deg) }
+    }
+    @keyframes kick {
+      0%,100% { transform:rotate(6deg) }
+      28% { transform:rotate(62deg) }
+      57% { transform:rotate(7deg) }
+      82% { transform:rotate(-5deg) }
+    }
+    @keyframes fold {
+      0%,100% { transform:rotate(-14deg) }
+      30% { transform:rotate(0) }
+      55% { transform:rotate(45deg) }
+      71% { transform:rotate(82deg) }
+    }
+    @keyframes swish { 0%,100% { transform:rotate(13deg) } 55% { transform:rotate(-9deg) } }
+    @keyframes nod { 0%,100% { transform:rotate(-5deg) } 41% { transform:rotate(4deg) } }
+    @keyframes wave { from { transform:rotate(-2deg) } to { transform:rotate(5deg) } }
+    @keyframes blink { 0%,91%,95%,100% { transform:scaleY(1) } 93% { transform:scaleY(.08) } }
+    @keyframes ground { 0%,100% { transform:scaleX(.78);opacity:.18 } 44% { transform:scaleX(1);opacity:.32 } }
+    @keyframes puff { 0% { opacity:0 } 20% { opacity:.9 } 100% { opacity:0;transform:translate(-88px,-9px) } }
+    @keyframes travel { to { transform:translateX(-400px) } }
+    @keyframes float { to { transform:translateX(-40px) } }
+    @keyframes cross { from { transform:translateX(-205px) } to { transform:translateX(1201px) } }
+    @keyframes light { from { opacity:.2 } to { opacity:1 } }
+    @keyframes shoot { 0%,67% { opacity:0 } 68% {opacity:1;transform:translate(0,0)} 79%,100% {opacity:0;transform:translate(-370px,120px)} }
+    @keyframes leg { 0%,31.33% { opacity:1 } 33.33%,98% {opacity:0} 100% {opacity:1} }
+    /* The embedding page can request a still even when the image cannot see its motion preference. */
+    #still:target * { animation:none }
+  </style>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="var(--sky)"/><stop offset=".69" stop-color="var(--haze)"/>
+      <stop offset="1" stop-color="var(--rim)"/>
+    </linearGradient>
+    <linearGradient id="lake" x2="0" y2="1">
+      <stop stop-color="var(--tide)"/><stop offset="1" stop-color="var(--sea)"/>
+    </linearGradient>
+    <clipPath id="rail"><path d="M0-90H831V10H0Z"/></clipPath>
+    <clipPath id="frame"><rect width="1200" height="412" rx="22"/></clipPath>
+    <path id="glimmer" d="M0-8Q1-1 7 0Q1 1 0 8Q-1 1-7 0Q-1-1 0-8Z"/>
+    <path id="gull" d="M-20-6Q-9-8 0 0Q8-11 24-9Q7-5 1 5H-1Q-10-4-20-6" fill="var(--ink)"/>
+    <g id="cloudbank">
+      <path fill="var(--cloud)" d="M0 87Q14 79 45 78Q58 62 81 67Q86 47 113 50C106 34 130 16 150 26C179-16 237 2 242 39Q275 25 287 59Q303 51 317 68Q336 65 346 76L422 87Z"/>
+      <path fill="var(--shade)" d="M99 85Q123 73 147 75Q164 53 183 61Q188 44 202 42Q190 60 219 60Q235 54 250 73Q279 63 303 79L371 87Z"/>
+    </g>
+    <g id="fir">
+      <path d="M0-66L-9-44L-6-45L-14-31L-9-32L-20-15L-12-17L-22-2L-3-5V2H3V-5L21-1L11-17L17-15L8-34L13-32L5-46L9-45Z"/>
+    </g>
+    <g id="trees">
+      <use href="#fir" transform="scale(.76)"/>
+      <use href="#fir" transform="translate(17) scale(.54)"/>
+      <use href="#fir" x="33"/>
+      <use href="#fir" transform="translate(49) scale(.67)"/>
+      <use href="#fir" transform="translate(65) scale(.86)"/>
+    </g>
+    <g id="village" fill="var(--town)">
+      <path d="M0 0V-10L10-16L19-10V0M20 0V-19H36V0M39 0V-9H57V0M61 0V-15L69-22L78-15V0M80 0V-12H93V0"/>
+      <path fill="var(--window)" d="M5-9h4v4H5Zm15-6h5v3h-5Zm9 0h4v3h-4Zm-4 7h4v3h-4Zm21 1h6v3h-6Zm19-6h4v4h-4Zm8 6h4v4h-4Zm15-2h4v4h-4Z"/>
+    </g>
+    <g id="arch">
+      <path fill="var(--arch)" d="M0 0v41h8V29a32 23 0 0 1 64 0v12h8V0Z"/>
+      <path fill="var(--pier)" d="M0 0v41h5V29Q5 3 41 4Q76 5 76 29V41H80V0Z"/>
+      <path fill="var(--town)" d="M-2 38h12v3H-2ZM71 38h11v3H71Z"/>
+    </g>
+    <g id="span"><use href="#arch"/><use href="#arch" x="80"/><use href="#arch" x="160"/><use href="#arch" x="240"/></g>
+    <g id="car">
+      <rect width="59" height="17" rx="3" fill="#b83135"/>
+      <path d="M1 4h57v8H1Z" fill="#fff2cf"/>
+      <path d="M2 0h56l-3-2H6Z" fill="var(--pier)"/>
+      <path stroke="var(--pier)" stroke-width="5" stroke-dasharray="6 3" d="M4 8h51"/>
+      <path stroke="var(--window)" stroke-width="3" stroke-dasharray="4 5" d="M5 8h51"/>
+      <path d="M-3 16h7v3h-7ZM8 16h10v4H8ZM42 16h10v4H42Z" fill="var(--pier)"/>
+    </g>
+    <g id="railcar">
+      <use href="#car"/><use href="#car" x="61"/><use href="#car" x="122"/>
+      <path fill="none" stroke="var(--pier)" stroke-width="1.5" d="m93-2-8-5 8-5h9l-7 5 7 5"/>
+      <path fill="#ff5050" d="M178 0q7 1 8 15l-3 2h-6Z"/>
+      <circle cx="184" cy="11" r="2" fill="#fff9ce"/>
+    </g>
+    <g id="streaks">
+      <path fill="var(--earth)" d="M0 9h121l-17 3H2ZM197 23h128l-16 3h-85ZM355 3l31-1-2 3h-24Z"/>
+      <path fill="var(--lit)" d="M42 18h80l-2 3H39ZM252 5h47l-4 3h-61ZM347 14h20l-3 3h-31Z"/>
+      <path fill="var(--sand)" d="M142 11h26l-3 3h-24Zm-3 9h35l-9 3h-35ZM236 15h24l-1 3h-33ZM309 6h80l-21 3h-58ZM11 23h57l-20 3H7Z"/>
+    </g>
+    <g id="verge">
+      <path fill="var(--tree)" d="M0 13l12-9-4 7 15-5-3 7Q82 21 120 11L137 0l-5 8 25-6-9 8q91 7 139 0l25-9-8 8 21-4-9 8 31 3 53-3v22H0Z"/>
+      <path fill="var(--pine)" d="M0 24l36-7-5 6L70 4 58 19l31-4-18 8Q170 11 214 25l35-13-2 8 14-20-4 19 34-8-13 10 122 3V36H0Z"/>
+      <path fill="var(--lit)" d="M76 9h11l-1 5H75ZM95 4h7v5h-7ZM184 17h14l-5 5h-13ZM214 13h6l-1 4h-8ZM332 7h9v4h-13Z"/>
+    </g>
+    <linearGradient id="top" x1="0" y1="0" x2=".85" y2=".7">
+        <stop stop-color="#4CE7FD"/>
+        <stop offset=".55" stop-color="#16B6FE"/>
+        <stop offset="1" stop-color="#0A87FF"/>
+      </linearGradient>
+      <linearGradient id="middle" x1="0" y1=".25" x2="1" y2=".55">
+        <stop stop-color="#159FFF"/>
+        <stop offset=".55" stop-color="#0874FC"/>
+        <stop offset="1" stop-color="#264EF4"/>
+      </linearGradient>
+      <linearGradient id="end" x1=".05" y1="0" x2=".85" y2=".7">
+        <stop stop-color="#1176FF"/>
+        <stop offset="1" stop-color="#4932ED"/>
+      </linearGradient>
+      <linearGradient id="reverse" x1=".15" y1=".2" x2=".7" y2=".93">
+        <stop stop-color="#1739BD"/>
+        <stop offset=".5" stop-color="#0F57E5"/>
+        <stop offset="1" stop-color="#0F2A9E"/>
+      </linearGradient>
+    <g id="ribbon-mark">
+    <path fill="url(#top)" d="M23 28 26 20C29 12 36 8 46 8H93Q96 8 94 11L87 23C84 28 80 30 73 30H28Z"/>
+    <path fill="url(#reverse)" d="M23 28C25 23 30 22 36 25L66 41 47 57 19.2 38.4Z"/>
+    <path fill="url(#middle)" d="M19.7 37C22 39 25 39 31 39H76Q79 39 77 42L70 54C67 59 63 61 56 61H16L12 58Z"/>
+    <path fill="url(#reverse)" d="M12 58C14 53 19 52 25 55L55 71 36 87 8.2 68.4Z"/>
+    <path fill="url(#end)" d="M8.7 67C11 69 14 69 20 69H74Q77 69 75 72L68 84C65 89 61 91 54 91H22C8 91 2 85 6 74.4Z"/>
+  </g>
+    <g id="tail">
+      <path fill="#56373a" d="M75 105C56 84 42 94 26 87Q27 93 33 97C18 98 15 85 8 91C13 99 13 110 27 116L18 117C27 130 44 131 53 126L48 132Q65 132 76 112Z"/>
+      <path fill="#8f5241" stroke="none" d="M68 102C54 94 45 101 31 94L37 100Q23 104 13 95C29 119 49 98 68 102Z"/>
+      <path fill="none" stroke="#37262e" stroke-width="2.2" d="M65 106C54 117 46 120 34 118M73 107Q60 105 51 110"/>
+    </g>
+    <g id="shin">
+      <path fill="var(--sock)" d="M-9 -4Q-10 10 -7 20C-5 26 9 25 10 20L10 16 8 12 9 -4Z"/>
+      <path fill="#543c40" d="M-8 14Q-1 16 9 13Q15 19 10 23Q0 26 -6 23Q-9 22 -8 14Z"/>
+      <path fill="none" stroke="#a47964" stroke-width="2" d="M5 18L7 18"/>
+    </g>
+    <g id="thigh">
+      <path fill="var(--coat)" d="M-14 -6Q-19 7 -12 17L-9 23Q-2 28 9 23L11 8 14 -6"/>
+      <path fill="var(--coat)" stroke="none" d="M-11 -8H12V10H-11Z"/>
+    </g>
+    <g id="body">
+      <path fill="#e89450" d="M70 137C47 114 64 86 91 88Q104 90 118 87Q127 80 132 62L174 84C168 107 188 120 161 139Q141 150 116 146C97 144 88 153 70 137Z"/>
+      <path fill="#c56b38" stroke="none" d="M64 123Q78 144 112 138C129 139 148 137 156 128L170 121Q168 149 111 144Q71 148 64 123Z"/>
+      <path fill="#ffc281" stroke="none" d="M66 110Q69 93 90 91L94 94Q76 96 66 110Z"/>
+      <path fill="#ffe1a7" stroke="none" d="M72 105l4 -2 3 3 -4 3ZM80 100l3 -1 1 3 -3 1ZM81 108l3 -1 2 3 -3 1Z"/>
+      <path fill="#ffe6bf" d="M119 124V143Q122 146 129 144V124Z"/>
+      <path fill="#07569f" d="M84 90Q104 89 130 84L137 118Q137 130 112 134Q88 134 87 124Z"/>
+      <path fill="#fffaf0" stroke="#a0d9fc" stroke-width="1.5" d="M89 93L126 89L131 116Q132 126 113 128Q93 130 92 121Z"/>
+      <path fill="none" d="M96 87Q111 90 125 84"/>
+    </g>
+    <g id="front-hip">
+      <path fill="#e89450" d="M-13 -4Q-16 9 -12 16L-9 23Q1 26 9 23L12 10Q18 4 16 -7"/>
+    </g>
+    <g id="back-hip">
+      <path fill="#e89450" d="M-18 -8Q-21 5 -12 14L-9 23Q1 27 9 23L10 12Q20 5 16 -6"/>
+      <path stroke="#ffc281" stroke-width="3" fill="none" d="M-13 -4Q-14 0 -12 3"/>
+    </g>
+    <g id="collar">
+      <path fill="#167ff2" d="M130 69Q142 85 172 91Q178 98 173 107Q135 100 124 86Q122 77 130 69Z"/>
+      <path fill="none" stroke-width="3" stroke="#8fddff" d="M129 82Q139 92 157 96"/>
+      <path fill="#0f64cc" d="M129 77Q119 75 117 85Q120 95 131 89Q133 85 129 77Z"/>
+    </g>
+    <g id="head">
+      <!-- Back ear, windblown mane, forehead and a soft white blaze. -->
+      <path fill="#dc7d40" d="M169 34Q169 19 188 10Q194 28 186 42Z"/>
+      <path fill="#ffb190" stroke="none" d="M177 32Q178 24 186 17L184 34Z"/>
+      <path fill="#5c3937" d="M157 35Q134 15 111 29L119 34C110 42 99 41 94 38Q100 51 111 52L102 57C111 66 116 63 120 65L113 72C122 77 131 74 137 70Z"/>
+      <path fill="#96583f" stroke="none" d="M139 32Q130 28 117 31L125 34Q112 47 101 44Q116 53 139 32Z"/>
+      <path fill="#ed9b52" d="M133 60C130 36 148 24 169 28Q194 29 202 54L207 68C232 83 217 111 196 109L178 104C152 102 131 87 133 60Z"/>
+      <path fill="#c76d3a" stroke="none" d="M135 66Q140 89 179 94L191 106L175 102Q135 97 135 66Z"/>
+      <path fill="#fff0d5" stroke="none" d="M176 36Q195 45 197 55L208 76L191 83Q194 69 184 59Q173 51 176 36Z"/>
+      <path fill="#ffdfb0" d="M188 80C207 59 225 79 219 95C215 109 202 113 188 107Q177 104 175 97"/>
+      <path fill="#ffefd2" stroke="none" d="M191 79C200 69 215 75 217 86Q209 75 191 81Z"/>
+      <path fill="#cf764c" stroke="none" d="M151 79Q155 73 167 77Q170 83 163 85Q154 86 151 79Z"/>
+      <path fill="none" stroke="#ffc28a" stroke-width="1.8" d="M155 81L156 79M159 81L160 79"/>
+      <ellipse cx="207.5" cy="85.5" rx="2.9" ry="4" transform="rotate(-28 207.5 85.5)" fill="#533434" stroke="none"/>
+      <path fill="#603b39" d="M143 35C148 22 157 19 169 21L166 14C182 12 182 23 195 26Q208 32 205 43L198 39Q200 47 195 51Q182 49 173 41Q165 54 148 52L154 43Z"/>
+      <path fill="#995c43" stroke="none" d="M156 29Q169 22 173 25L171 19Q181 20 184 29Q190 30 195 35Q175 27 156 29Z"/>
+      <path fill="none" stroke="#b87551" stroke-width="2.5" d="M168 35Q163 42 157 44"/>
+      <path fill="#ee9d57" d="M151 47Q133 47 130 14Q151 14 157 37"/>
+      <path fill="#e68062" stroke="none" d="M151 40Q139 39 136 21Q146 25 151 40Z"/>
+      <path fill="#673e39" d="M141 46Q141 63 134 69L132 62L121 71Q119 54 131 44Z"/>
+    </g>
+    <g id="eye">
+      <ellipse cx="170" cy="65" rx="7.3" ry="9" fill="#2d2426" stroke="none"/>
+      <ellipse cx="170.5" cy="69" rx="4" ry="3" fill="#67423a" stroke="none"/>
+      <circle cx="172" cy="61.6" r="2.9" fill="#fff" stroke="none"/>
+      <circle cx="167.4" cy="68.1" r="1.3" fill="#fff5d6" stroke="none"/>
+      <path fill="none" stroke-width="2.8" d="M197 59Q200 60 200 65"/>
+    </g>
+    <g id="smile">
+      <path fill="none" stroke-width="2.7" d="M188 94Q191 100 199 98"/>
+    </g>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <!-- Lake, snow line and sky. No external fonts, images or scripts. -->
+    <path fill="url(#sky)" d="M0 0H1200V302H0Z"/>
+    <g class="day" transform="translate(34 -7)">
+      <circle fill="#fff5bf" cx="1072" cy="91" r="62"/>
+      <circle fill="#ffac64" cx="1072" cy="91" r="58"/>
+      <path fill="#ff845a" d="M1015 101h114a58 58 0 0 1-114 0"/>
+    </g>
+    <g class="night" fill="#ffedb2">
+      <path transform="translate(35 -9)" d="M1091 35A60 60 0 1 0 1123 116A55 55 0 0 1 1091 35"/>
+      <g class="spark">
+        <use href="#glimmer" x="80" y="65"/><use href="#glimmer" x="305" y="35"/>
+        <use href="#glimmer" x="550" y="84"/><use href="#glimmer" x="714" y="146"/>
+        <use href="#glimmer" x="931" y="26"/><use href="#glimmer" x="1153" y="59"/>
+      </g>
+      <path stroke="#e0f4ff" stroke-width="4" stroke-linecap="round" stroke-dasharray=".1 83 0.1 39 0.1 177" d="M30 22l1180 48M1200 24 13 123M12 46l746 59M615 134l585-26"/>
+      <path class="meteor" d="M773 14 597 72l-3-1 2-3Z" fill="#edffff" opacity="0"/>
+    </g>
+    <g class="drift">
+      <use href="#cloudbank" transform="translate(-228 23) scale(.87)"/>
+      <use href="#cloudbank" transform="translate(510 67) scale(.73)"/>
+      <use href="#cloudbank" transform="translate(969 64) scale(.85)"/>
+      <path fill="var(--cloud)" d="M107 76h95l-82 4ZM452 110h93l-6 4h-74Zm229 33h98l-18 4h-68ZM990 102h125l-45 3h-82Z"/>
+    </g>
+    <use href="#cloudbank" transform="translate(-290 126) scale(1.4)"/>
+    <use href="#cloudbank" transform="translate(375 105) scale(1.37)"/>
+    <g class="day">
+      <use href="#gull" transform="translate(689 36) rotate(-12) scale(.9)"/>
+      <use href="#gull" transform="translate(648 57) scale(.62)"/>
+      <use href="#gull" transform="translate(736 69) rotate(13) scale(.48)"/>
+    </g>
+    <path fill="var(--ridge)" d="M0 198Q76 202 98 217L155 222 204 241 257 235 313 245 405 222 447 228 503 210 535 213 654 196 694 200 729 186 780 203 834 209 865 222Q967 207 1054 134L1094 134Q1153 177 1200 180V311H0Z"/>
+    <path fill="var(--ice)" d="M744 277Q953 218 1054 134L1094 134Q1143 180 1200 198V284Z"/>
+    <path fill="var(--ridge)" d="M1094 134Q1155 184 1200 192V222L1143 195 1095 166 1158 222 1080 166 1062 164 1000 218 1018 190 967 217 1033 161Z"/>
+    <path fill="var(--snow)" d="M1054 134l11 1 10-3 9 2 10-1 59 40-37-14 13 15-34-23 11 15-20-10 9 17-24-24-18 40 6-26-17 14 8-21-30 30 10-20-53 24Q1023 160 1054 134Z"/>
+    <path fill="var(--cloud)" d="M1059 210h147v-9l-38 1q-23-11-45 0l-34 1Zm-532-55h117l-12 6h-89Z"/>
+    <path fill="var(--far)" d="M0 192Q100 218 160 249L196 246 202 242 253 258 315 244 327 247 374 235 430 240 487 222 495 224 548 214 574 217 621 208 651 210 723 230 802 245 870 228 934 236 975 233 1004 244 1033 235 1077 243 1150 215 1200 210V300H0Z"/>
+    <path fill="var(--near)" d="M0 208L65 224 102 226 187 260 211 258 280 269 322 263 361 268 389 259 415 262 475 245 516 246 541 237 580 245 625 242 680 260 702 265 848 250 933 264 983 259 1085 249 1120 237 1200 202V300H0Z"/>
+    <use href="#trees" fill="var(--near)" transform="translate(492 252) scale(.3)"/>
+    <use href="#trees" fill="var(--near)" transform="translate(530 247) scale(.25)"/>
+    <use href="#trees" fill="var(--near)" transform="translate(1114 240) scale(.38)"/>
+    <use href="#village" transform="translate(210 285) scale(.66)"/>
+    <use href="#village" transform="translate(343 285) scale(.74)"/>
+    <use href="#village" transform="translate(416 285) scale(.57)"/>
+    <use href="#village" transform="translate(472 285) scale(1.14)"/>
+    <use href="#village" transform="translate(585 285) scale(.95)"/>
+    <use href="#village" transform="translate(982 285) scale(.89)"/>
+    <use href="#village" transform="translate(1068 285) scale(1.32)"/>
+    <path fill="url(#lake)" d="M0 284H1200V354H0Z"/>
+    <path fill="var(--glint)" d="M0 283h1200v3H0Z"/>
+    <g class="ripple" fill="none" stroke="var(--glint)" stroke-linecap="round">
+      <path opacity=".85" stroke-width="2" stroke-dasharray="26 13 2 15 58 28 11 57 2 22" d="M0 292h1280M1217 299H0M50 308h1187M1184 321H0"/>
+      <path opacity=".53" stroke-width="3" stroke-dasharray="91 23 12 14 8 61" d="M35 313h1234M1281 327H0"/>
+    </g>
+
+    <!-- The train can finish its crossing even when the pony is out in front. -->
+    <g transform="translate(0 265)">
+      <use href="#span"/><use href="#span" x="320"/><use href="#span" x="640"/>
+      <rect y="-5" width="890" height="6" fill="var(--pier)"/>
+      <path stroke="var(--ink)" stroke-width="1" opacity=".54" d="M0-35q61 4 122 0t122 0 122 0 122 0 122 0 122 0 122 0"/>
+      <path stroke="var(--pier)" stroke-width="2.4" stroke-dasharray="2 120" d="M0-19h890"/>
+      <path stroke="var(--pier)" stroke-width="2" d="M122 0v-38M244 0v-38M366 0v-38M488 0v-38M610 0v-38M732 0v-38M854 0v-38"/>
+      <g clip-path="url(#rail)"><g transform="translate(0 -24)">
+        <g class="train" transform="translate(127)">
+          <use href="#railcar"/>
+          <use href="#railcar" x="-703"/>
+          <use href="#railcar" x="703"/>
+        </g>
+      </g></g>
+    </g>
+    <path fill="var(--pine)" d="M0 219Q98 233 141 283Q189 279 241 321L44 344H0ZM626 319Q650 280 704 275L825 214 933 252 998 281Q1067 303 1129 239L1200 204V338H626Z"/>
+    <g fill="var(--pine)">
+      <use href="#trees" transform="translate(0 254) scale(1.55)"/>
+      <use href="#trees" transform="translate(81 279) scale(.73)"/>
+      <use href="#trees" transform="translate(121 294) scale(.45)"/>
+      <use href="#trees" transform="translate(660 299) scale(.68)"/>
+      <use href="#trees" transform="translate(1082 278) scale(.8)"/>
+      <use href="#trees" transform="translate(1142 250) scale(1.58)"/>
+    </g>
+    <path fill="var(--tree)" d="M0 242Q32 265 48 259Q78 269 89 285Q119 283 141 301Q223 300 256 327Q124 343 0 342ZM606 331Q672 285 728 295L847 249 977 316Q1030 288 1116 284Q1168 238 1200 243V350H606Z"/>
+    <path fill="var(--leaf)" d="M0 276Q33 279 61 307L118 309 142 315Q179 310 213 324L263 327 306 346H0ZM546 348L575 330Q622 311 650 322L737 285 920 314Q1017 316 1047 298L1100 299 1152 273 1200 274V350Z"/>
+    <path fill="var(--meadow)" d="M0 308Q90 326 131 323L296 333Q381 318 453 328Q523 319 606 326Q740 299 906 314Q1112 312 1200 296V412H0Z"/>
+    <path fill="var(--grass)" d="M0 320L210 338 377 330 552 337 671 326 648 333 1007 315 998 324 1200 309V352H0Z"/>
+    <path fill="var(--earth)" d="M0 346L1200 317V382H0Z"/>
+    <path fill="var(--road)" d="M0 352L1200 323V373L0 404Z"/>
+    <g transform="translate(0 362) skewY(-1.4)">
+      <g class="road">
+        <use href="#streaks"/><use href="#streaks" x="400"/><use href="#streaks" x="800"/><use href="#streaks" x="1200"/>
+      </g>
+    </g>
+    <path fill="var(--leaf)" d="M0 388L1200 363V412H0Z"/>
+    <path fill="var(--meadow)" d="M0 386L1200 359V364L0 393Z"/>
+    <g transform="translate(0 381)">
+      <g class="verge">
+        <use href="#verge"/><use href="#verge" x="400"/><use href="#verge" x="800"/><use href="#verge" x="1200"/>
+      </g>
+    </g>
+
+    <!-- The folded E also appears on the desktop icon. -->
+    <g transform="translate(61 83) rotate(-4) scale(.94)" fill="var(--ink)" fill-rule="evenodd">
+      <use href="#ribbon-mark" transform="translate(2 -4) scale(1.62)"/>
+      <g transform="translate(175 0) skewX(-11)">
+        <path d="M0 143V6H35V79L63 43H99L60 87L99 143H61L35 101V143Z"/>
+        <path d="M107 143V43H142V143Z"/>
+        <circle cx="124" cy="17" r="18"/>
+        <path d="M225 143V131Q214 146 194 146C167 146 150 123 150 93C150 62 169 40 195 40Q212 40 224 53V6H259V143ZM206 114C232 114 232 72 206 72C179 72 179 114 206 114Z"/>
+        <path d="M370 102H300C301 115 312 120 323 120Q337 120 346 110L367 128Q351 146 321 146C287 146 266 123 266 93C266 63 288 40 319 40Q375 40 370 102ZM300 83H338C336 60 305 60 300 83Z"/>
+        <path d="M379 143V43H413V56Q425 40 446 40Q480 40 480 79V143H445V89Q445 72 430 72Q414 72 414 90V143Z"/>
+      </g>
+    </g>
+
+    <g transform="translate(684 43) scale(1.78)">
+      <ellipse class="shadow" cx="116" cy="170" rx="79" ry="5.5" opacity=".29" fill="#402c38"/>
+      <g class="dust" fill="var(--lit)">
+        <path d="M69 170H16Q9 165 15 160Q23 155 29 161Q31 149 43 156Q49 165 69 170"/>
+        <circle cx="2" cy="158" r="3.5"/><circle cx="-9" cy="164" r="2"/>
+      </g>
+      <g class="run" fill="none" stroke="#412b32" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round">
+        <g class="tail"><use href="#tail"/></g>
+        <g transform="translate(95 123)">
+          <g class="rear hind"><g class="hoof"><use href="#shin" y="20"/></g><use href="#thigh"/></g>
+        </g>
+        <g transform="translate(156 123)">
+          <g class="rear fore"><g class="hoof"><use href="#shin" y="20"/></g><use href="#thigh"/></g>
+        </g>
+        <use href="#body"/>
+        <g transform="translate(81 126)">
+          <g class="hind"><g class="hoof"><use href="#shin" y="20"/></g><use href="#back-hip"/></g>
+        </g>
+        <g transform="translate(144 126)">
+          <g class="fore"><g class="hoof"><use href="#shin" y="20"/></g><use href="#front-hip"/></g>
+        </g>
+        <g transform="translate(111 109) rotate(-5)" stroke-width="3.3" stroke="#0a62c5">
+          <path class="plan" fill="#8bdfff" d="M-9 10l1-6L6-10l5 5-14 14ZM3-7l5 5"/>
+          <path class="code" d="M-6-5l-5 5 5 5M7-5l5 5-5 5M3-9l-5 18"/>
+          <path class="check" stroke="#098564" stroke-width="5" d="M-9 1l6 6L9-7"/>
+        </g>
+        <g class="scarf">
+          <path fill="#1062d9" d="M132 86C85 101 66 45 19 69L30 52 13 45C69 21 88 83 134 75Z"/>
+          <path fill="#4cbeff" stroke="none" d="M123 80C80 83 68 49 32 52L22 46C61 33 88 81 123 78Z"/>
+          <path fill="#168afb" d="M131 88C106 89 96 68 79 71L84 61 65 51C96 44 104 74 137 77Z"/>
+          <path d="M81 55Q94 57 109 71" stroke="#a9edff" stroke-width="2.6"/>
+        </g>
+        <use href="#collar"/>
+        <g class="face">
+          <use href="#head"/><g class="eyes"><use href="#eye"/></g><use href="#smile"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

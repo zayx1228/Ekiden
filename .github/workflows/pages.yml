@@ -30,8 +30,6 @@ on:
       - "NOTICE"
       - "examples/README.md"
       - "examples/README.zh-CN.md"
-      - "examples/self-development.md"
-      - "examples/self-development.zh-CN.md"
       - "examples/ekiden.json"
       - "examples/autopilot.json"
       - "examples/weekly-sales.csv"
