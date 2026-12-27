@@ -1,7 +1,10 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type * as YAML from "yaml";
 
 const keep = 3;
 const marker = "<!-- ekiden-desktop -->";
@@ -16,11 +19,15 @@ const releases = repo + "/releases";
 /** The app, release and site use the exact same bilingual notes. Keep them
  * plain text so no remote markup enters the app or the generated website. */
 export function releaseData(root = join(import.meta.dirname, "..")) {
-  const version: string = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+  return readReleaseData((file) => readFileSync(join(root, file), "utf8"));
+}
+
+function readReleaseData(read: (file: string) => string) {
+  const version: string = JSON.parse(read("package.json")).version;
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))
     throw new Error("Invalid release version");
   function notes(file: string) {
-    const [, heading, ...rest] = readFileSync(join(root, file), "utf8").split(/^## (.+)\r?$/m);
+    const [, heading, ...rest] = read(file).split(/^## (.+)\r?$/m);
     const lines = rest[0]
       ?.trim()
       .split(/\r?\n/)
@@ -44,16 +51,22 @@ function heading(run: string, sha: string, version?: string) {
   return (version ? `Ekiden v${version} · #${run} · ` : "") + "main · " + sha;
 }
 
+function noteSections(data: ReturnType<typeof releaseData>) {
+  return [
+    "## What's new",
+    data.notes.en.map((note) => "- " + note).join("\n"),
+    "## 本版更新",
+    data.notes["zh-CN"].map((note) => "- " + note).join("\n"),
+  ].join("\n\n");
+}
+
 export function releaseNotes(run: string, sha: string, data = releaseData(), signing = "unsigned") {
   if (signing !== "unsigned" && signing !== "signpath")
     throw new Error("Invalid Windows signing mode");
   return [
     marker,
     heading(run, sha, data.version),
-    "## What's new",
-    data.notes.en.map((note) => "- " + note).join("\n"),
-    "## 本版更新",
-    data.notes["zh-CN"].map((note) => "- " + note).join("\n"),
+    noteSections(data),
     "## Install · 安装",
     `Windows x64 · Run ${installer} for a per-user install, or extract the ZIP and start Ekiden.exe. 运行安装包后从开始菜单启动，或完整解压便携版后运行 Ekiden.exe。`,
     signing === "signpath"
@@ -245,16 +258,65 @@ function checkMigration(gh: Gh, published: Build[], sha: string, migration: stri
   return "ready";
 }
 
-// Only the scheduled build can defer the bundled guide until the next desktop
-// release. Unknown files still trigger a build. Treat moves as delete + add so
-// moving source into an excluded directory cannot hide a desktop change.
-function desktopChanged(cwd: string, base: string, head: string) {
+// These two workflows also control the client that ships. Compare their build
+// inputs, leaving schedule, runner timeouts, CI checks and publication alone.
+function packageInputs(file: string, source: string) {
+  // The separate publish job runs on bare Node without project dependencies.
+  const { parse }: typeof YAML = createRequire(import.meta.url)("yaml");
+  const { env, defaults, jobs } = parse(source);
+  if (file === ".github/workflows/desktop.yml") {
+    const { uses, with: inputs, secrets } = jobs.build;
+    return {
+      signing: env.WINDOWS_SIGNING,
+      output: jobs.plan?.outputs?.signing,
+      uses,
+      inputs,
+      secrets,
+    };
+  }
+  const job = jobs.package;
+  return {
+    env,
+    defaults,
+    runner: job["runs-on"],
+    container: job.container,
+    matrix: job.strategy?.matrix,
+    buildEnv: job.env,
+    buildDefaults: job.defaults,
+    steps: job.steps
+      .filter(
+        (step: Record<string, unknown>) =>
+          step.run !== "node scripts/check-desktop.mjs" && step.run !== "pnpm example:relay",
+      )
+      .map((step: Record<string, unknown>) => {
+        const { name: _name, "timeout-minutes": _timeout, ...inputs } = step;
+        if (String(step.uses).startsWith("actions/upload-artifact@") && step.with) {
+          const {
+            "retention-days": _retention,
+            "compression-level": _compression,
+            ...upload
+          } = step.with as Record<string, unknown>;
+          inputs.with = upload;
+        }
+        return inputs;
+      }),
+  };
+}
+
+// Use both trees, including deleted paths. A rename into docs must not hide a
+// source deletion. Keep unknown files as build inputs.
+function desktopChanged(cwd: string, latest: Release, head: string) {
+  const base = latest.target_commitish;
   const deferred = [
     "site/**",
     "docs/**",
     "examples/**",
     "*.md",
-    ".github/workflows/pages.yml",
+    "scripts/pre-push.sh",
+    "scripts/main-guard.mjs",
+    "scripts/run-task.mjs",
+    "scripts/desktop-releases.ts",
+    "scripts/check-package.mjs",
     "scripts/build-site.mjs",
     "scripts/verify-site.mjs",
     "scripts/refresh-site-previews.mjs",
@@ -267,24 +329,56 @@ function desktopChanged(cwd: string, base: string, head: string) {
     "scripts/test-changes.mjs",
     "scripts/test-selection.ts",
   ];
-  const diff = spawnSync(
-    "git",
-    [
-      "diff",
-      "--quiet",
-      "--no-renames",
-      base,
-      head,
-      "--",
-      ".",
-      ...deferred.map((pattern) => ":(exclude,glob)" + pattern),
-    ],
-    { cwd, encoding: "utf8", timeout: 30_000, windowsHide: true },
-  );
-  if (diff.error) throw diff.error;
-  if (diff.status !== 0 && diff.status !== 1)
-    throw new Error("Could not compare desktop release inputs: " + diff.stderr.trim());
-  return diff.status === 1;
+  function git(...args: string[]) {
+    try {
+      return execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        stdio: "pipe",
+        timeout: 30_000,
+        windowsHide: true,
+      });
+    } catch (cause) {
+      throw new Error("Could not compare desktop release inputs", { cause });
+    }
+  }
+  const changes = git(
+    "diff",
+    "--name-status",
+    "-z",
+    "--no-renames",
+    base,
+    head,
+    "--",
+    ".",
+    ...deferred.map((pattern) => ":(exclude,glob)" + pattern),
+  ).split("\0");
+  const previous = (file: string) => git("show", base + ":" + file);
+  for (let i = 0; i < changes.length - 1; i += 2) {
+    const file = changes[i + 1]!;
+    if (file.startsWith(".github/workflows/")) {
+      // Only these workflows participate in building or signing the packages.
+      if (
+        file !== ".github/workflows/desktop.yml" &&
+        file !== ".github/workflows/build-desktop.yml"
+      )
+        continue;
+      if (changes[i] !== "M") return true;
+      const current = git("show", head + ":" + file);
+      if (!isDeepStrictEqual(packageInputs(file, previous(file)), packageInputs(file, current)))
+        return true;
+    } else if (file === "scripts/publish-desktop.ts" && changes[i] === "M") {
+      // Only releaseData feeds the renderer. Apply today's reader to the shipped
+      // inputs, never execute historical source or force a build for edited docs.
+      const data = readReleaseData(previous);
+      if (
+        data.version !== identify(latest)?.version ||
+        !latest.body?.replaceAll("\r\n", "\n").includes(noteSections(data))
+      )
+        return true;
+    } else return true;
+  }
+  return false;
 }
 
 // Only a successful release counts, so a failed or cancelled run can be retried.
@@ -310,11 +404,7 @@ export function planDesktop(
   // Never turn a rewind or divergent history into an automatic rollback.
   if (compare(gh, latest, sha) !== "ahead")
     throw new Error("The latest desktop release is not an ancestor of main.");
-  if (
-    scheduledCheckout &&
-    !rebuild &&
-    !desktopChanged(scheduledCheckout, latest.target_commitish, sha)
-  ) {
+  if (scheduledCheckout && !rebuild && !desktopChanged(scheduledCheckout, latest, sha)) {
     checkPublished(gh, latest);
     return "no-desktop-changes";
   }

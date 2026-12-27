@@ -41,10 +41,12 @@ jobs:
           # Scheduled runs compare the full tree with the last published release.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # The planner uses the project's pinned YAML parser for packaging inputs.
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: 24
-          package-manager-cache: false
+          runtime: node@24
+          require-lockfile: true
+          cache: true
       - name: Compare main with the latest verified desktop release
         id: plan
         env:

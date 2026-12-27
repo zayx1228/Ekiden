@@ -65,7 +65,9 @@ For PRs changing only Markdown files at the root or under `docs/` or `examples/`
 
 Every day at 19:00 UTC (03:00 in Shanghai), **Desktop** compares the latest complete desktop release with the current `main` branch. When only the website, documentation, examples or tests have changed, the plan reports `no-desktop-changes` and skips both packaging and publication. The [website](#offline-product-site) updates independently. The offline guide ships with the next desktop release.
 
-Any pending app, dependency, packaging or release change still runs the cross-platform checks and builds Windows x64 and macOS arm64, even if the last commit only updated documentation. Failed or cancelled runs leave the comparison baseline unchanged.
+Changes to CI, scheduling, release retention or publishing alone also skip the daily build. The planner checks the packaging jobs and Windows signing settings in the two desktop workflows. If the publisher changes, it reads the previous release’s version and changelogs with the current parser and checks them against the published notes. It never runs code from a past release.
+
+Pending changes to the client, dependencies, bundled metadata, signing, packaging commands or shipped files still trigger cross-platform checks and Windows x64 and macOS arm64 builds. This applies even if the last commit only changed documentation. Failed or cancelled runs leave the comparison baseline unchanged. If you move packaging logic into another workflow, update the [planner](../scripts/publish-desktop.ts) and its [tests](../tests/publish-desktop.test.ts).
 
 - To verify all platforms without publishing, select **Actions → Check → Run workflow** or run `gh workflow run check.yml --ref main`.
 - To build and publish, select **Actions → [Desktop](https://github.com/zayx1228/Ekiden/actions/workflows/desktop.yml) → Run workflow** on `main` or run `gh workflow run desktop.yml --ref main`. Manual runs can ship a guide-only update. If the latest verified release already uses this commit, the workflow skips the build. Select **Rebuild** or add `-f rebuild=true` to replace it.

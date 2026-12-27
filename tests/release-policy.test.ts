@@ -56,6 +56,10 @@ it("checks the official main branch daily and supports explicit manual rebuilds"
   );
   expect(desktop.jobs.plan.outputs.build).toBe("${{ steps.plan.outputs.build }}");
   expect(desktop.jobs.plan.steps[0].with["fetch-depth"]).toBe(0);
+  const setup = desktop.jobs.plan.steps.find((s: { uses?: string }) =>
+    s.uses?.startsWith("pnpm/setup@"),
+  );
+  expect(setup.with).toMatchObject({ runtime: "node@24", "require-lockfile": true });
   const plan = desktop.jobs.plan.steps.find((s: { id?: string }) => s.id === "plan");
   expect(plan.run).toContain("node scripts/publish-desktop.ts --plan");
   expect(plan.env.REBUILD).toBe(

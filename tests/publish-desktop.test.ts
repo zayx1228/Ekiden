@@ -177,6 +177,59 @@ it("skips only scheduled site, guide and test updates since the last published d
   expect(scheduled()).toBe("build");
 });
 
+it("defers release administration while keeping changes to signing and packaging", () => {
+  const desktop = ".github/workflows/desktop.yml";
+  const pipeline = ".github/workflows/build-desktop.yml";
+  const settings = "env: {WINDOWS_SIGNING: unsigned}\njobs: {build: {uses: build-desktop.yml}}\n";
+  const recipe =
+    "jobs:\n  package:\n    runs-on: macos-15\n    steps:\n      - run: pnpm desktop:pack:mac\n";
+  const f = testRepository({
+    [desktop]: settings,
+    [pipeline]: recipe,
+    ".github/workflows/check.yml": "old check",
+    "scripts/publish-desktop.ts": "old publisher",
+    "scripts/desktop-releases.ts": "old retention",
+    "scripts/check-package.mjs": "old check",
+    "package.json": JSON.stringify({ version }),
+    "CHANGELOG.md": "## " + version + "\n- Original",
+    "CHANGELOG.zh-CN.md": "## " + version + "\n- 初始版本",
+  });
+  const base = build(25, version, f.git("rev-parse", "HEAD"));
+  base.body = releaseNotes("25", base.target_commitish, releaseData(f.cwd));
+  const { gh, main } = github(26, base);
+  const scheduled = () => {
+    f.git("add", "-A");
+    f.git("commit", "-qm", "change");
+    main.object.sha = f.git("rev-parse", "HEAD");
+    return planDesktop(gh, main.object.sha, { scheduledCheckout: f.cwd });
+  };
+  f.write(desktop, settings + "on: {schedule: [{cron: '0 19 * * *'}]}\n");
+  f.write(pipeline, recipe.replace("    runs-on:", "    timeout-minutes: 35\n    runs-on:"));
+  f.write(".github/workflows/check.yml", "new check");
+  f.write(".github/workflows/maintenance.yaml", "new automation");
+  f.write("scripts/publish-desktop.ts", "new planner");
+  f.write("scripts/desktop-releases.ts", "new retention");
+  f.write("scripts/check-package.mjs", "new check");
+  expect(scheduled()).toBe("no-desktop-changes");
+  expect(planDesktop(gh, main.object.sha)).toBe("build");
+  f.write("CHANGELOG.md", "## " + version + "\n- Documentation edit");
+  expect(scheduled()).toBe("no-desktop-changes");
+  const originalBody = base.body;
+  base.body = originalBody.replace("Original", "Other notes in shipped build");
+  expect(planDesktop(gh, main.object.sha, { scheduledCheckout: f.cwd })).toBe("build");
+  base.body = originalBody;
+  f.write(pipeline, recipe + "      - run: pnpm example:relay\n");
+  expect(scheduled()).toBe("no-desktop-changes");
+  f.write(desktop, settings.replace("unsigned", "signpath"));
+  expect(scheduled()).toBe("build");
+  f.write(desktop, settings);
+  f.write(pipeline, recipe.replace("desktop:pack:mac", "desktop:installer"));
+  expect(scheduled()).toBe("build");
+  f.write(pipeline, recipe);
+  f.write("scripts/windows-installer.mjs", "new installer");
+  expect(scheduled()).toBe("build");
+});
+
 it("does not start native builds for stale runs, broken tags, bad checksums or unavailable release data", () => {
   const { gh, next, main, contents, tags } = github(26, build(26, version));
   expect(planDesktop(gh, build(25).target_commitish, { rebuild: true })).toBe("stale");

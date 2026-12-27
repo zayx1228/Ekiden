@@ -64,11 +64,11 @@ Run `pnpm desktop` to launch the development client. Desktop and CLI share local
 
 ## Maintaining main
 
-Prefer a reviewed PR for changes to release permissions, state migrations and agent approvals. Pushes to `main`, `codex/**` and `release/**` and PRs targeting `main` run the [Linux checks](./.github/workflows/check.yml). The daily **Desktop** workflow skips packaging when only the website, documentation, examples or tests changed since the last desktop release. Run **Check** manually to verify all platforms without publishing. See the [backup and release procedure](./docs/MAINTAINERS.md#desktop-releases).
+Prefer a reviewed PR for changes to release permissions, state migrations and agent approvals. Pushes to `main`, `codex/**` and `release/**` and PRs targeting `main` run the [Linux checks](./.github/workflows/check.yml). The daily **Desktop** workflow skips website, documentation, example and test-only updates, as well as CI or publishing changes that leave the client unchanged. Run **Check** manually to verify all platforms without publishing. See the [backup and release procedure](./docs/MAINTAINERS.md#desktop-releases).
 
 - Run `pnpm guard:install` once per clone to enable a local pre-push hook. It preserves custom hooks. If one exists, review and integrate [the script](./scripts/pre-push.sh) manually.
 - For a direct push, commit first and run `pnpm verify:main` in a clean checkout. This checks the runtime, builds once, runs desktop acceptance on Windows and macOS, exercises the examples and runs the full checks. The supervisor tests reuse that build. A standalone `pnpm test` reads the source tree even if an older build exists. A new verification invalidates the previous result. The hook rejects deletion, non-fast-forward updates and commits without the matching successful result. Topic branches are unaffected.
-- This clone cannot enforce checks on other clones or GitHub’s web interface. On the upstream repository require the `Verify linux` PR job, resolved conversations and no force pushes or deletions. Keep release-only jobs off the PR list.
+- The [public repository’s ruleset](https://github.com/zayx1228/Ekiden/rules/30618199) blocks force pushes to `main` for everyone, including administrators. The local hook applies only to this clone. For additional protection, require the `Verify linux` PR job, resolved conversations and a ban on deletions. Keep release-only jobs off the PR list.
 
 ## References and attribution
 

@@ -65,7 +65,9 @@ Ekiden 匿名查询官方仓库 `zayx1228/Ekiden` 的正式版。请确保 `pack
 
 每天北京时间 03:00（UTC 19:00），**Desktop** 会比较最近一次完整发布的桌面版与当前 `main`。如果只改了官网、文档、示例或测试，计划步骤会输出 `no-desktop-changes`，跳过打包和发布。[官网](https://zayx1228.github.io/Ekiden/index.zh-CN.html)独立更新，离线手册随下一次桌面版发布。
 
-只要还有未发布的客户端、依赖、打包或发布流程改动，即使最后一次提交只改了文档，工作流也会执行全平台检查，打包 Windows x64 和 macOS arm64 客户端，全部通过后发布 GitHub Release。失败或取消的运行不会改变比较基准。
+仅调整自动检查、定时计划、旧版本保留策略或发布流程也会跳过每日打包。工作流会核对两个桌面工作流中的打包配置和 Windows 签名设置。发布脚本有改动时，使用当前解析逻辑读取上一版的版本号和更新日志，与已发布的版本说明核对。整个过程不会执行旧版本的代码。
+
+只要客户端、依赖、内置版本信息、签名、打包命令或交付文件有待发布的改动，即使最后一次提交只改了文档，工作流也会执行全平台检查，打包 Windows x64 和 macOS arm64 客户端，全部通过后发布 GitHub Release。失败或取消的运行不会改变比较基准。如果将打包逻辑迁入其他工作流，请同步修改[发布判断](../scripts/publish-desktop.ts)和[测试](../tests/publish-desktop.test.ts)。
 
 - 只做全平台检查时，选择 **Actions → Check → Run workflow** 或执行 `gh workflow run check.yml --ref main`。
 - 要打包并发布，在 **Actions → [Desktop](https://github.com/zayx1228/Ekiden/actions/workflows/desktop.yml) → Run workflow** 选择 `main`，或执行 `gh workflow run desktop.yml --ref main`。手动运行也可单独发布离线手册更新。如果最近一次验证通过的正式版已使用该提交，工作流会跳过打包。需要重新打包时，勾选 **Rebuild** 或加上 `-f rebuild=true`。
