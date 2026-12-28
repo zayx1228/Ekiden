@@ -16,6 +16,8 @@ Use Node.js 24 LTS, pnpm and Git for source builds. The desktop downloads bundle
 
 ## Tested versions and limits
 
+In a macOS arm64 desktop check on 2026-12-28, Codex CLI 0.180.0-alpha.5.1 handled planning and review while OpenCode 2.6.4 implemented changes. The check covered [one task](./guide/chats.md#review-one-task), one-time approvals and [resuming a cruise](./guide/autopilot.md#mad-run-and-recovery). Other agents depend on the capabilities of their adapter.
+
 These versions were observed on Windows by 2026-12-23. They do not indicate the minimum or latest version supported by each provider.
 
 | Tool and observed Windows versions | Local fixture coverage |

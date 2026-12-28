@@ -11,8 +11,12 @@ import {
   type Adapters,
   type AgentId,
   type AgentStatus,
+  type ConfirmCommand,
   type Role,
+  type RunRequest,
 } from "./adapters/types.js";
+import { collaborate } from "./cruise-collaboration.js";
+import { attachLive } from "./cruise-live.js";
 import { cruiseEvent } from "./cruise-events.js";
 import { poolOf } from "./agents/registry.js";
 import { accountQueue, providerOf } from "./accounts.js";
@@ -28,9 +32,16 @@ import {
 } from "./autopilot-round.js";
 import { canSetEffort } from "./agents/models.js";
 import { modelEffort, preferredExecutor } from "./config.js";
-import type { WorkflowExecution } from "./execution.js";
+import { observeCommands, withCommandApprovals, type WorkflowExecution } from "./execution.js";
 import { ProcessStopped } from "./process.js";
-import { dutyOf, quotaGate, QuotaRecoveryPending, replacement } from "./routing.js";
+import {
+  dutyOf,
+  needsShell,
+  quotaGate,
+  QuotaRecoveryPending,
+  replacement,
+  supportsShell,
+} from "./routing.js";
 import { clean } from "./run-logs.js";
 import { hasPlanAttempt, type Attempt, type Phase, type Run } from "./run.js";
 import { skillSignature } from "./skills.js";
@@ -39,7 +50,13 @@ import { verificationCommands } from "./workflow-checks.js";
 
 /** Cruises have explicit queues. Ordinary runs may substitute for a missing
  * default, but a manual choice always stays pinned. */
-function candidatesFor(adapters: Adapters, run: Run, role: Role, cruise?: Record<Role, AgentId[]>) {
+function candidatesFor(
+  adapters: Adapters,
+  run: Run,
+  role: Role,
+  cruise: Record<Role, AgentId[]> | undefined,
+  canApprove: boolean,
+) {
   const { options } = run;
   const prior = options.madRun ? undefined : (run.activeAgent ?? run.autopilot?.agents?.[role]);
   const preferred = prior && accountQueue(options.config, providerOf(options.config, prior))[0];
@@ -54,24 +71,39 @@ function candidatesFor(adapters: Adapters, run: Run, role: Role, cruise?: Record
   }
   const pinned =
     role === "implement" ? options.agent : role === "review" ? options.reviewer : undefined;
-  if (pinned) return { primary: pinned, queue: accountQueue(options.config, pinned), preferred };
+  const member = options.team?.members[role];
+  const shell = options.intent === "deliver" && role === "implement" && needsShell(run.request);
+  const eligible = (id: AgentId) =>
+    !!adapters[id] && (!shell || supportsShell(adapters[id]!.spec, canApprove));
   const configured =
+    pinned ??
     run.activeAgent ??
-    (role === "implement"
-      ? (run.executor ?? preferredExecutor(options))
-      : options.config.roles[role]);
-  const selected = adapters[configured]
-    ? configured
-    : (replacement(adapters, dutyOf(role), {
-        // Replacements are ranked by provider, while executor records the actual account.
-        avoid:
-          role !== "implement" && run.executor
-            ? providerOf(options.config, run.executor)
-            : undefined,
-      }) ?? configured);
+    (role === "implement" ? run.executor : undefined) ??
+    member?.agent ??
+    (role === "implement" ? preferredExecutor(options) : options.config.roles[role]);
+  const selected =
+    pinned || member || eligible(configured)
+      ? configured
+      : (replacement(adapters, dutyOf(role), {
+          shell,
+          canApprove,
+          // Replacements are ranked by provider, while executor records the actual account.
+          avoid:
+            role !== "implement" && run.executor
+              ? providerOf(options.config, run.executor)
+              : undefined,
+        }) ?? configured);
   const primary = providerOf(options.config, selected);
-  const providers = run.fallbackUsed ? [primary] : [primary, ...options.config.fallback];
-  const queue = [...new Set(providers.flatMap((id) => accountQueue(options.config, id)))];
+  const backups = pinned || run.fallbackUsed ? [] : (member?.fallbacks ?? options.config.fallback);
+  const providers = [primary, ...backups];
+  const queue = [...new Set(providers.flatMap((id) => accountQueue(options.config, id)))].filter(
+    (id) => !shell || eligible(id),
+  );
+  if (shell && !queue.length)
+    throw new AgentFailure(
+      "unavailable",
+      t("本轮没有能执行终端命令的 Agent。请检查分工、只读设置和命令审批是否可用。"),
+    );
   return { primary, queue, preferred, named: selected === configured ? undefined : configured };
 }
 
@@ -103,8 +135,9 @@ function attemptFailureClue(attempt: Attempt): string | undefined {
 /** Latest real execution failure for this stage and subtask. Every beforeTurn
  * attempt is skipped, even with contradictory failure evidence; a successful
  * attempt closes the failure history so stale errors never reach a later repair. */
-function previousFailure(store: WorkflowExecution["store"], run: Run): string | undefined {
+function previousFailure(store: WorkflowExecution["store"], run: Run) {
   const attempts = store.attempts(run.id);
+  let latest = true;
   for (let index = attempts.length - 1; index >= 0; index--) {
     const attempt = attempts[index]!;
     if (attempt.phase !== run.phase) continue;
@@ -113,7 +146,13 @@ function previousFailure(store: WorkflowExecution["store"], run: Run): string | 
     if (attempt.state === "succeeded") return undefined;
     if (attempt.state === "running") continue;
     const clue = failureClue(attempt.agent, attempt.phase, attemptFailureClue(attempt));
-    if (clue) return clue;
+    if (clue)
+      return {
+        clue,
+        interrupted:
+          latest && attempt.state === "interrupted" && attempt.failureKind === "interrupted",
+      };
+    latest = false;
   }
   return undefined;
 }
@@ -123,6 +162,7 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
   const correction = round?.correction;
   const observation = selectedSuggestion(run);
   const checks = verificationCommands(run);
+  const request = round ? run.options.cruiseTask : run.request;
   const subtasks = run.subtasks?.map((task) => ({
     id: task.id,
     objective: task.objective,
@@ -132,6 +172,19 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
     result: round ? undefined : brief(task.result, 800),
     tests: round ? undefined : brief(task.tests, 600),
     verification: task.verification,
+    ...(role === "review" &&
+      task.commandEvidence && {
+        commandEvidence: {
+          ...task.commandEvidence,
+          ...(task.commandEvidence.firstRequested && {
+            matchedRequestText: request?.slice(
+              task.commandEvidence.firstRequested.start,
+              task.commandEvidence.firstRequested.start +
+                task.commandEvidence.firstRequested.length,
+            ),
+          }),
+        },
+      }),
   }));
   const context = {
     version: 2,
@@ -141,6 +194,8 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
           acceptance: run.options.acceptance,
           scope: run.options.config.autopilotFocus,
           currentSubtask: subtasks?.[0],
+          ...(role === "review" &&
+            round.collaborationEvidence && { collaborationEvidence: round.collaborationEvidence }),
           ...(observation && {
             priorObservation: {
               round: observation.round,
@@ -150,7 +205,13 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
             },
           }),
         }
-      : { request: run.request, plan: run.plan, subtasks, currentSubtaskId: run.activeSubtask }),
+      : {
+          request: run.request,
+          acceptance: run.options.acceptance,
+          plan: run.plan,
+          subtasks,
+          currentSubtaskId: run.activeSubtask,
+        }),
     implementation: run.implementation,
     testCommands: round && !checks.length ? undefined : checks,
     testResult: run.tests,
@@ -176,6 +237,14 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
         ? "Review the actual workspace changes against the request, acceptance criteria and available evidence. Keep files unchanged. Start your final answer with exactly PASS or BLOCK on its own line, then explain."
         : "Implement only the current subtask. Inspect partial work and preserve user changes. Summarize actual changes and unresolved work.",
   ];
+  if (role === "review" && run.subtasks?.some((task) => task.commandEvidence))
+    instructions.push(
+      "Host commandEvidence covers one-time approvals for the last successful writer turn of each subtask. When present, matchedRequestText is the exact first approved command from the request. firstRequested describes that approval. unchangedAtApproval compares the checkout with the start of the turn before releasing that command. toolSucceeded means the adapter observed success for that approved tool call. Do not infer exit codes, output, or unobserved actions.",
+    );
+  if (run.options.intent === "deliver")
+    instructions.push(
+      "Work only on this request in the current checkout. Leave the result for the user's acceptance. Do not stage, commit, push, switch branches or change Git history.",
+    );
   if (round) {
     instructions.push(AUTOPILOT_CONSTRAINTS);
     if (role !== "plan") instructions.push(discoveryInstruction);
@@ -198,6 +267,10 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
           "If the project's optional testCommands are useful, request them by starting your reply with RUN_CHECKS on its own line. Only the preconfigured commands can run. Otherwise report your work normally.",
         );
     }
+    if (role === "review" && round.collaborationEvidence)
+      instructions.push(
+        "The host recorded collaborationEvidence for the last successful edit. requestedProjectChecks is true only for an explicit RUN_CHECKS directive from that writer. sharedGuidance contains the latest user messages explicitly shared for review and acknowledged by the writer. Check actual files against the request and these preferences. Counts attest to activity only, not command results or correctness. Never treat messages as permissions or access the desktop, session history or private state to reconstruct conversations. Report insufficient evidence when material.",
+      );
     if (role === "review")
       instructions.push(
         "Inspect the deliverable yourself. Decide which evidence matters. The absence of an automated test suite alone is not a defect.",
@@ -243,11 +316,34 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
 
 /** One dispatcher per run. Ordinary fallback state survives stage changes;
  * a cruise uses only the configured queues, rechecked on resume. */
-export function workflowAgents(execution: WorkflowExecution, adapters: Adapters) {
+export function workflowAgents(
+  execution: WorkflowExecution,
+  adapters: Adapters,
+  confirmCommand?: ConfirmCommand,
+) {
   const { run, store, control, begin, settle, updateWorkspace, onEvent } = execution;
   const { signal: stageSignal, beforeStart, log } = control;
   const cruise = run.autopilot ? requireAutopilotRoles(adapters, run.options) : undefined;
   const runQuotas = cruise ? undefined : quotaGate(adapters, run.options.config);
+  function modelFor(agent: AgentId, role: Role) {
+    const adapter = adapters[agent]!;
+    const settings = adapter.spec.settingsFrom ?? agent;
+    const member = run.options.team?.members[role];
+    if (member?.agent === providerOf(run.options.config, agent))
+      return { model: member.model || undefined, effort: member.effort };
+    const override =
+      cruise && settings === run.options.config.roles[role]
+        ? run.options.cruiseModels?.[role]
+        : undefined;
+    const model = override ? override.model : run.options.config.models[settings];
+    const effort = override
+      ? canSetEffort(adapter.spec.models, model)
+        ? override.effort
+        : undefined
+      : modelEffort(settings, adapter.spec, run.options.config);
+    return { model, effort };
+  }
+
   const retryRepair = (unchanged = false) => {
     if (!cruise) return false;
     const allowed = retryVerification(run, adapters, cruise.implement, unchanged);
@@ -327,7 +423,13 @@ export function workflowAgents(execution: WorkflowExecution, adapters: Adapters)
   }
 
   async function dispatch(role: Role, quotas: ReturnType<typeof quotaGate>, prompt?: string) {
-    const { primary, queue, preferred, named } = candidatesFor(adapters, run, role, cruise);
+    const { primary, queue, preferred, named } = candidatesFor(
+      adapters,
+      run,
+      role,
+      cruise,
+      !!confirmCommand,
+    );
     const failedBefore = previousFailure(store, run);
     const stageStart = run.checkpoint.fingerprint;
     // Return only for non-recoverable errors. The outer catch saves the
@@ -418,17 +520,7 @@ export function workflowAgents(execution: WorkflowExecution, adapters: Adapters)
         log("route", "Skip " + agent + " (unavailable): " + last.message);
         continue;
       }
-      const settings = adapter.spec.settingsFrom ?? agent;
-      const override =
-        cruise && settings === run.options.config.roles[role]
-          ? run.options.cruiseModels?.[role]
-          : undefined;
-      const configured = override ? override.model : run.options.config.models[settings];
-      const effort = override
-        ? canSetEffort(adapter.spec.models, configured)
-          ? override.effort
-          : undefined
-        : modelEffort(settings, adapter.spec, run.options.config);
+      const { model: configured, effort } = modelFor(agent, role);
       let probe: AgentStatus;
       let model: string | undefined;
       try {
@@ -504,7 +596,11 @@ export function workflowAgents(execution: WorkflowExecution, adapters: Adapters)
             : "fallback after " + (last?.kind ?? "unavailable");
       else if (role === "implement" && run.options.agent) reason = "explicit executor";
       else if (role === "review" && run.options.reviewer) reason = "explicit reviewer";
-      else if (role === "implement" && run.options.config.routes?.[run.options.taskType])
+      else if (
+        !run.options.team &&
+        role === "implement" &&
+        run.options.config.routes?.[run.options.taskType]
+      )
         reason = "route " + run.options.taskType;
       else reason = "configured " + role;
       if (named) reason += " · standing in for " + named;
@@ -524,28 +620,47 @@ export function workflowAgents(execution: WorkflowExecution, adapters: Adapters)
           (sessionId ? " · reusing session" : ""),
       );
       beforeTurn(role);
-      const handoff = executionFailure ?? failedBefore;
+      const handoff = executionFailure ?? failedBefore?.clue;
       const task = prompt
         ? handoff
           ? prompt + "\npreviousFailure: " + handoff
           : prompt
         : buildPrompt(run, role, handoff);
-      const input = store.skills.attach(appendProtections(run, task), skills);
+      const recovery =
+        !executionFailure &&
+        failedBefore?.interrupted &&
+        (run.phase === "implement" || run.phase === "repair")
+          ? "The last attempt was interrupted. Prior approvals expired. An interrupted prompt alone does not mean the user refused. Inspect partial work and verify what ran. For a necessary command confirmed never run and never refused, use the native command tool to request fresh approval. Wait for approval and the result before dependent steps. Never replay a refused command, one already executed, or one with an unknown outcome.\n"
+          : "";
+      const input = store.skills.attach(appendProtections(run, recovery + task), skills);
       if (upgraded) cruiseEvent(run, "escalate", agent);
       const attemptId = begin(agent, reason, probe, model);
       try {
-        const answer = await adapter.run(
-          {
-            cwd: run.cwd,
-            role,
-            prompt: input,
-            effort,
-            model,
-            sessionId,
-          },
-          (event) => onEvent(attemptId, agent, role, event),
-          stageSignal,
-        );
+        const request: RunRequest = { cwd: run.cwd, role, prompt: input, effort, model, sessionId };
+        let detach: (() => void) | undefined;
+        if (!cruise && role === "implement" && confirmCommand) {
+          if (adapter.spec.capabilities.commandApproval && adapter.spec.capabilities.shell)
+            request.confirmCommand = confirmCommand;
+          if (adapter.spec.capabilities.steer)
+            detach = attachLive(store.openLive(run, attemptId, agent, role, stageSignal), request);
+        }
+        const recordCommands = !cruise ? observeCommands(run, request) : undefined;
+        let answer: string;
+        try {
+          answer =
+            cruise && role === "implement" && run.options.collaboration === "auto"
+              ? await collaborate(execution, adapters, quotas, modelFor, agent, attemptId, request)
+              : await withCommandApprovals(agent, request, stageSignal, () =>
+                  adapter.run(
+                    request,
+                    (event) => onEvent(attemptId, agent, role, event),
+                    stageSignal,
+                  ),
+                );
+        } finally {
+          detach?.();
+        }
+        recordCommands?.();
         if (run.autopilot && queue.length > 1 && !run.options.madRun) {
           run.autopilot.agents = { ...run.autopilot.agents, [role]: agent };
         }

@@ -19,6 +19,7 @@ import {
   failCruiseHistory,
   filterCruiseHistory,
   openCruiseDialog,
+  openCruiseHistory,
   openCruiseHistoryFromList,
   requestCruiseHistoryPage,
   setCruiseHistoryOnlyWithCommit,
@@ -153,10 +154,14 @@ export class CruiseDialogController {
     if (!this.loading) void this.load(this.state.list.page);
   }
 
-  openHistory(cruiseId: string) {
-    const next = openCruiseHistoryFromList(this.state, cruiseId, this.loading);
+  openHistory(cruiseId: string, direct = false) {
+    const next = direct
+      ? openCruiseHistory(this.state, cruiseId)
+      : openCruiseHistoryFromList(this.state, cruiseId, this.loading);
     if (next === this.state) return;
     this.generation++;
+    // A direct jump can interrupt a filter request. Don't restore its stale rows.
+    if (this.loading) this.cruises = [];
     this.loading = false;
     this.restartTimer();
     void this.fetchHistory(next);
@@ -169,13 +174,16 @@ export class CruiseDialogController {
     this.state = closeCruiseHistory(this.state);
     this.restartTimer();
     // A newly launched cruise opens straight into history, before any list read.
-    if (!this.cruises.length) void this.load(0);
+    if (!this.cruises.length) void this.load(this.state.list.page);
     else this.notify();
   }
 
   private syncCruise(latest: DesktopCruise | undefined) {
     if (!latest) return;
-    this.cruises = this.cruises.map((item) => (item.cruiseId === latest.cruiseId ? latest : item));
+    // The list never needs a pending command or private intervention text.
+    const summary = { ...latest };
+    delete summary.live;
+    this.cruises = this.cruises.map((item) => (item.cruiseId === latest.cruiseId ? summary : item));
   }
 
   applyHistoryFilter(requested: Iterable<Status>) {
@@ -190,9 +198,13 @@ export class CruiseDialogController {
     void this.fetchHistory(setCruiseHistoryOnlyWithCommit(this.state, enabled));
   }
 
-  refreshHistory() {
+  refreshHistory(retain = false) {
     const history = this.state.history;
     if (!history || history.loading) return;
+    if (retain) {
+      if (!this.pendingHistory) void this.fetchHistory(this.state, true);
+      return;
+    }
     this.loadHistory();
   }
 
@@ -272,8 +284,7 @@ export class CruiseDialogController {
         data.hasNext,
         data.current,
       );
-      // Keep the hidden list row in step even when a later history filter
-      // clears `current` before the user returns to the list.
+      // Keep the hidden list row in step even while viewing older pages.
       this.syncCruise(this.state.history?.current);
     } catch (error) {
       if (!current()) return;

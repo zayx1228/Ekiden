@@ -240,6 +240,8 @@ export const cruiseTask = z
   .refine((text) => !text.includes("\0"));
 
 export const optionsSchema = z.object({
+  /** Explicit desktop intent. Older turns and ordinary CLI turns keep their current behavior. */
+  intent: z.enum(["discuss", "deliver"]).optional(),
   collaboration: z.enum(["auto", "solo"]).optional(),
   mode: modeSchema.default("auto"),
   difficulty: difficultySchema.default("normal"),

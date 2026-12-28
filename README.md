@@ -18,8 +18,11 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/branch-en.png" width="100%" alt="Codex suggests a local index. OpenCode weighs the cost of keeping it fresh. A branch explores debouncing instead.">
-  <br><sub>One search box, two approaches. Shown with a sample task.</sub>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/relay-en-dark.png">
+    <img src="./docs/assets/relay-en.png" width="100%" alt="The writer spots stale search results. The lead checks what happens when the field is cleared. You ask to keep arrow key navigation.">
+  </picture>
+  <br><sub>Autopilot · Live collaboration with sample data</sub>
 </p>
 
 <details>
@@ -67,11 +70,9 @@ The pony passes a blue sash. Your agents pass a brief you can read and edit. Try
 
 “Search freezes every time I type. Find out why before changing any code.”
 
-1. Ask an agent to investigate. If it suggests two fixes, branch from its reply to explore both.
-2. Open **Routing and collaboration → Review handoff**. Choose a writer, check the goal and constraints, and edit the excerpts. Select **Apply to next message** and send your request.
-3. Switch back for review, inspect the diff and decide when to commit.
-
-Agents can also work together within a reply. A lead that supports delegation can keep investigating while the writer edits. Only one agent writes to a workspace at a time. In desktop chats, compatible workers can ask you to approve a command. Check the command and directory, then allow it once or deny it. [Explore delegation and approvals](./docs/guide/chats.md#work-together-in-one-reply).
+1. Start in **Discuss** for a read-only diagnosis and a plan.
+2. Choose **Implement plan** and open the attached plan to check the goal and constraints. Add any new requirements. Ekiden can pick the writer.
+3. **One task** runs configured checks and sends the change to a separate review session. It stops for your acceptance. You decide when to commit.
 
 One agent is enough to start. Or have Codex investigate, OpenCode implement and a fresh session review the patch. Claude Agent, Gemini CLI, Kimi Code and other tools can join through ACP. [Check agent capabilities](./docs/COMPATIBILITY.md).
 
@@ -81,11 +82,11 @@ One agent is enough to start. Or have Codex investigate, OpenCode implement and 
 
 Give a cruise a goal like “Keep drafts when I switch projects. Add a regression test and preserve the keyboard shortcuts.” Choose a time window and a team. Each round tackles one reviewable change. Only approved changes become local commits. Autopilot never pushes. The active round can finish after the deadline.
 
-- **Leave a note for the next round.** Add “Keep drafts in brand-new chats too” and move it up the queue.
-- **Review the result.** Open the cruise report to compare checks, review decisions and committed changes.
-- **Recover from interruptions.** Mad Run can retry or switch agents after confirming the previous attempt stopped. If its status is uncertain, check the workspace first.
+- **Change course.** With live collaboration on, the coordinator and writer can message each other. Send either one a note like “Keep drafts in brand-new chats too.” Only one agent writes to a workspace at a time.
+- **Approve a command.** With a compatible agent, inspect the exact command and directory, then allow it once or deny it. Chat messages grant no permissions.
+- **Pick up where you stopped.** Once the prior attempt has stopped, continue from its checkpoint. Temporary approvals expire. Required commands need fresh approval.
 
-[Start a cruise](./docs/guide/autopilot.md#start-a-cruise) · [Plan the next round](./docs/guide/autopilot.md#choose-what-to-work-on-next) · [Review a delivery](./docs/guide/autopilot.md#review-a-cruise)
+[Watch a cruise](./docs/guide/autopilot.md#start-a-cruise) · [Set up live collaboration](./docs/guide/autopilot.md#live-collaboration) · [Review a delivery](./docs/guide/autopilot.md#review-a-cruise)
 
 ### Account failover
 

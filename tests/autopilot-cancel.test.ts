@@ -1,18 +1,34 @@
+import type * as ChildProcess from "node:child_process";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { config, plan, signedIn } from "./helpers/cruise-agents.js";
 import { cruiseRepository } from "./helpers/cruise-repository.js";
+import { compileTestCli } from "./helpers/compile-test-cli.js";
 
 import { resumeAutopilot, runAutopilot, type AutopilotOptions } from "../src/autopilot.js";
 import { program } from "../src/cli.js";
 import { optionsSchema } from "../src/config.js";
 import { DesktopController } from "../src/desktop/controller.js";
+import { declaredAcpAdapters } from "../src/runtime.js";
 import { Store, type AutopilotRunSeed } from "../src/store.js";
 import { snapshot } from "../src/workspace.js";
 import { checkingAgents, type Unregistered } from "./helpers/agents.js";
 
 vi.setConfig({ testTimeout: 40_000 });
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const original = await importOriginal<typeof ChildProcess>();
+  return {
+    ...original,
+    fork: (_entry: string, args: string[], options: object) => {
+      const cli = compileTestCli();
+      onTestFinished(cli.dispose);
+      return original.fork(cli.entry, args, options);
+    },
+  };
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -111,7 +127,18 @@ describe("autopilot cruise cancellation", () => {
     "resumes a cancelled round from desktop unless cancelled again (%s)",
     async (again) => {
       const f = project();
+      const fixture = fileURLToPath(new URL("./fixtures/cruise-acp.mjs", import.meta.url));
+      const roles = { plan: "planner", implement: "worker", review: "reviewer" };
+      const local = config({
+        roles,
+        models: {},
+        agents: Object.fromEntries(
+          Object.values(roles).map((id) => [id, { command: [process.execPath, fixture, id] }]),
+        ),
+      });
       await f.run({
+        config: local,
+        adapters: declaredAcpAdapters(local.agents),
         publish({ event, message }) {
           if (event === "stage" && message === "plan")
             f.store.requestCancel(f.store.recent()[0]!.id);
@@ -124,17 +151,28 @@ describe("autopilot cruise cancellation", () => {
         cwd: f.cwd,
       });
       try {
-        const resuming = ui.resume(run.id);
+        const cruiseId = run.autopilot!.id!;
+        await expect(ui.resume(run.id)).rejects.toThrow(/巡航历程|cruise report/);
+        const resuming = ui.resumeCruise({ runId: run.id, cancelVersion: run.cancelVersion });
         if (again) {
           f.store.requestCancel(run.id);
-          await expect(resuming).rejects.toThrow(/cancelled/);
+          await expect(resuming).rejects.toThrow(/恢复巡航|could not resume/i);
           expect(f.store.describe(run.id)).toMatchObject({
+            status: "cancelled",
             cancelRequested: true,
             cancelVersion: 2,
           });
+          expect(f.store.attempts(run.id)).toHaveLength(0);
+          expect(ui.cruiseHistory({ cruiseId, page: 0 }).current?.resumeVersion).toBe(2);
+          expect(f.git("rev-list", "--count", "HEAD")).toBe("1");
         } else {
-          await expect(resuming).resolves.toBe(run.id);
+          await expect(resuming).resolves.toBe(cruiseId);
           expect(f.store.cancelRequested(run.id)).toBe(false);
+          await vi.waitFor(() => expect(f.store.supervisorActive(cruiseId)).toBe(false), {
+            timeout: 20_000,
+          });
+          expect(f.store.get(run.id).status).toBe("succeeded");
+          expect(f.git("rev-list", "--count", "HEAD")).toBe("2");
         }
       } finally {
         await ui.close();

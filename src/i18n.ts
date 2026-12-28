@@ -8,6 +8,7 @@ const chinese: Partial<Record<Message, string>> = {
   关闭推理: "关闭",
 };
 const singular: Partial<Record<Message, string>> = {
+  "结束时有 {0} 项未提交改动": "1 uncommitted change at completion",
   "额度受限 {0} 次": "1 limit reached",
   "断线 {0} 次": "1 disconnect",
   "会话失效 {0} 次": "1 lost session",

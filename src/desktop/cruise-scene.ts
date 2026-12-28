@@ -50,22 +50,22 @@ const actions = {
 
 const help = {
   get quota() {
-    return t("额度已用完。等额度恢复后，在终端确认能否继续。");
+    return t("额度已用完。恢复后可在巡航历程里检查进度。");
   },
   get rate_limit() {
-    return t("请求过于频繁，稍后到终端查看恢复方式。");
+    return t("请求过于频繁。请稍后检查巡航历程。");
   },
   get auth() {
     return t("请先确认 Agent 已登录。");
   },
   get permission() {
-    return t("请到终端检查权限和审批记录。");
+    return t("请检查权限和审批记录。临时授权不会沿用。");
   },
   get configuration() {
     return t("请检查项目里的 Agent 设置。");
   },
   get timeout() {
-    return t("本轮超时，请到终端确认任务是否已停止。");
+    return t("本轮超时，请在巡航历程里核对停止状态。");
   },
 };
 
@@ -183,7 +183,7 @@ export function cruiseScene(
       story:
         failure && Object.hasOwn(help, failure)
           ? help[failure as keyof typeof help]
-          : t("请先到终端查看原因，确认任务已停止后再决定是否恢复。"),
+          : t("请查看巡航历程，确认任务已停止后再决定是否恢复。"),
     };
   }
   if (status === "unverified")
@@ -191,6 +191,12 @@ export function cruiseScene(
       pace: "alert",
       title: t("还差一步验证"),
       story: t("这一轮还没有通过验证，请先检查改动。"),
+    };
+  if (status === "succeeded" && stage?.noWork && !commits && !stage.objective && cruise.round === 1)
+    return {
+      pace: "rest",
+      title: t("这趟没有进入实施"),
+      story: t("没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。"),
     };
   if (status === "succeeded")
     return {
@@ -209,6 +215,13 @@ export function cruiseScene(
       pace: "rest",
       title: t("正在停下脚步"),
       story: t("已收到取消请求，正在等当前任务停止。"),
+    };
+  const requester = cruise.live?.members.find((member) => (member.approval?.expiresAt ?? 0) > now);
+  if (requester)
+    return {
+      pace: "alert",
+      title: t("{0} 等待命令授权", requester.label),
+      story: t("请在下方确认或拒绝。超时后会自动拒绝。"),
     };
   if (stage && cruiseWaitActive(stage, now)) return waitingScene(stage, now);
   if (stage?.preparing)

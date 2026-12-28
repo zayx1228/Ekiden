@@ -64,7 +64,7 @@
             ></button>
           </div>
           <div class="workspace-actions">
-            <span id="workspace-activity" hidden></span>
+            <button type="button" id="workspace-activity" hidden></button>
             <button
               id="review-changes"
               title="查看会话改动与合并"
@@ -362,6 +362,7 @@
                   <div id="transcript" aria-label="会话消息"></div>
                   <div id="stream-text" aria-live="polite" hidden></div>
                   <p id="agent-progress" role="status" hidden></p>
+                  <section id="task-live" aria-label="补充要求" hidden></section>
                   <section id="command-approval" hidden aria-labelledby="approval-title">
                     <h3 id="approval-title">允许执行这条命令吗？</h3>
                     <p>命令可能在沙箱外运行。请核对完整命令和工作目录。两分钟内未确认将拒绝。</p>
@@ -375,12 +376,14 @@
                   </section>
                   <section id="light-results" aria-label="任务成果" hidden></section>
                   <div class="task-meta">
-                    <span id="task-status"></span><span id="task-summary"></span>
+                    <span id="task-status"></span>
+                    <button id="task-cruise" class="button" hidden>查看巡航</button>
                     <button id="resume" class="button" hidden>继续任务</button>
                     <button id="acknowledge" class="button" hidden>确认已停止</button>
                   </div>
                   <details id="run-activity" class="run-activity">
                     <summary>工具与运行记录</summary>
+                    <span id="task-summary"></span>
                     <div id="legacy-activity" class="activity-tabs" hidden>
                       <button data-tab="activity" aria-pressed="true">日志</button>
                       <button data-tab="verification" aria-pressed="false">测试</button>
@@ -393,6 +396,10 @@
               <div class="compose-dock">
                 <header id="start-header" class="start-header" hidden>
                   <img class="start-mark" src="mark.svg" alt="" />
+                  <svg class="starter-pony pony" viewBox="0 0 228 184" aria-hidden="true">
+                    <ellipse cx="113" cy="172" rx="72" ry="6" fill="#473021" opacity=".14" />
+                    <use href="#journey-runner" />
+                  </svg>
                   <h2 id="start-title">开始新会话</h2>
                 </header>
                 <button id="jump-end" class="jump-end" type="button" title="回到底部" hidden>
@@ -425,6 +432,29 @@
                   <button type="button" id="open-branches" class="branch">
                     <span data-icon="GitBranch"></span><span id="workspace-branch"></span>
                   </button>
+                  <button type="button" id="pending-task" aria-haspopup="dialog" hidden></button>
+                </div>
+                <div id="task-modes" hidden>
+                  <div role="group" aria-label="工作方式">
+                    <button type="button" data-intent="" title="对话、改动和日常协作">
+                      日常协作
+                    </button>
+                    <button type="button" data-intent="discuss" title="只读分析，不修改文件">
+                      先聊聊
+                    </button>
+                    <button type="button" data-intent="deliver" title="规划、实施、检查与独立审查">
+                      只做这一件
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    id="mode-cruise"
+                    aria-label="自主巡航"
+                    title="用当前草稿新建巡航"
+                    aria-haspopup="dialog"
+                  >
+                    <span data-icon="Flag"></span>自主巡航
+                  </button>
                 </div>
                 <form id="task-form" class="composer">
                   <div id="composer-context" class="context-strip" hidden>
@@ -434,6 +464,24 @@
                     <button id="suggest-cruise" type="button" hidden>
                       <span data-icon="Flag"></span><span id="suggest-cruise-label"></span>
                     </button>
+                  </div>
+                  <div id="task-reference" hidden>
+                    <details>
+                      <summary><span id="task-reference-label"></span></summary>
+                      <textarea id="task-reference-body" rows="4" aria-label="编辑引用"></textarea>
+                    </details>
+                    <button
+                      id="remove-task-reference"
+                      type="button"
+                      class="icon"
+                      title="移除引用"
+                      aria-label="移除引用"
+                      data-icon="X"
+                    ></button>
+                  </div>
+                  <div class="intent-line">
+                    <p id="intent-note" hidden></p>
+                    <button id="quote-plan" type="button" hidden>引用上条方案</button>
                   </div>
                   <div id="draft-clips" hidden></div>
                   <div class="composer-entry">
@@ -547,6 +595,7 @@
                     <p id="chat-team-description"></p>
                   </div>
                   <div
+                    id="routing-choices"
                     class="routing-choices"
                     role="radiogroup"
                     aria-label="协作方式"
@@ -554,11 +603,11 @@
                   >
                     <label>
                       <input type="radio" name="routing" value="auto" checked />
-                      <span>按需协作</span>
+                      <span id="route-flexible">自动分工</span>
                     </label>
                     <label>
                       <input type="radio" name="routing" value="solo" />
-                      <span>仅主 Agent</span>
+                      <span id="route-single">自动选一位</span>
                     </label>
                   </div>
                   <p id="routing-info"></p>
@@ -580,7 +629,8 @@
                   </div>
                   <div id="routing-single" class="routing-fields" hidden>
                     <label for="routing-primary"
-                      ><span data-icon="MessagesSquare"></span>主 Agent</label
+                      ><span data-icon="MessagesSquare"></span
+                      ><span id="routing-primary-label">主 Agent</span></label
                     >
                     <select id="routing-primary"></select>
                   </div>
@@ -599,6 +649,7 @@
                     <span data-icon="Workflow"></span>交接预览
                   </button>
                 </section>
+                <div id="assignment-preview" aria-label="首选分工" hidden></div>
                 <p id="composer-summary" class="composer-summary" role="status"></p>
                 <div id="starter-actions" role="group" aria-label="填入示例任务">
                   <button
@@ -620,6 +671,7 @@
                     <span data-icon="GitPullRequest"></span>审查改动
                   </button>
                 </div>
+                <nav id="project-reminders" aria-label="继续处理" hidden></nav>
                 <div id="agent-hint" class="send-status" hidden>
                   <span id="agent-hint-text" role="status"></span>
                   <span id="agent-help" class="setup-actions" hidden>
@@ -1373,7 +1425,13 @@
     </dialog>
     <dialog id="cruise-dialog" aria-labelledby="cruise-heading">
       <header>
+        <svg class="starter-pony pony cruise-pony" viewBox="0 0 228 184" aria-hidden="true">
+          <use href="#journey-runner" />
+        </svg>
         <h1 id="cruise-heading" tabindex="-1" autofocus>自主巡航</h1>
+        <button type="button" id="cruise-command-jump" hidden>
+          <span data-icon="SquareTerminal"></span><span id="cruise-jump-label">待授权</span>
+        </button>
         <label
           class="cruise-auto-refresh"
           id="cruise-auto-refresh-label"
@@ -1618,27 +1676,6 @@
               <span data-icon="FolderOpen"></span><strong id="cruise-create-workspace"></strong>
               <span data-icon="GitBranch"></span><span id="cruise-create-branch"></span>
             </div>
-            <div id="cruise-team-bar" hidden>
-              <label for="team-picker">团队</label>
-              <select id="team-picker"></select>
-              <button type="button" id="team-save" class="button">保存团队</button>
-            </div>
-            <form id="team-save-form" hidden>
-              <input
-                id="team-name"
-                placeholder="团队名称"
-                aria-label="团队名称"
-                maxlength="48"
-                required
-              />
-              <button type="button" id="team-discard" class="button">取消</button>
-              <button type="submit" id="team-confirm" class="primary">保存</button>
-              <small>仅保存分工、接力顺序、模型、技能和验收习惯。请勿填写私人资料。</small>
-            </form>
-            <p id="team-message" role="status" hidden></p>
-            <label id="team-repair" hidden
-              ><input id="team-repair-check" type="checkbox" /><span></span
-            ></label>
             <label class="cruise-duration-label" for="cruise-create-task">这趟想完成什么？</label>
             <textarea
               id="cruise-create-task"
@@ -1650,20 +1687,7 @@
             ></textarea>
             <p id="cruise-create-task-hint" class="cruise-create-hint" role="status" hidden></p>
             <p id="cruise-chat-source" class="cruise-create-hint" hidden></p>
-            <details id="team-extras" hidden>
-              <summary id="team-summary">技能与验收习惯</summary>
-              <label id="team-auto-skills"
-                ><input id="team-inherit" type="checkbox" checked />沿用技能绑定</label
-              >
-              <div id="cruise-mounts"></div>
-              <textarea
-                id="team-acceptance"
-                aria-label="验收习惯"
-                maxlength="800"
-                rows="2"
-                placeholder="验收习惯（可选），例如保留原始数据并标明来源"
-              ></textarea>
-            </details>
+            <button type="button" id="cruise-restore-modes" hidden></button>
             <p id="cruise-create-scope" class="cruise-create-hint" hidden></p>
             <div class="clock-choice">
               <label
@@ -1708,6 +1732,50 @@
               >
               <input type="checkbox" role="switch" id="cruise-create-mad-run" />
             </label>
+            <label class="cruise-create-check live-choice" for="cruise-collaboration">
+              <span
+                >实时协作<small
+                  >本趟允许 Agent
+                  并行分析和互发消息，可能增加模型用量。请留意巡航页的命令授权请求。</small
+                ></span
+              >
+              <input type="checkbox" role="switch" id="cruise-collaboration" />
+            </label>
+            <div id="cruise-team-bar" hidden>
+              <label for="team-picker">团队</label>
+              <select id="team-picker"></select>
+              <button type="button" id="team-save" class="button">保存团队</button>
+            </div>
+            <form id="team-save-form" hidden>
+              <input
+                id="team-name"
+                placeholder="团队名称"
+                aria-label="团队名称"
+                maxlength="48"
+                required
+              />
+              <button type="button" id="team-discard" class="button">取消</button>
+              <button type="submit" id="team-confirm" class="primary">保存</button>
+              <small>仅保存分工、接力顺序、模型、技能和验收习惯。请勿填写私人资料。</small>
+            </form>
+            <p id="team-message" role="status" hidden></p>
+            <label id="team-repair" hidden
+              ><input id="team-repair-check" type="checkbox" /><span></span
+            ></label>
+            <details id="team-extras" hidden>
+              <summary id="team-summary">技能与验收习惯</summary>
+              <label id="team-auto-skills"
+                ><input id="team-inherit" type="checkbox" checked />沿用技能绑定</label
+              >
+              <div id="cruise-mounts"></div>
+              <textarea
+                id="team-acceptance"
+                aria-label="验收习惯"
+                maxlength="800"
+                rows="2"
+                placeholder="验收习惯（可选），例如保留原始数据并标明来源"
+              ></textarea>
+            </details>
             <details id="cruise-settings" hidden>
               <summary><span>分工与模型</span><small id="cruise-lineup"></small></summary>
               <div class="cruise-catalog-tools">
@@ -1762,9 +1830,17 @@
           </footer>
         </div>
         <div id="cruise-history-view" hidden>
+          <section id="cruise-live" aria-label="本轮协作" hidden></section>
           <div id="cruise-mission" hidden>
             <div><strong id="cruise-mode"></strong><span id="cruise-task"></span></div>
             <button type="button" class="button" id="cruise-stop" hidden>停止巡航</button>
+          </div>
+          <div id="cruise-resume-card" hidden>
+            <div>
+              <strong id="cruise-resume-stage"></strong>
+              <p id="cruise-resume-hint"></p>
+            </div>
+            <button type="button" class="primary" id="cruise-resume">从检查点继续</button>
           </div>
           <p id="cruise-stop-error" role="alert" hidden></p>
           <div class="cruise-toolbar">
@@ -1959,7 +2035,7 @@
                 <dd id="cruise-history-deadline"></dd>
               </div>
             </dl>
-            <p>关闭窗口不会停止巡航。如需从检查点恢复，请先在终端检查当前工作区和运行记录。</p>
+            <p>关闭窗口不会停止巡航。继续前会核对原分支、文件和检查点。</p>
           </details>
         </div>
       </div>

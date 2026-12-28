@@ -20,7 +20,13 @@ type Plan = (task: string, runId?: string) => void;
 
 // Read only committed artifacts and stored evidence. A working-tree preview
 // could silently show changes that happened after this cruise.
-export function playResults(report: CruiseBrief, api: DesktopApi, root: string, plan?: Plan) {
+export function playResults(
+  report: CruiseBrief,
+  api: DesktopApi,
+  root: string,
+  plan?: Plan,
+  runId?: string,
+) {
   const { dialog, body, footer, status } = sheet(t("成果演示"));
   dialog.classList.add("story");
   const heading = node("div");
@@ -367,7 +373,9 @@ export function playResults(report: CruiseBrief, api: DesktopApi, root: string, 
     .catch(() => [])
     .then((rows) => {
       if (!dialog.open) return;
-      const all = storyboard(report.results, rows);
+      const all = storyboard(report.results, rows).filter(
+        (scene) => !runId || scene.item.runId === runId,
+      );
       const brief = shortStory(all);
       scenes = brief;
       if (all.length > brief.length) {

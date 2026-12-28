@@ -14,6 +14,7 @@ export interface Mailbox {
   message?: string;
   pending: string[];
   flush?: () => void;
+  onMessage?: (direction: "up" | "down", text: string) => void;
 }
 
 /** One conversation turn. Never broadcast a message to other workers. */
@@ -43,7 +44,6 @@ export function agentMessages(
         };
         return disconnect;
       },
-      post: async () => false,
     };
 
     return {
@@ -99,6 +99,7 @@ export function agentMessages(
       messages++;
       const value = cleanExcerpt(text);
       job.message = value;
+      job.onMessage?.("up", value);
       log("delegate-message", job.account + " · " + job.id + " · up · " + value);
       report(job, value);
       return true;
@@ -126,6 +127,7 @@ export function agentMessages(
             }
             if (!connected()) return;
             job.pending.shift();
+            job.onMessage?.("down", text);
             log("delegate-message", job.account + " · " + job.id + " · down · " + text);
           }
           busy = false;

@@ -1,15 +1,18 @@
 # Current Ekiden handoff
 
-Updated 2026-12-27 on macOS arm64. Start with the [README](../README.md), [desktop guide](./DESKTOP.md), [CLI guide](./CLI.md) and [architecture](./ARCHITECTURE.md). The app and CLI share local SQLite state.
+Updated 2026-12-28 on macOS arm64. Start with the [README](../README.md), [desktop guide](./DESKTOP.md), [CLI guide](./CLI.md) and [architecture](./ARCHITECTURE.md). The app and CLI share local SQLite state.
 
 ## Current capabilities
+
+- **[One task](./guide/chats.md#review-one-task).** Start with a read-only discussion. Both plan actions create an editable reference. The chat lead and implementer are selected independently. A follow-up can reopen the original receipt. Acceptance checks that version and records local feedback without committing.
+- **[Live collaboration](./guide/autopilot.md#live-collaboration).** Autopilot and Mad Run can pair a coordinator with a single writer. Command approval is scoped to one request. Resume only after confirming the stop and checking the workspace. Draft settings belong to the current window and branch.
 
 - **[Chat delegation](./guide/chats.md#work-together-in-one-reply).** Routine development and approved terminal work favor the implementer. Complex development and explicit delegation use a read-only coordinator when a suitable worker is available. [Jobs](../src/delegation.ts) start without waiting for a result. [Messages](../src/agent-messages.ts) reach the active turn or wake an idle coordinator. A second writer is refused. Native sessions stay separate. A changed delegation mode or worker list rebuilds the coordinator context. Live channels end with their run. After interruption use the existing SQLite checks before starting any new work.
 - **[Dispatch and recovery](./ROUTING_STRATEGY.md).** Chat selection and fallback recheck the same worker capabilities and account availability. [Local tests](../tests/delegation.test.ts) exercise depleted pools, skill revocation during preflight and disconnected senders in both directions. The [ACP suite](../tests/acp.test.ts) covers agents that only offer `session/resume`. Recheck these paths with real adapters when upgrading them.
 - **Live desktop verification on macOS arm64.** An authorized three-turn check used the packaged client in a temporary Git project with Codex CLI 0.180.0-alpha.5.1 and OpenCode 2.6.4. Automatic routing selected OpenCode for a file edit, then Codex for coordination. A separate OpenCode worker asked for a value, continued reading files and received the answer while running. A checksum file appeared only after one-time approval. Codex resumed its own session to review the result. Returning to the original OpenCode session transferred the missing turn. Rejecting the next command produced no file or retry.
 - **Coverage limits.** The live check used GPT-6.3 Astra and DeepSeek V4.1 Flash. The corrected suggestion parser was verified offline by replaying the observed reply through the packaged controller and checking the next handoff. [Approval tests](../tests/delegated-approval.test.ts) cover cancellation and refusal with a local adapter. Windows and Linux native runs remain unverified for this change.
 
-- **0.7.0 distribution.** The desktop checks for releases over anonymous HTTPS on request. Only the official repository can publish packages. Compare versions before build numbers and follow the [upgrade guide](./guide/projects.md).
+- **0.7.1 distribution.** The desktop checks for releases over anonymous HTTPS on request. Only the official repository can publish packages. Compare versions before build numbers and follow the [upgrade guide](./guide/projects.md).
 - **First use.** Check local tools before starting a task. Test missing Git, a single agent, drafts after a retry and account setup without a project. The bilingual site and manual ship offline. Site changes on the public repository’s `main` branch deploy automatically to GitHub Pages. [Manual redeploys](./MAINTAINERS.md#offline-product-site) are also available.
 
 - **0.6.0** adds opt-in [diagnostic summaries](../PRIVACY.md) in Privacy & security and via `status --diagnostics`. A stale writer is reported separately from an active run. Raw `status --json` stays local. [Migration tests](../tests/store-schema.test.ts) exercise rollback, locks and future-version protection. Always back up state before a downgrade. See the [release recovery drill](./MAINTAINERS.md).
@@ -44,6 +47,8 @@ Updated 2026-12-27 on macOS arm64. Start with the [README](../README.md), [deskt
 - Interaction checks use a temporary project and a limited action list with provider calls disabled. An updated client replays enabled recordings. Show images in result playback only for a matching build revision. Data links require a source, an exact document revision and a verified literal. Recheck each file before replacement.
 
 ## Verification and limits
+
+- **0.7.1 desktop on macOS arm64.** In temporary Git projects, Codex CLI 0.180.0-alpha.5.1 planned and independently reviewed an OpenCode 2.6.4 change. An edited file prevented stale acceptance after a follow-up. Stopping at an approval and resuming required a fresh request and produced one reviewed local commit. Local replay covered separate role selections and retention of command limits. These checks cover the tested versions and configuration only.
 
 - The Linux job scans a clean source snapshot for credentials. The desktop build collects notices from bundled and runtime dependencies. The package check verifies the archive layout, native helpers and upstream license texts. Run these checks on each target before distributing a new build.
 

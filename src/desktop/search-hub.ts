@@ -5,6 +5,7 @@ import { messageWindow, matchLimit } from "../text-limits.js";
 import type { DesktopApi, DesktopSnapshot, ProjectChats } from "./contracts.js";
 import { element, icon, node } from "./elements.js";
 import { mountSearch } from "./search.js";
+import { taskReminder } from "./task-actions.js";
 import { chatTitle, folderName, errorMessage } from "./ui-text.js";
 
 type Mark = Parameters<typeof icon>[0];
@@ -17,8 +18,9 @@ interface SearchAction {
 }
 interface Host {
   snapshot(): DesktopSnapshot;
+  selected(): string;
   find: DesktopApi["findMessages"];
-  openChat(project: ProjectChats, chat: string): void;
+  openTask(project: ProjectChats, run: ProjectChats["runs"][number]): void;
   openMessage(match: MessageMatch): void;
   settings(section?: string): void;
   capture(): () => void;
@@ -38,11 +40,29 @@ export function currentTasks(projects: ProjectChats[]) {
             !run.archived &&
             !run.removed &&
             !run.pendingFork &&
-            (run.awaitingApproval || run.locked || run.status === "running"),
+            (run.awaitingApproval ||
+              run.locked ||
+              run.awaitingAcceptance ||
+              run.status === "running"),
         )
-        .map((run) => ({ project, run, attention: !!run.awaitingApproval || run.locked })),
+        .map((run) => {
+          const [priority, label] = taskReminder(run);
+          return { project, run, priority, label, attention: priority < 3 };
+        }),
     )
-    .sort((a, b) => Number(b.attention) - Number(a.attention) || b.run.order - a.run.order);
+    .sort(
+      (a, b) =>
+        a.priority - b.priority ||
+        (a.run.approvalExpiresAt ?? Number.MAX_SAFE_INTEGER) -
+          (b.run.approvalExpiresAt ?? Number.MAX_SAFE_INTEGER) ||
+        b.run.order - a.run.order,
+    );
+}
+
+export function approvalTime(expiresAt?: number, now = Date.now()) {
+  if (!expiresAt || expiresAt <= now) return "";
+  const seconds = Math.ceil((expiresAt - now) / 1000);
+  return " " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
 
 /** Route through the same controls, so disabled actions and their safeguards
@@ -79,7 +99,7 @@ function commands(host: Host) {
   control("nav-files", t("项目文件"), "Files", "files explorer 文件", true);
   control("view-git", t("源代码管理"), "GitBranch", "git diff branch 提交 分支", true);
   control("toggle-terminal", t("终端"), "SquareTerminal", "terminal 终端", true);
-  control("model-options", t("模型设置"), "SlidersHorizontal", "models 模型", true);
+  control("routing-models", t("模型设置"), "SlidersHorizontal", "models 模型", true);
   control("toggle-quota", t("账号与订阅额度"), "Gauge", "account login quota 账号 额度 登录");
   function settings(section: string, label: string, mark: Mark, aliases: string) {
     actions.push({ label, mark, aliases, run: () => host.settings(section) });
@@ -108,6 +128,7 @@ export function mountSearchHub(host: Host) {
   const filter = element<HTMLInputElement>("chat-filter");
   const toggle = element<HTMLButtonElement>("search-toggle");
   const badge = element("search-attention");
+  const activity = element<HTMLButtonElement>("workspace-activity");
   const tabs = element("search-scopes");
   const history = element("history-panel").querySelector<HTMLElement>(".history-scroll")!;
   const results = element("search-results");
@@ -207,6 +228,41 @@ export function mountSearchHub(host: Host) {
     const active = snapshot.projects.find((p) => p.current);
     const tasks = currentTasks(snapshot.projects);
     const count = tasks.filter((item) => item.attention).length;
+    const first = tasks[0];
+    activity.hidden =
+      !first ||
+      (count === 1 &&
+        !!first.run.awaitingAcceptance &&
+        first.project.current &&
+        host.selected() === first.run.conversationId);
+    if (first && !activity.hidden) {
+      const urgent = first.run.awaitingApproval;
+      const direct = count === 1 || (urgent && !tasks[1]?.run.awaitingApproval);
+      const label = urgent
+        ? t("待授权") + approvalTime(first.run.approvalExpiresAt)
+        : count
+          ? count === 1
+            ? first.label
+            : t("待处理") + " · " + count
+          : t("进行中") + " · " + tasks.length;
+      if (activity.textContent !== label) activity.textContent = label;
+      activity.dataset.state = urgent ? "approval" : count ? "pending" : "active";
+      activity.title = direct
+        ? [first.label, folderName(first.project.cwd), chatTitle(first.run.conversationTitle)].join(
+            " · ",
+          )
+        : t("查看所有项目的任务");
+      activity.onclick = () => {
+        if (direct) {
+          search.close(false);
+          host.openTask(first.project, first.run);
+        } else {
+          search.open(activity);
+          filter.value = "";
+          choose("tasks");
+        }
+      };
+    }
     const pending = count ? t("搜索与操作，{0} 项待确认", count) : t("搜索与操作");
     toggle.setAttribute("aria-label", pending);
     badge.hidden = !count;
@@ -246,12 +302,11 @@ export function mountSearchHub(host: Host) {
       active?.root,
       composing,
       mode === "tasks"
-        ? tasks.map(({ project, run }) => [
+        ? tasks.map(({ project, run, label }) => [
             project.root,
             run.id,
             run.conversationTitle,
-            run.locked,
-            run.awaitingApproval,
+            label,
           ])
         : mode === "messages"
           ? active?.runs.map((run) => [
@@ -291,19 +346,14 @@ export function mountSearchHub(host: Host) {
     if (mode === "messages") return messages(active, query, revision);
     const matches = (text: string) => text.toLowerCase().includes(query.toLowerCase());
     if (mode === "tasks") {
-      for (const { project, run, attention } of tasks) {
-        const state = run.awaitingApproval
-          ? t("等待确认命令")
-          : run.locked
-            ? t("需要确认是否已停止")
-            : t("运行中");
+      for (const { project, run, attention, label: state } of tasks) {
         const title = chatTitle(run.conversationTitle);
         if (!matches([title, project.cwd, state].join(" "))) continue;
         const item = row(
           "task:" + run.id,
           attention ? "ShieldCheck" : run.cruising ? "Flag" : "Activity",
           title,
-          () => host.openChat(project, run.conversationId),
+          () => host.openTask(project, run),
           state + " · " + folderName(project.cwd),
         );
         item.title += "\n" + project.cwd;

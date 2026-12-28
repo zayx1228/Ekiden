@@ -1,4 +1,5 @@
 import { t } from "../i18n.js";
+import type { Phase } from "../run.js";
 import type { Status } from "../run-status.js";
 
 export const errorMessage = (error: unknown) =>
@@ -11,8 +12,22 @@ export function folderName(path: string) {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
+export const planIntro = () => t("请根据下方方案实施，经检查和独立审查后停下。保留原有约束。");
+
 export function chatTitle(text: string) {
+  // A quoted plan begins with a fixed instruction and a section label.
+  if (text.startsWith(planIntro() + "\n\n")) text = text.split("\n", 4)[3]?.trim() || text;
   return text.trim().split(/\r?\n/, 1)[0]?.slice(0, 100) || t("新会话");
+}
+
+export function phaseLabel(phase?: Phase) {
+  if (phase === "plan") return t("规划");
+  if (phase === "review") return t("审查");
+  if (phase === "repair") return t("修复");
+  if (phase === "test" || phase === "retest") return t("验证");
+  if (phase === "commit") return t("本地提交");
+  if (phase === "done") return t("下一轮");
+  return t("执行");
 }
 
 export const tableScrollLabel = "表格，可横向滚动";

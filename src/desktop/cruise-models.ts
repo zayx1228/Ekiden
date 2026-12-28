@@ -285,6 +285,10 @@ export function mountCruiseModels(
       },
       valid: () => valid && !loading.has(index()),
       assign(result: CruiseAssignments) {
+        if (index() < 0) {
+          result[role] = { agent: -1 };
+          return;
+        }
         const changed =
           (modelChoice !== project && !!(modelChoice || primary().model || primary().effort)) ||
           (effortChoice !== project && !!(effortChoice || primary().effort));
@@ -302,6 +306,12 @@ export function mountCruiseModels(
 
   const rows = workflowRoles.map(build);
   const valid = () => rows.every((row) => row.valid());
+  // A draft can outlive an in-flight catalog request. Only assignments() may launch.
+  function snapshot() {
+    const result: CruiseAssignments = {};
+    for (const row of rows) row.assign(result);
+    return result;
+  }
   const lineup = document.getElementById("cruise-lineup");
   function summary() {
     if (!lineup) return;
@@ -366,10 +376,10 @@ export function mountCruiseModels(
       refresh.disabled = value;
       for (const row of rows) row.draw();
     },
+    snapshot,
     assignments() {
       if (!valid()) throw new Error(t("请先检查分工与模型。"));
-      const result: CruiseAssignments = {};
-      for (const row of rows) row.assign(result);
+      const result = snapshot();
       return Object.keys(result).length ? { assignments: result } : {};
     },
     dispose() {

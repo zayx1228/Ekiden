@@ -15,7 +15,7 @@ export interface CruiseTeamDraft {
   mounts?: MountSelection;
   acceptance: string;
   assignments: CruiseAssignments;
-  madRun: boolean;
+  needsReview: boolean;
 }
 type TeamApi = Pick<DesktopApi, "teamCatalog" | "editTeam">;
 export function mountCruiseTeams(
@@ -108,7 +108,11 @@ export function mountCruiseTeams(
     const value = retry ?? preset;
     const reordered = retry && retry.orderKey !== catalog.orderKey;
     const missing = setMounts(value?.mounts, !!retry || (!!preset && !seed.fromChat));
-    caution(missing || stale || reordered ? t("我已核对当前分工和技能，按此配置继续。") : "");
+    caution(
+      missing || stale || reordered || retry?.needsReview
+        ? t("我已核对当前分工和技能，按此配置继续。")
+        : "",
+    );
     const warnings = [
       stale ? t("团队已更改，请重新选择。") : "",
       reordered ? t("项目分工已改变，请重新选择各阶段的 Agent。") : "",
@@ -117,10 +121,10 @@ export function mountCruiseTeams(
     ].filter(Boolean);
     if (warnings.length) message(warnings.join(" "), true);
     acceptance.value = value?.acceptance ?? "";
-    if (activeSelection || value) mad.checked = value?.madRun ?? false;
-    extra.open = !!value?.acceptance || missing;
+    if (!retry && (activeSelection || preset)) mad.checked = preset?.madRun ?? false;
+    extra.open = (!retry && !!value?.acceptance) || missing;
     summary();
-    if (value || stale)
+    if (preset || stale || reordered || (retry && Object.keys(retry.assignments).length))
       models.apply(
         reordered
           ? { plan: { agent: -1 }, implement: { agent: -1 }, review: { agent: -1 } }
@@ -128,7 +132,7 @@ export function mountCruiseTeams(
       );
     else if (activeSelection) models.apply({});
     activeSelection = true;
-    settings.open = !!value || stale;
+    settings.open = (!!preset && !retry) || stale || models.needsAgent() || !!preset?.unavailable;
     update();
   }
   function lock(locked: boolean) {
@@ -240,10 +244,10 @@ export function mountCruiseTeams(
       id: select.value,
       orderKey: catalog.orderKey,
       ...(revision && { revision }),
-      assignments: models.assignments().assignments ?? {},
-      madRun: mad.checked,
-      acceptance: acceptance.value,
+      assignments: models.snapshot(),
+      needsReview: !repair.hidden,
       ...options(),
+      acceptance: acceptance.value,
     };
   }
   return {

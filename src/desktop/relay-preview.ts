@@ -17,7 +17,42 @@ const accepts = /验收|验证|确认|测试|审查|检查|\b(?:acceptance|verif
 const openQuestion =
   /尚未|待处理|待确认|下一步|待决定|还需要|[？?]$|\b(?:todo|next steps?|open questions?|unresolved|still need)\b/iu;
 
-export function outline(requests: string[], reply: string, acceptance: string[]) {
+// Require a request for discussion or a plan and a generic no-edits clause. Do not
+// reinterpret restrictions on named files, later work or other actions.
+const discussionOnly =
+  /^(?:请?(?:先|本轮|这次)(?:只读讨论|只讨论|只读分析|只聊聊)|(?:please\s+)?(?:read-only discussion|discuss only)(?: for now)?)[。.!！]?$/iu;
+const toolRestriction =
+  /(?:不(?:要)?|禁止|别)(?:调用|使用|运行|执行)(?:终端|命令|工具|shell)|\b(?:do not|don['’]t|never) (?:use|run|execute|call) (?:any |the )?(?:terminal|shell|commands?|tools?)\b/iu;
+const planRequest =
+  /^(?:(?:请|先|帮我|给出|提供|拟定|制定|列出|提出|写出|讨论)[^，,；;：:]{0,44}(?:方案|计划|思路)(?:[和与及、]验收(?:条件|标准))?|(?:please\s+)?(?:draft|outline|propose|suggest|provide|describe|give|write)\b[^,;:]{0,48}\b(?:plan|approach)(?: and acceptance criteria)?)(?:[，,；;]\s*(?:读|阅读|查看|查阅|read\b|inspect\b)[^，,；;：:]{1,180})?[。.!！]?$/iu;
+const noEdits =
+  /(?:^|[，,；;]\s*)(?:请?(?:先|暂时|本轮)?(?:不要|别|不)(?:修改|改动|编辑|改)(?:任何)?文件|(?:please\s+)?(?:do not|don['’]t)\s+(?:edit|modify|change)\s+(?:any\s+)?files(?:\s+(?:yet|for now))?)[。.!！]?$/iu;
+
+function discussionRequests(lines: string[], seen: Set<string>) {
+  const marked = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    const match = noEdits.exec(line);
+    if (!match) continue;
+    const plan = match.index ? line.slice(0, match.index) : lines[index - 1];
+    if (!plan || seen.has(line) || seen.has(plan)) continue;
+    const simplePlan =
+      planRequest.test(plan) &&
+      !directive.test(plan.replace(/验收(?:条件|标准)|acceptance criteria/giu, "")) &&
+      !toolRestriction.test(plan) &&
+      !/后续|实施时|始终|不能|以后|全程|\b(?:later|always|during implementation)\b/iu.test(plan);
+    if (!simplePlan && !discussionOnly.test(plan)) continue;
+    if (!match.index) marked.add(plan);
+    marked.add(line);
+  }
+  return marked;
+}
+
+export function outline(
+  requests: string[],
+  reply: string,
+  acceptance: string[],
+  discussing = false,
+) {
   const seen = new Set<string>();
   const decisions: string[] = [],
     abandoned: string[] = [],
@@ -36,7 +71,7 @@ export function outline(requests: string[], reply: string, acceptance: string[])
           return [];
         }
         return value
-          .split(/(?<=[。！？!?])\s*|(?<=\.)\s+/u)
+          .split(/(?<=[。！？!?])\s*|(?<=\.)(?<!^\d{1,9}\.)\s+/u)
           .map((s) => s.trim())
           .filter((line) => {
             if (!line) return false;
@@ -47,15 +82,25 @@ export function outline(requests: string[], reply: string, acceptance: string[])
           });
       });
   const goal: string[] = [],
+    toolLimits: string[] = [],
     constraints: string[] = [],
     criteria: string[] = [],
     remaining: string[] = [];
   const progress: string[] = [],
     questions: string[] = [];
+  const explicit = new Set(acceptance.flatMap(sentences));
+  let discussion = new Set<string>();
   for (const [index, text] of requests.entries()) {
-    for (const line of sentences(text)) {
+    const lines = sentences(text);
+    const lastDiscussion = discussing && index === requests.length - 1;
+    if (lastDiscussion) discussion = discussionRequests(lines, seen);
+    for (const line of lines) {
       if (seen.has(line)) continue;
-      if (!goal.length) goal.push(line);
+      // The discussion preface moves out of the goal during implementation.
+      // Keep command limits even when the last five ordinary constraints fill up.
+      if (lastDiscussion && explicit.has(line)) criteria.push(line);
+      else if (lastDiscussion && toolRestriction.test(line)) toolLimits.push(line);
+      else if (goal.every((part) => discussion.has(part))) goal.push(line);
       else if (decisionLine.test(line) && !openQuestion.test(line)) decisions.push(line);
       else if (accepts.test(line)) criteria.push(line);
       else if (directive.test(line)) constraints.push(line);
@@ -65,7 +110,9 @@ export function outline(requests: string[], reply: string, acceptance: string[])
       seen.add(line);
     }
   }
-  for (const line of acceptance.flatMap(sentences)) {
+  for (const line of explicit) {
+    // Explicit acceptance from the project or team takes precedence.
+    if (discussion.has(line)) discussion.clear();
     if (!seen.has(line)) criteria.push(line);
     seen.add(line);
   }
@@ -76,10 +123,11 @@ export function outline(requests: string[], reply: string, acceptance: string[])
   }
   return {
     goal: excerpt(goal.join("\n"), 760),
+    ...(discussion.size && { discussion: [...discussion] }),
     ...(decisions.length && { decisions: excerpt(decisions.slice(-6).join("\n"), 640) }),
     ...(abandoned.length && { abandoned: excerpt(abandoned.slice(-4).join("\n"), 520) }),
     ...(personal.length && { personal: excerpt(personal.slice(-4).join("\n"), 520) }),
-    constraints: excerpt(constraints.slice(-5).join("\n"), 700),
+    constraints: excerpt([...toolLimits, ...constraints.slice(-5)].join("\n"), 700),
     acceptance: excerpt(criteria.slice(-5).join("\n"), 580),
     remaining: excerpt(remaining.join("\n"), 620),
     progress: excerpt(progress.join("\n"), 1200),
@@ -104,6 +152,7 @@ export function prepareRelay(
     [...history.map((row) => row.request), request],
     run.answer ?? run.implementation ?? run.review ?? run.message ?? "",
     [...(run.subtasks?.[0]?.acceptanceCriteria ?? []), run.options.acceptance ?? ""],
+    run.options.intent === "discuss" && !selected,
   );
   const target = {
     project: run.initial.worktree?.project ?? run.root,

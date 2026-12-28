@@ -251,6 +251,7 @@ export function planRoute(adapters: Adapters, run: Run, previous?: Run, canAppro
     );
   const quick = taskType === "general" && greeting.test(run.request.trim());
   const readOnly =
+    run.options.intent === "discuss" ||
     !!run.options.handoff?.readOnly ||
     readOnlyRequest.test(run.request.trim()) ||
     (!!previous?.routing?.readOnly &&
@@ -258,7 +259,7 @@ export function planRoute(adapters: Adapters, run: Run, previous?: Run, canAppro
       /^(?:继续|接着|接着说|再看看|然后呢|continue|go on|more)[\s。！!?.？]*$/i.test(
         run.request.trim(),
       ));
-  const shell = needsShell(run.request, readOnly);
+  const shell = run.options.intent !== "discuss" && needsShell(run.request, readOnly);
   const approval = canApprove && !readOnly;
   const role: Role =
     taskType === "review" ? "review" : taskType === "planning" || readOnly ? "plan" : "implement";

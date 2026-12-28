@@ -20,6 +20,8 @@ export type Handoff = z.infer<typeof handoffSchema>;
 
 export interface RelayPreview {
   goal: string;
+  /** Exact, filtered user sentences for a discussion-to-implementation draft only. */
+  discussion?: string[];
   constraints: string;
   decisions?: string;
   abandoned?: string;

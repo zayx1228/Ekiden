@@ -19,7 +19,7 @@ import {
   panelRestoreTarget,
   type PanelControl,
 } from "../src/desktop/panel-navigation.js";
-import { currentTasks } from "../src/desktop/search-hub.js";
+import { approvalTime, currentTasks } from "../src/desktop/search-hub.js";
 import { createGitProject } from "../src/desktop/project.js";
 import * as runtime from "../src/runtime.js";
 import { Store, type ChatHead, type Workspace } from "../src/store.js";
@@ -106,14 +106,20 @@ it("prioritizes live approvals and uncertain stops across projects without repla
       chat("archived", "old", 7, { status: "blocked", locked: true, archived: true }),
       chat("removed", "cleaned", 6, { status: "blocked", locked: true, removed: true }),
       chat("lock", "stop?", 5, { status: "blocked", locked: true }),
+      chat("delivered", "check", 6, { status: "succeeded", awaitingAcceptance: true }),
       chat("finished", "old", 3, { status: "blocked" }),
     ]),
   ]);
   expect(tasks.map(({ project, run, attention }) => [project.root, run.id, attention])).toEqual([
-    ["b", "lock", true],
     ["a", "approval", true],
+    ["b", "lock", true],
+    ["b", "delivered", true],
     ["a", "running", false],
   ]);
+  expect(approvalTime(123400, 4000)).toBe(" 2:00");
+  expect(approvalTime(64000, 5000)).toBe(" 0:59");
+  expect(approvalTime(64000, 64000)).toBe("");
+  expect(approvalTime()).toBe("");
 });
 
 it("groups pinned, project and recent rows by project root and keeps selection and drafts exact", () => {

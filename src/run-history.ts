@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { AgentId } from "./adapters/types.js";
 import { forkTitle, visibleTurns } from "./chat-branches.js";
-import { runStatuses, type Status } from "./run-status.js";
+import { reviewVerdict, runStatuses, type Status } from "./run-status.js";
 import type { AutopilotRunSeed, ChatWorktree, Phase, Run, RunView } from "./run.js";
 
 // Read on the caller's connection so a lease check observes its own transaction.
@@ -44,11 +44,16 @@ export interface CruiseRoundListing {
 }
 
 export interface ChatHead {
+  awaitingAcceptance?: true;
+  /** A reviewed delivery behind one or more later messages in this chat. */
+  pendingTask?: string;
   awaitingApproval?: boolean;
+  approvalExpiresAt?: number;
   /** No local run has been submitted yet. */
   pendingFork?: boolean;
   cruising?: boolean;
   cruiseId?: string;
+  cruiseOutcome?: "delivery" | "no-task" | "no-change";
   id: string;
   conversationId: string;
   conversationTitle: string;
@@ -80,9 +85,12 @@ interface RunRow extends StateRow {
 }
 
 interface HeadRow extends StateRow {
+  pendingTask: string | null;
+  pendingReview: string | null;
   pending: number | null;
   forkLabel: string | null;
   cruising: string | null;
+  cruiseOutcome: ChatHead["cruiseOutcome"] | null;
   project: string;
   id: string;
   seq: number;
@@ -202,6 +210,26 @@ export function draftsFor(db: DatabaseSync, roots: string[]) {
   return drafts;
 }
 
+/** Propagate a reference, never a verdict. Backfill older chats on the first
+ * continuation, not on every sidebar refresh. A newer workflow always wins. */
+export function latestDelivery(db: DatabaseSync, previous: RunView) {
+  if (previous.options.mode === "workflow") return previous.id;
+  const chat = previous.conversation;
+  if (!chat) return null;
+  if (chat.deliveryId !== undefined) return chat.deliveryId;
+  if (chat.historyAfter) return null;
+  const row = db
+    .prepare(
+      `
+    SELECT id FROM runs WHERE COALESCE(project_root, root) = ?
+      AND COALESCE(json_extract(data, '$.conversation.id'), id) = ?
+      AND json_extract(data, '$.options.mode') = 'workflow'
+    ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(previous.initial.worktree?.project ?? previous.root, chat.id);
+  return typeof row?.id === "string" ? row.id : null;
+}
+
 /** Group by the owning project, including chats running in a separate worktree. */
 export function headsFor(db: DatabaseSync, roots: string[]) {
   const heads = new Map(roots.map((root) => [root, [] as ChatHead[]]));
@@ -223,12 +251,32 @@ export function headsFor(db: DatabaseSync, roots: string[]) {
       )
       SELECT h.project, r.id, h.position AS seq, h.thread, h.pending, r.owner, json_extract(r.data, '$.status') AS status,
         json_extract(r.data, '$.autopilot.id') AS cruising,
+        d.id AS pendingTask,
+        CASE WHEN json_extract(d.data, '$.options.mode') = 'workflow'
+              AND json_extract(d.data, '$.autopilot') IS NULL
+              AND json_extract(d.data, '$.phase') = 'done'
+              AND json_extract(d.data, '$.status') IN ('succeeded', 'unverified')
+              AND NOT EXISTS (SELECT 1 FROM result_feedback f WHERE f.run_id = d.id)
+              AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.run_id = d.id AND a.state IN ('running', 'uncertain'))
+             THEN json_extract(d.data, '$.review') END AS pendingReview,
+        CASE WHEN json_extract(r.data, '$.autopilot.id') IS NOT NULL THEN
+          CASE
+            WHEN json_extract(r.data, '$.autopilot.commit') <> '' OR
+              json_extract(r.data, '$.autopilot.commits') > 0 THEN 'delivery'
+            WHEN json_extract(r.data, '$.autopilot.noWork') = 1 THEN
+              CASE WHEN json_array_length(r.data, '$.subtasks') > 0 THEN 'no-change' ELSE 'no-task' END
+          END
+        END AS cruiseOutcome,
         EXISTS (SELECT 1 FROM attempts a WHERE a.run_id = r.id AND a.state IN ('running', 'uncertain')) AS unsettled,
         c.pinned, c.archived, c.draft, json_extract(r.data, '$.initial.worktree') AS worktree,
         json_extract(i.data, '$.removed') AS removed,
         substr(json_extract(origin.data, '$.request'),1,200) AS forkLabel,
         substr(COALESCE(c.title, json_extract(r.data, '$.conversation.title'), json_extract(r.data, '$.request')), 1, 200) AS title
       FROM entries h JOIN runs r ON r.rowid = h.seq LEFT JOIN desktop_chats c ON c.id = h.thread
+      LEFT JOIN runs d ON d.id = CASE WHEN json_extract(r.data, '$.options.mode') = 'workflow'
+        THEN r.id ELSE json_extract(r.data, '$.conversation.deliveryId') END
+        AND d.root = r.root AND COALESCE(d.project_root, d.root) = h.project
+        AND COALESCE(json_extract(d.data, '$.conversation.id'), d.id) = h.thread
       LEFT JOIN runs origin ON origin.id = c.fork_at AND c.title IS NULL
       LEFT JOIN desktop_integrations i ON i.root = r.root
       ORDER BY COALESCE(c.pinned, 0) DESC, h.position DESC, h.pending DESC
@@ -239,6 +287,16 @@ export function headsFor(db: DatabaseSync, roots: string[]) {
     const { status, locked } = headState(row);
     heads.get(row.project)!.push({
       id: String(row.pending ? row.thread : row.id),
+      ...(!row.pending &&
+        !locked &&
+        row.removed !== 1 &&
+        status !== "running" &&
+        row.pendingTask &&
+        typeof row.pendingReview === "string" &&
+        reviewVerdict(row.pendingReview) === "PASS" && {
+          awaitingAcceptance: true as const,
+          ...(row.pendingTask !== row.id && { pendingTask: row.pendingTask }),
+        }),
       ...(row.pending && { pendingFork: true }),
       conversationId: String(row.thread),
       conversationTitle: row.forkLabel !== null ? forkTitle(row.forkLabel) : String(row.title),
@@ -246,6 +304,9 @@ export function headsFor(db: DatabaseSync, roots: string[]) {
         row.cruising && {
           cruiseId: row.cruising,
           ...(status === "running" && { cruising: true }),
+          ...(status === "succeeded" &&
+            !locked &&
+            row.cruiseOutcome && { cruiseOutcome: row.cruiseOutcome }),
         }),
       pinned: row.pinned === 1,
       archived: row.archived === 1,
@@ -333,7 +394,12 @@ export function transferHistory(db: DatabaseSync, run: Run, after?: string) {
         ? item.options.handoff.body + "\n" + item.request
         : item.request,
       status: item.status,
-      result: item.answer ?? item.implementation ?? item.review ?? item.message,
+      result:
+        item.options.intent === "deliver"
+          ? [item.implementation, item.review && "Independent review: " + item.review, item.message]
+              .filter(Boolean)
+              .join("\n")
+          : (item.answer ?? item.implementation ?? item.review ?? item.message),
       workers: typeof workers === "string" ? workers : undefined,
       failure: item.answer && item.status !== "succeeded" ? item.message : undefined,
       verification: item.verification,
@@ -409,6 +475,7 @@ export function* cruisePage(
       continue;
     }
     run.cancelRequested = Boolean(row.cancel_requested);
+    run.cancelVersion = Number(row.cancel_version ?? 0);
     yield run;
     if (++count === limit) break;
   }

@@ -7,7 +7,11 @@ import type { Feedback, Profile, Subject } from "./profiles.js";
 import { sheet } from "./sheet.js";
 import { errorMessage } from "./ui-text.js";
 
-export function feedback(api: DesktopApi, id: string) {
+export function feedback(
+  api: DesktopApi,
+  id: string,
+  changed?: (value: Feedback | undefined) => void,
+) {
   const { body, dialog, run, report } = sheet(
     t("使用反馈"),
     t("只保存在本机，用于本项目的分工建议。"),
@@ -27,7 +31,8 @@ export function feedback(api: DesktopApi, id: string) {
           vote ? votes[vote] : t("清除反馈"),
           () =>
             void run(async () => {
-              await api.resultFeedback({ id, vote });
+              const value = await api.resultFeedback({ id, vote });
+              changed?.(value);
               dialog.close();
             }),
           "feedback-option",

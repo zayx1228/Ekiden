@@ -11,7 +11,7 @@ import type { CruiseRoundOutcome, DesktopCruise, DesktopCruiseRound } from "./co
 
 /** Use the configuration captured by this round, even if the desktop now has
  * another project open. A project may replace a built-in with a custom ACP. */
-function identity(run: CruiseRun, id: string) {
+export function identity(run: CruiseRun, id: string) {
   const config = run.options?.config;
   const name = config && accountLabel(config, id);
   if (name) return { label: name, mark: providerOf(config, id), quotaId: id };
@@ -194,7 +194,9 @@ export function desktopCruises(
     if (run.failureKind) stage.failure = run.failureKind;
     const objective = objectiveOf(run);
     if (objective) stage.objective = objective;
-    const turns = attempts.get(run.id);
+    // Read-only collaborators run alongside a stage. They neither take the
+    // sash from its writer nor split a single repair into multiple stages.
+    const turns = attempts.get(run.id)?.filter((turn) => turn.phase !== "agent");
     const progress = repairProgress(turns);
     if (progress) stage.progress = progress;
     const active = run.status === "running" ? turns?.at(-1) : undefined;

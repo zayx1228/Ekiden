@@ -1,4 +1,4 @@
-import { AgentFailure, type Adapters } from "./adapters/types.js";
+import { AgentFailure, type Adapters, type ConfirmCommand } from "./adapters/types.js";
 import { canReconnect } from "./autopilot-reconnect.js";
 import { commitRound, evaluationPrompt } from "./autopilot-round.js";
 import { workflowExecution, type Publish } from "./execution.js";
@@ -29,6 +29,7 @@ export async function workflow(
   adapters: Adapters,
   publish: Publish,
   signal: AbortSignal,
+  confirmCommand?: ConfirmCommand,
 ): Promise<Run> {
   const execution = workflowExecution(run, store, publish, signal);
   const { control, begin, settle, updateWorkspace } = execution;
@@ -44,7 +45,7 @@ export async function workflow(
         "Workspace changed before execution; review the checkpoint",
       );
     }
-    const { executeAgent, retryRepair } = workflowAgents(execution, adapters);
+    const { executeAgent, retryRepair } = workflowAgents(execution, adapters, confirmCommand);
 
     if (run.autopilot?.prepareWorktree) await prepareWorktree(execution);
 

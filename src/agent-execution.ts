@@ -1,10 +1,10 @@
+import { attachLive } from "./cruise-live.js";
 import { appendProtections } from "./protections.js";
 import { t } from "./i18n.js";
 import { providerOf } from "./accounts.js";
 import {
   AgentFailure,
   allowsFallback,
-  commandApprovalSignal,
   resolveModel,
   type Adapters,
   type AgentEvent,
@@ -12,7 +12,7 @@ import {
   type RunRequest,
 } from "./adapters/types.js";
 import { excerpt } from "./context.js";
-import { probeCleanupReason, type controlRun } from "./execution.js";
+import { probeCleanupReason, withCommandApprovals, type controlRun } from "./execution.js";
 import { visibleOutput } from "./agent-footer.js";
 import { inlinePrediction, replyMarker, safePrediction, splitPrediction } from "./predictions.js";
 import type { Preferences } from "./preferences.js";
@@ -27,6 +27,7 @@ export interface WorkerSession {
   sessionId?: string;
   progress?: string;
   skills?: SkillRef[];
+  connect?: (attemptId: string, request: RunRequest) => () => void;
 }
 
 export function chatExecution(
@@ -35,6 +36,7 @@ export function chatExecution(
   adapters: Adapters,
   control: ReturnType<typeof controlRun>,
   predictionMode?: () => Preferences["predictions"],
+  desktopInput = false,
 ) {
   const { signal, log, beforeStart } = control;
   const active = new Set<Attempt>();
@@ -49,7 +51,7 @@ export function chatExecution(
   let unconfirmed: "agent" | "worker" | undefined;
 
   function block(attempt: Attempt) {
-    if (attempt.phase === "agent") unconfirmed ??= "agent";
+    if (attempt.phase === "agent" && !run.autopilot) unconfirmed ??= "agent";
     else {
       unconfirmed = "worker";
       control.local.abort(new Error("Cannot confirm delegated work stopped"));
@@ -106,7 +108,7 @@ export function chatExecution(
     }
     // Input preparation and quota probes yield to the UI. Never dispatch a
     // stale mount or resume a native session after the user changed it.
-    const primary = phase === "agent";
+    const primary = phase === "agent" && !job;
     const skillOwner = spec.settingsFrom ?? providerOf(run.options.config, agent);
     function checkedSkills(expected?: SkillRef[]) {
       const current = store.skills.forRun(run, skillOwner, expected);
@@ -123,23 +125,13 @@ export function chatExecution(
     // An adapter can keep callbacks after a failed start or session rebuild.
     // Only its own live attempt can publish, ask for approval or start work.
     const live = () => active.has(attempt) && !signal.aborted;
-    const { tools, confirmCommand, checkQuota } = request;
+    const { tools, checkQuota } = request;
     if (tools)
       request.tools = tools.map(({ spec, invoke }) => ({
         spec,
         invoke: (args) =>
           live() ? invoke(args) : Promise.resolve({ success: false, text: "This turn has ended." }),
       }));
-    const approvals = confirmCommand && new AbortController();
-    let declined = false;
-    if (approvals)
-      request.confirmCommand = async (input, deadline) => {
-        if (!live() || declined) return false;
-        const decision = commandApprovalSignal(signal, deadline, approvals.signal);
-        const accepted = await confirmCommand(input, decision, agent);
-        if (!accepted || decision.aborted || !live()) declined = true;
-        return !declined;
-      };
     if (checkQuota)
       request.checkQuota = (quota) => {
         if (!live()) throw new AgentFailure("interrupted", "This turn has ended.");
@@ -179,7 +171,7 @@ export function chatExecution(
       if (!active.has(attempt) || (signal.aborted && item.type !== "usage")) return;
       if (item.type === "output" || item.type === "progress") {
         if (item.type === "output") output = true;
-        const name = phase === "agent" ? item.type : "delegate-" + item.type;
+        const name = primary ? item.type : "delegate-" + item.type;
         const text = visible && item.type === "output" ? visible.push(item.text) : item.text;
         if (job && item.type === "progress") job.progress = excerpt(text, 250);
         if (text) log(name, job ? agent + " · " + job.id + " · " + text : text);
@@ -188,13 +180,26 @@ export function chatExecution(
       if (item.type === "session") {
         attempt.sessionId = item.id;
         if (job) job.sessionId = item.id;
-        if (phase === "agent") (run.sessions.agent ??= {})[agent] = item.id;
+        if (primary) (run.sessions.agent ??= {})[agent] = item.id;
       } else if (item.type === "model") attempt.model = item.id;
       else attempt.usage = item.usage;
       store.checkpoint(run, attempt);
     };
+    let disconnect: (() => void) | undefined;
     try {
-      const raw = await adapter.run(request, event, signal);
+      if (
+        desktopInput &&
+        spec.capabilities.steer &&
+        !run.autopilot &&
+        !run.options.light &&
+        phase !== "review"
+      ) {
+        const role = primary ? "lead" : phase === "implement" ? "implement" : "inspect";
+        disconnect = attachLive(store.openLive(run, attempt.id, agent, role, signal), request);
+      } else disconnect = job?.connect?.(attempt.id, request);
+      const raw = await withCommandApprovals(agent, request, signal, () =>
+        adapter.run(request, event, signal),
+      );
       const tail = visible?.finish();
       if (tail) log("output", tail);
       const { answer: result, prediction } = visible
@@ -202,17 +207,9 @@ export function chatExecution(
         : { answer: raw, prediction: undefined };
       control.poll();
       if (signal.aborted) throw new AgentFailure("interrupted", String(signal.reason));
-      if (declined)
-        throw new AgentFailure(
-          "permission",
-          t("{0} 操作未获授权，已停止自动切换。", agent),
-          true,
-          false,
-          result,
-        );
       if (job && !result.trim()) throw new AgentFailure("unknown", "Worker returned no report.");
-      if (!output && result && phase === "agent") log("output", result);
-      if (phase !== "agent" && result) attempt.observation = excerpt(result, 800);
+      if (!output && result && primary) log("output", result);
+      if (!primary && result) attempt.observation = excerpt(result, 800);
       const draft = sampled ?? prediction;
       if (predict && draft && draft !== run.request.trim() && mode() === predictions)
         run.prediction = draft;
@@ -220,12 +217,7 @@ export function chatExecution(
       return result;
     } catch (error) {
       control.poll();
-      if (
-        phase === "agent" &&
-        error instanceof AgentFailure &&
-        error.response &&
-        !error.beforeTurn
-      ) {
+      if (primary && error instanceof AgentFailure && error.response && !error.beforeTurn) {
         run.answer = clean(visible ? splitPrediction(error.response).answer : error.response).slice(
           0,
           64_000,
@@ -250,8 +242,11 @@ export function chatExecution(
       throw error;
     } finally {
       active.delete(attempt);
-      approvals?.abort();
-      settle(attempt);
+      try {
+        disconnect?.();
+      } finally {
+        settle(attempt);
+      }
     }
   }
 

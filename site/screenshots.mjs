@@ -7,8 +7,10 @@ import { imageDimensions } from "./shared.mjs";
 const names = [
   "branch-en",
   "branch-zh-CN",
-  "workspace-light",
-  "workspace-dark",
+  "relay-en",
+  "relay-en-dark",
+  "relay-zh-CN",
+  "relay-zh-CN-dark",
   "review-light",
   "review-dark",
   "skills-en",

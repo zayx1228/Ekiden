@@ -26,7 +26,7 @@ import { chatExecution } from "./agent-execution.js";
 import { controlRun, type Publish } from "./execution.js";
 import { classify, planRoute, quotaGate, requireInstalled, type TurnHints } from "./routing.js";
 import { clean } from "./run-logs.js";
-import type { ChatWorktree, Run } from "./run.js";
+import type { ChatWorktree, Run, Workspace } from "./run.js";
 import { importReferences } from "./data-links.js";
 import type { FollowUp, Store } from "./store.js";
 import { forkTitle } from "./chat-branches.js";
@@ -44,6 +44,9 @@ export function createAgentTurn(
   hints: TurnHints = {},
   draftId?: string,
   context?: {
+    /** A delivery uses a real workflow checkpoint and separate role sessions. */
+    delivery?: Workspace | undefined;
+    discuss?: boolean;
     handoff?: Handoff | undefined;
     team?: TeamRef | undefined;
     light?: LightTask | undefined;
@@ -82,6 +85,10 @@ export function createAgentTurn(
   const primary = choice === "auto" ? undefined : choice;
   if (primary) requireInstalled(adapters, primary);
   const handoff = context?.handoff;
+  const delivery = context?.delivery;
+  if (delivery && delivery.root !== root) throw new Error(t("Git 根目录已变化，请重新打开项目。"));
+  if (delivery && (handoff || light))
+    throw new Error(t("单项任务不支持轻任务或限定接收人的交接。请在项目会话中单独填写目标。"));
   const team = context?.team && requireTeam(store.teams(), context.team);
   if (team) {
     if (handoff || primary) throw new Error(t("请先切回自动分工，再使用团队。"));
@@ -103,7 +110,9 @@ export function createAgentTurn(
     store.skills.selected(handoff.mounts, "handoff");
   }
   const options = optionsSchema.parse({
-    mode: "agent",
+    ...(delivery
+      ? { mode: "workflow", intent: "deliver", review: "always" }
+      : { mode: "agent", ...(context?.discuss && { intent: "discuss" }) }),
     ...classify(request, hints),
     agent: primary,
     config,
@@ -137,20 +146,23 @@ export function createAgentTurn(
     };
   }
   const identity = {
-    root,
-    head: "",
-    fingerprint: root,
-    changes: [],
-    identityOnly: true,
+    ...(delivery ?? { root, head: "", fingerprint: root, changes: [], identityOnly: true }),
     ...(worktree && { worktree }),
   };
   return store.create(cwd, identity, request, options, conversation, followUp, undefined, draftId);
 }
 
-function instructions(workers: AgentId[], coordinate: boolean, worktree?: ChatWorktree) {
+function instructions(
+  workers: AgentId[],
+  coordinate: boolean,
+  readOnly: boolean,
+  worktree?: ChatWorktree,
+) {
   return [
     "You are the user's interactive coding agent. Reply directly to greetings and ordinary questions without inspecting the project or calling a tool unless the answer needs it. If essential input is missing, ask in your reply.",
-    "For coding requests decide yourself which actions are needed. Use your native tools for focused work and verification. Preserve existing user changes. Only run tests or ask for review when the work calls for it. Report what you actually did.",
+    readOnly
+      ? "This turn is read-only. Discuss or inspect the request without editing files, executing mutating commands, or delegating. Explain any proposed changes instead of making them."
+      : "For coding requests decide yourself which actions are needed. Use your native tools for focused work and verification. Preserve existing user changes. Only run tests or ask for review when the work calls for it. Report what you actually did.",
     ...(worktree
       ? [
           "This chat runs in a separate Git worktree. Work only in the current checkout. Other chats may be editing other checkouts. Do not switch branches or merge other worktrees unless explicitly asked.",
@@ -181,11 +193,12 @@ export async function agentTurn(
   // Private, one-turn attachment locations never become history or routing input.
   attachment?: string,
   predictionMode?: () => Preferences["predictions"],
+  desktopInput = false,
 ): Promise<Run> {
   const config = run.options.config;
   const control = controlRun(run, store, publish, userSignal);
   const { signal, log, beforeStart } = control;
-  const execution = chatExecution(run, store, adapters, control, predictionMode);
+  const execution = chatExecution(run, store, adapters, control, predictionMode, desktopInput);
   const { invoke } = execution;
   const quotas = quotaGate(adapters, config);
   const team = run.options.team?.members;
@@ -300,7 +313,7 @@ export async function agentTurn(
                 : "plan"
               : "implement",
           prompt: attachment ? prompt + "\n\n" + attachment : prompt,
-          instructions: instructions(workers, coordinating, run.initial.worktree),
+          instructions: instructions(workers, coordinating, readOnly, run.initial.worktree),
           sessionId: resume?.sessionId,
           ...modelFor(provider, teamRole),
           ...((fallback ||

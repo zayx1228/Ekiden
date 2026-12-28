@@ -1,7 +1,7 @@
 import { taskFiles, type ToolBinding } from "../personal-tools.js";
 import { t } from "../i18n.js";
 import { ClipCache, clipInput, clipRequests } from "./clip-cache.js";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { accountAction, changeAccounts, type AccountPreferences } from "../accounts.js";
 import {
   accountAdapter,
@@ -10,7 +10,7 @@ import {
   supportsAccounts,
 } from "../local-accounts.js";
 import { realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 
 import { agentTurn, createAgentTurn } from "../agent.js";
@@ -37,12 +37,13 @@ import type {
 import { keepTail } from "./chat-stream.js";
 import { DesktopLogin } from "./agent-login.js";
 import { acceptingNotes } from "../cruise-inbox.js";
+import { admissibleCommand, approvalPrompt } from "../cruise-live.js";
 import type { LightFile, LightTask, LightRequest } from "../light-task.js";
 import { teamRef, requireTeam } from "../teams.js";
 import { teamCatalog, teamSummaries, editTeam } from "./team-service.js";
 import { handoffSchema } from "../relay.js";
 import { prepareRelay } from "./relay-preview.js";
-import { desktopCruiseRound, desktopCruises } from "./cruise-detail.js";
+import { desktopCruiseRound, desktopCruises, identity } from "./cruise-detail.js";
 import {
   toolSuggestion,
   editPersonalTool,
@@ -71,12 +72,14 @@ import {
 import {
   cruiseCatalog,
   launchCruise,
+  resumeCruise,
+  resumeVersion,
   prepareCruise,
   prepareTeam,
   type PreparedCruise,
   type PreparedTeam,
 } from "./cruise-launch.js";
-import { earlierTurns, runDetail } from "./run-detail.js";
+import { earlierTurns, runDetail, taskOutcome } from "./run-detail.js";
 import {
   applyIntegration,
   inspectChanges,
@@ -143,6 +146,11 @@ const cruiseHistoryInput = z.strictObject({
 });
 
 const runDraft = z.strictObject({
+  intent: z.enum(["discuss", "deliver"]).optional(),
+  suiteDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   clips: clipRequests.optional(),
   task: z.string().trim().min(1).max(8000),
   primary: primaryChoice.default("auto"),
@@ -218,7 +226,7 @@ export class DesktopController {
     adapters: Adapters,
     workspace: WorkspaceLocation | null = null,
     private readonly publish: (event: RunEvent) => void = () => {},
-    private readonly otherApproval?: (id: string) => boolean,
+    private readonly otherApproval?: (id: string) => number | undefined,
   ) {
     this.base = adapters;
     this.workspace = workspace;
@@ -270,6 +278,10 @@ export class DesktopController {
     return this.approvals.has(id);
   }
 
+  approvalDeadline(id: string) {
+    return this.approvals.get(id)?.request.expiresAt;
+  }
+
   view(): DesktopSnapshot {
     const workspace = this.workspace;
     const key = workspace?.root && workspaceKey(workspace.root);
@@ -294,15 +306,15 @@ export class DesktopController {
     const projects = this.store.projects().map((project) => ({
       ...project,
       current: project.root === key,
-      runs: project.runs.map((head) =>
-        head.status === "running" &&
-        (this.awaitingApproval(head.id) || this.otherApproval?.(head.id))
-          ? { ...head, awaitingApproval: true }
-          : head,
-      ),
+      runs: project.runs.map((head) => {
+        if (head.status !== "running" || head.cruising) return head;
+        const expiresAt = this.approvalDeadline(head.id) ?? this.otherApproval?.(head.id);
+        return expiresAt ? { ...head, awaitingApproval: true, approvalExpiresAt: expiresAt } : head;
+      }),
     }));
     const runs = projects.find((project) => project.current)?.runs ?? [];
     const archivedProjects = this.store.savedProjects(true);
+    const cruiseApproval = runs.find((head) => head.cruising && head.awaitingApproval)?.cruiseId;
     if (!config)
       return {
         workspace,
@@ -311,6 +323,7 @@ export class DesktopController {
         archivedProjects,
         runs,
         coordinator: null,
+        ...(cruiseApproval && { cruiseApproval }),
         ...(issue && { issue }),
       };
     return {
@@ -320,6 +333,7 @@ export class DesktopController {
       projects,
       archivedProjects,
       coordinator: config.coordinator,
+      ...(cruiseApproval && { cruiseApproval }),
       projectRoles: config.roles,
       modelSettings: (key && this.store.modelDefaults(key)) || modelSettings(config),
     };
@@ -500,10 +514,37 @@ export class DesktopController {
       plan.preview.cwd,
       plan.config.testCommands,
     );
+    return this.startSupervisor(() => launchCruise(this.store, plan, value));
+  }
+
+  async resumeCruise(value: unknown) {
+    const { runId: id, cancelVersion } = z
+      .strictObject({
+        runId,
+        cancelVersion: z.number().int().nonnegative(),
+      })
+      .parse(value);
+    const run = this.task(id);
+    const selected = this.workspace;
+    return this.startSupervisor(() =>
+      resumeCruise(
+        this.store,
+        run,
+        cancelVersion,
+        this.deadline(),
+        () => this.workspace === selected,
+      ),
+    );
+  }
+
+  private async startSupervisor(start: () => Promise<string>) {
+    this.shutdown.signal.throwIfAborted();
+    if (this.startingCruise) throw new Error(t("正在启动巡航，请稍候。"));
+    this.cruiseGeneration++;
     this.cruisePlan = undefined;
     this.startingCruise = true;
     try {
-      return await this.track(launchCruise(this.store, plan, value));
+      return await this.track(start());
     } finally {
       this.startingCruise = false;
     }
@@ -571,15 +612,36 @@ export class DesktopController {
   }
 
   resultFeedback(input: unknown) {
-    const { id, vote } = z
+    const { id, vote, checkpoint } = z
       .strictObject({
         id: runId,
         vote: z.enum(["accepted", "declined", "regression"]).nullable().optional(),
+        checkpoint: z
+          .string()
+          .regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
+          .optional(),
       })
       .parse(input);
     const run = this.task(id);
-    if (run.status !== "succeeded" || run.locked)
+    const receipt = taskOutcome(run)?.receipt;
+    if ((run.status !== "succeeded" && !receipt) || run.locked)
       throw new Error(t("这个版本没有完整的验收记录。"));
+    // Cruise feedback refers to a specific committed version. A one-off
+    // workflow can still be changed on disk, so compare it under the lease.
+    if (checkpoint && checkpoint !== (receipt?.checkpoint ?? certified(run)?.commit))
+      throw new Error(t("这个版本没有完整的验收记录。"));
+    if (vote === "accepted" && receipt) {
+      return this.edit(run.initial.worktree?.root ?? this.root(), async (root) => {
+        const current = await snapshot(root, this.deadline());
+        if (
+          current.root !== run.root ||
+          current.fingerprint !== receipt.checkpoint ||
+          taskOutcome(this.task(id))?.receipt?.checkpoint !== receipt.checkpoint
+        )
+          throw new Error(t("工作区已变化，请重新核对改动。未记录本次验收。"));
+        return this.store.feedback(id, vote);
+      });
+    }
     return this.store.feedback(id, vote);
   }
 
@@ -631,10 +693,18 @@ export class DesktopController {
     );
   }
 
-  protectionSettings() {
+  protectionSettings(followUp?: unknown) {
     const root = workspaceKey(this.root());
     const cwd = this.directory();
-    const suite = projectSuite(root, cwd, this.project(cwd).config.testCommands);
+    const { run, fork } = followUp === undefined ? {} : this.chatTurn(followUp);
+    // A continued worktree keeps its own directory, even after the main
+    // checkout was reopened elsewhere. Forks start in the current directory.
+    const target = !fork && run?.initial.worktree ? run : undefined;
+    const suite = projectSuite(
+      target?.root ?? root,
+      target?.cwd ?? cwd,
+      this.project(cwd).config.testCommands,
+    );
     return { root, rules: this.store.protections(root), ...(suite && { suite }) };
   }
 
@@ -717,6 +787,14 @@ export class DesktopController {
     });
   }
 
+  steerTask(value: unknown) {
+    this.store.steerTask(workspaceKey(this.root()), value);
+  }
+
+  interveneCruise(value: unknown) {
+    this.store.interveneCruise(workspaceKey(this.root()), value);
+  }
+
   changeCruiseNote(value: unknown) {
     return this.store.changeCruiseNote(workspaceKey(this.root()), value);
   }
@@ -729,20 +807,35 @@ export class DesktopController {
         onlyWithCommit,
       }),
     ];
-    const current =
-      !page && !status && !onlyWithCommit && rows[0]
-        ? desktopCruises(this.store, [rows[0]])[0]
+    // Filters and pagination affect the timeline only. Action targets always
+    // refer to the latest round, never the first matching historical row.
+    // Drain the iterator to release SQLite's snapshot before polling again.
+    const first = !page && !status && !onlyWithCommit;
+    const latest = first
+      ? rows[0]
+      : this.workspace?.root
+        ? [...this.store.cruiseRuns(1, 0, undefined, { cruiseId })][0]
         : undefined;
+    const current = latest ? desktopCruises(this.store, [latest])[0] : undefined;
     if (
       current &&
-      rows[0] &&
+      latest &&
       this.workspace?.root &&
-      (rows[0].initial?.worktree?.project ?? rows[0].root) === workspaceKey(this.workspace.root)
+      (latest.initial?.worktree?.project ?? latest.root) === workspaceKey(this.workspace.root)
     ) {
-      if (current.status === "running") current.canCancel = true;
-      if (rows[0].locked) current.locked = true;
+      if (current.status === "running") {
+        current.canCancel = true;
+        const live = this.store.cruiseLive(latest, (agent) => identity(latest, agent));
+        if (live) current.live = live;
+      } else if (!latest.locked && this.store.supervisorActive(cruiseId)) {
+        current.canCancel = true;
+      } else {
+        const version = resumeVersion(this.store, latest);
+        if (version !== undefined) current.resumeVersion = version;
+      }
+      if (latest.locked) current.locked = true;
       const inbox = this.store.inbox(cruiseId);
-      const accepting = acceptingNotes(rows[0]);
+      const accepting = acceptingNotes(latest);
       if (accepting || inbox.items.length || inbox.suggestions?.length)
         current.inbox = { ...inbox, accepting };
     }
@@ -1143,18 +1236,43 @@ export class DesktopController {
         throw new Error(t("请切回会话的工作目录。"));
     }
     const light = initial ?? previous?.options.light;
+    if (input.intent === "deliver") {
+      if (input.clips) throw new Error(t("圈改仅限当前对话。请先移除选区再启动单项任务。"));
+      if (input.collaboration === "solo")
+        throw new Error(t("单项任务需要独立审查，请先确认分工。"));
+    }
     if (light && previous && (input.placement === "worktree" || this.store.workspaceBusy(project)))
       throw new Error(t("请在轻任务的原工作副本空闲后再继续。"));
-    let prepared: Awaited<ReturnType<ClipCache["prepare"]>> | undefined;
-    const includeClips = async (target: string) => {
-      if (!input.clips) return;
-      prepared = await this.clips.prepare(target, this.store.directory, input.clips);
-    };
-    const startIn = (location: Parameters<typeof createAgentTurn>[2]) => {
+    const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(120_000)]);
+    const startIn = async (
+      location: Parameters<typeof createAgentTurn>[2],
+      cleanup?: () => Promise<void>,
+    ) => {
+      let prepared: Awaited<ReturnType<ClipCache["prepare"]>> | undefined;
+      let run: Run;
       try {
-        this.shutdown.signal.throwIfAborted();
+        if (
+          input.intent === "deliver" &&
+          projectSuite(location.root ?? root, location.cwd, config.testCommands)?.digest !==
+            input.suiteDigest
+        )
+          throw new Error(t("请重新核对本次任务的项目检查命令和运行目录。"));
+        if (input.clips)
+          prepared = await this.clips.prepare(
+            location.root ?? root,
+            this.store.directory,
+            input.clips,
+          );
+        const delivery =
+          input.intent === "deliver"
+            ? await snapshot(location.cwd, signal).catch(() => {
+                signal.throwIfAborted();
+                throw new Error(t("无法检查工作区，请确认项目已有 Git 提交并重试。"));
+              })
+            : undefined;
+        signal.throwIfAborted();
         if (this.directory() !== cwd) throw new Error(t("当前工作区已切换。"));
-        return createAgentTurn(
+        run = createAgentTurn(
           adapters,
           this.store,
           location,
@@ -1166,6 +1284,8 @@ export class DesktopController {
           {},
           input.newDraft,
           {
+            delivery,
+            discuss: input.intent === "discuss",
             handoff: input.handoff,
             team: input.team,
             light,
@@ -1178,40 +1298,26 @@ export class DesktopController {
         );
       } catch (error) {
         void prepared?.release();
+        await cleanup?.().catch(() => {});
         throw error;
       }
-    };
-    const launch = (run: Run) => {
       prepared?.consume();
       this.clearDraft(project, input.newDraft, run, submitted);
       return this.execute(run, adapters, prepared);
     };
-    const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(120_000)]);
     if (previous && worktree) {
       if (this.store.integration(previous.root)?.removed)
         throw new Error(t("该会话工作树已清理，请新建会话。"));
       await verifyChatWorktree(root, worktree, previous.cwd, signal);
-      if (input.clips) await includeClips(worktree.root);
-      return launch(startIn({ root: worktree.root, cwd: previous.cwd, worktree }));
+      return startIn({ root: worktree.root, cwd: previous.cwd, worktree });
     }
     const isolate =
       input.placement === "worktree" ||
       (input.placement === "auto" && this.store.workspaceBusy(workspaceKey(root)));
-    if (!isolate) {
-      if (input.clips) await includeClips(root);
-      return launch(startIn({ cwd, root }));
-    }
+    if (!isolate) return startIn({ cwd, root });
     if (input.clips) throw new Error(t("圈改需要在原文件所在的工作区发送。请在空闲后选择本机。"));
     const created = await createChatWorktree(root, cwd, this.store.directory, signal);
-    let run: Run;
-    try {
-      run = startIn(created.workspace);
-    } catch (error) {
-      await created.cleanup().catch(() => {});
-      throw error;
-    }
-    this.clearDraft(project, input.newDraft, run, submitted);
-    return this.execute(run, adapters);
+    return startIn(created.workspace, created.cleanup);
   }
 
   /** The message that became a turn no longer needs its composer draft. Only
@@ -1250,19 +1356,15 @@ export class DesktopController {
     signal: AbortSignal,
     executor = run.activeAgent,
   ) {
-    if (!isAbsolute(input.cwd)) return false;
-    const path = relative(run.root, input.cwd);
     if (
       signal.aborted ||
       this.approvals.has(run.id) ||
       this.store.cancelRequested(run.id) ||
-      path === ".." ||
-      path.startsWith(".." + sep) ||
-      isAbsolute(path)
+      !admissibleCommand(run.root, input)
     )
       return false;
     if (!executor || !adapters[executor]?.spec.capabilities.commandApproval) return false;
-    const request = { ...input, agent: labelOf(adapters, executor), id: randomUUID() };
+    const request = { ...approvalPrompt(input), agent: labelOf(adapters, executor) };
     const choice = Promise.withResolvers<boolean>();
     const decline = () => choice.resolve(false);
     this.approvals.set(run.id, { request, decide: choice.resolve });
@@ -1270,7 +1372,12 @@ export class DesktopController {
     try {
       this.publish({ runId: run.id, event: "approval", message: t("等待确认命令") });
       const accepted = await choice.promise;
-      return accepted && !signal.aborted && !this.store.cancelRequested(run.id);
+      return (
+        accepted &&
+        !signal.aborted &&
+        !this.store.cancelRequested(run.id) &&
+        admissibleCommand(run.root, input, request)
+      );
     } finally {
       this.approvals.delete(run.id);
       signal.removeEventListener("abort", decline);
@@ -1310,6 +1417,7 @@ export class DesktopController {
 
   private async resumeCurrent(value: unknown): Promise<string> {
     const previous = this.task(value);
+    if (previous.autopilot?.id) throw new Error(t("请在巡航历程中从最近的检查点继续。"));
     if (previous.options.mode === "agent") throw new Error(t("请在会话中发送新消息以继续。"));
     const registered = restoreAccounts(
       this.store,
@@ -1320,8 +1428,12 @@ export class DesktopController {
       ? withCruiseAccounts(registered, previous.options.config)
       : registered;
     if (previous.autopilot) requireAutopilotRoles(adapters, previous.options);
-    const workspace = await snapshot(previous.cwd, this.deadline());
+    const signal = this.deadline();
+    if (previous.initial.worktree)
+      await verifyChatWorktree(this.root(), previous.initial.worktree, previous.cwd, signal);
+    const workspace = await snapshot(previous.cwd, signal);
     this.shutdown.signal.throwIfAborted();
+    this.checkProject(previous);
     return this.execute(
       this.store.resume(previous.id, workspace, false, previous.cancelVersion),
       adapters,
@@ -1420,6 +1532,7 @@ export class DesktopController {
         (input, signal, executor) => this.confirmCommand(run, adapters, input, signal, executor),
         attachment?.text,
         () => this.store.preferences().predictions,
+        true,
       )
         .catch((error: Error) => console.error(clean(error.message)))
         .finally(clearOutput)

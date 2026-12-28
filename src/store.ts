@@ -25,6 +25,15 @@ import {
   snapshotInbox,
   updateSuggestions,
 } from "./cruise-inbox.js";
+import {
+  guidance,
+  intervene,
+  intervention,
+  openLive,
+  pendingCruiseApprovals,
+  readLive,
+  type LiveRole,
+} from "./cruise-live.js";
 import { eligibleRound } from "./next-steps.js";
 import { cruiseEvent } from "./cruise-events.js";
 import { readTeams, changeTeam, type TeamProfile, type TeamRef } from "./teams.js";
@@ -51,6 +60,7 @@ import {
   cruisePage,
   cruiseRoundListing,
   lastPrimary,
+  latestDelivery,
   readRuns,
   readStoredRun,
   transferHistory,
@@ -291,7 +301,8 @@ export class Store {
   ): Run {
     const direct =
       options.mode === "direct" ||
-      !!options.agent ||
+      // In a reviewed desktop task a named writer only pins implementation.
+      (!!options.agent && options.intent !== "deliver") ||
       (options.mode === "auto" && options.difficulty === "simple");
     const id = randomUUID();
     const run: Run = {
@@ -335,12 +346,17 @@ export class Store {
       if (conversation && followUp) {
         if (typeof followUp !== "string")
           this.insertFork(project ?? run.root, conversation.id, followUp.fork);
-        this.requireContinuation(
+        const previous = this.requireContinuation(
           project ?? run.root,
           conversation.id,
           typeof followUp === "string" ? followUp : conversation.id,
           conversation.parent,
         );
+        if (options.mode === "agent")
+          run.conversation = {
+            ...conversation,
+            deliveryId: !previous || options.handoff ? null : latestDelivery(this.db, previous),
+          };
       }
       this.reserve(run.root);
       if (draftId && !conversation && isNewChatDraftId(draftId)) {
@@ -535,6 +551,13 @@ export class Store {
     if (!projects.length) return [];
     const roots = projects.map(({ root }) => root);
     const heads = headsFor(this.db, roots);
+    for (const { project, id, expiresAt } of pendingCruiseApprovals(this.db)) {
+      const head = heads.get(String(project))?.find((run) => run.id === id && run.cruising);
+      if (head) {
+        head.awaitingApproval = true;
+        head.approvalExpiresAt ??= Number(expiresAt);
+      }
+    }
     const drafts = draftsFor(this.db, roots);
     return projects.map(({ root, cwd }) => ({
       root,
@@ -635,7 +658,7 @@ export class Store {
     const settings = this.chatSettings(chat);
     if (settings?.archived) throw new Error(t("请先恢复已归档的会话。"));
     const latest = this.conversation(project, chat, 1)[0];
-    if (latest && continuable(latest, from) && (!parent || parent === from)) return;
+    if (latest && continuable(latest, from) && (!parent || parent === from)) return latest;
     if (
       !latest &&
       from === chat &&
@@ -886,6 +909,35 @@ export class Store {
     const run = this.readRuns("WHERE id = ?", id)[0];
     if (!run) throw new Error("Run not found: " + id);
     return run;
+  }
+
+  openLive(run: Run, attemptId: string, agent: AgentId, role: LiveRole, signal?: AbortSignal) {
+    return this.transaction(() => openLive(this.db, run, attemptId, agent, role, signal));
+  }
+
+  cruiseLive(run: RunView, identify: Parameters<typeof readLive>[2]) {
+    return readLive(this.db, run, identify);
+  }
+
+  cruiseApproval(project: string) {
+    return pendingCruiseApprovals(this.db).find((row) => row.project === project)?.cruise as
+      string | undefined;
+  }
+
+  steerTask(project: string, value: unknown) {
+    const input = guidance.parse(value);
+    this.transaction(() => {
+      const run = this.describe(input.runId);
+      if (run.autopilot) throw new Error(t("请在巡航历程中补充要求。"));
+      intervene(this.db, project, run, input);
+    });
+  }
+
+  interveneCruise(project: string, value: unknown) {
+    const input = intervention.parse(value);
+    this.transaction(() =>
+      intervene(this.db, project, this.latestCruiseRun(input.cruiseId), input),
+    );
   }
 
   inbox(cruise: string) {
@@ -1164,6 +1216,12 @@ export class Store {
         run.phase = "review";
       }
       this.confirmStop(run, workspace, acknowledge);
+      if (run.options.intent === "deliver")
+        this.requireContinuation(
+          run.initial.worktree?.project ?? run.root,
+          run.conversation?.id ?? id,
+          id,
+        );
       if (run.autopilot?.journey) {
         delete run.autopilot.journey.stoppedAt;
         cruiseEvent(run, "resume");

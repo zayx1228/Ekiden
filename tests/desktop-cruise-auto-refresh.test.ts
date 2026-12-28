@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFakeDocument } from "./helpers/fake-dom.js";
+import * as sheet from "../src/desktop/sheet.js";
+import { mountCruiseRecovery } from "../src/desktop/cruise-recovery-view.js";
 
 import {
   cruise,
@@ -48,6 +51,82 @@ describe("cruise dialog auto refresh", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("can jump to an active cruise during a list filter and return without stale rows", async () => {
+    const fake = createFakeApi();
+    const controller = new CruiseDialogController(fake.api);
+    controller.open(false);
+    nextCruise(fake).resolve(page(0, [cruise("old", "old")]));
+    await flush();
+    controller.applyListFilter(["blocked"]);
+    const stale = nextCruise(fake);
+    controller.openHistory("active", true);
+    nextHistory(fake).resolve(historyPage("active", 0, []));
+    await flush();
+    controller.backToList();
+    expect(controller.snapshot().state.list.statuses).toEqual(["blocked"]);
+    expect(controller.snapshot().cruises).toEqual([]);
+    nextCruise(fake).resolve(page(0, [cruise("new", "new", "blocked")]));
+    stale.resolve(page(0, []));
+    await flush();
+    expect(controller.snapshot().cruises[0]?.cruiseId).toBe("new");
+    controller.close();
+  });
+
+  it("keeps live controls during filtering, then separates stop confirmation from resuming", async () => {
+    const fake = createFakeApi();
+    const controller = new CruiseDialogController(fake.api);
+    const current = cruise("relay", "latest", "running", { canCancel: true });
+    controller.open(false, "relay");
+    const empty = historyPage("relay", 0, []);
+    nextHistory(fake).resolve({ ...empty, current });
+    await flush();
+    controller.setHistoryOnlyWithCommit(true);
+    expect(controller.snapshot().state.history?.current?.canCancel).toBe(true);
+    const stopped = cruise("relay", "latest", "blocked", { locked: true });
+    nextHistory(fake).resolve({ ...empty, current: stopped });
+    await flush();
+    const { elements } = installFakeDocument([
+      "cruise-resume-card",
+      "cruise-resume",
+      "cruise-resume-stage",
+      "cruise-resume-hint",
+      "cruise-stop-error",
+    ]);
+    const api = { acknowledge: vi.fn(), resumeCruise: vi.fn() };
+    const show = mountCruiseRecovery(
+      elements.get("cruise-resume-card")! as unknown as HTMLElement,
+      api,
+      controller,
+    );
+    const click = elements.get("cruise-resume")!.onclick!;
+    const confirm = vi.spyOn(sheet, "confirmAction").mockResolvedValue(true);
+    show(stopped);
+    click();
+    await flush();
+    expect(api.acknowledge).toHaveBeenCalledExactlyOnceWith("latest");
+    expect(api.resumeCruise).not.toHaveBeenCalled();
+    const ready = cruise("relay", "latest", "blocked", { resumeVersion: 2 });
+    nextHistory(fake).resolve({ ...empty, current: ready });
+    await flush();
+    show(ready);
+    const decision = Promise.withResolvers<boolean>();
+    confirm.mockReturnValueOnce(decision.promise);
+    click();
+    controller.refreshHistory();
+    const updated = { ...ready, resumeVersion: 3 };
+    nextHistory(fake).resolve({ ...empty, current: updated });
+    await flush();
+    decision.resolve(true);
+    await flush();
+    expect(api.resumeCruise).not.toHaveBeenCalled();
+    show(updated);
+    click();
+    await flush();
+    expect(api.resumeCruise).toHaveBeenCalledExactlyOnceWith({ runId: "latest", cancelVersion: 3 });
+    controller.close();
   });
 
   it("keeps the newest handoff on return to the list and stops following on close", async () => {

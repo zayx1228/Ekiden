@@ -1,6 +1,163 @@
 /** Only application-authored strings belong here. Values supplied by users,
  * files, providers and command output are never used as translation keys. */
 export const english = {
+  "上轮讨论请求（请核对哪些限制仍适用于实施）":
+    "Previous discussion request (check which constraints still apply to implementation)",
+  首选分工: "Preferred roles",
+  自动选择实施者: "Auto-assign",
+  另开草稿: "New draft",
+  允许候补: "Allow fallback",
+  不换人: "Keep agent",
+  只读讨论: "Read-only",
+  "由一位 Agent 只读分析，不委派。允许候补时，首选不可用可由其他 Agent 接手。":
+    "One agent answers without editing or delegating. Allow fallback to use another agent if your first choice is unavailable.",
+  "在这里开始新一轮？": "Start a new turn here?",
+  "发送后，原任务将无法从检查点继续。要保留进度，请取消并选择「另开草稿」。":
+    "Sending will prevent the previous task from resuming at its checkpoint. To keep that option, cancel and choose New draft.",
+  发送新消息: "Send new message",
+  "停在「{0}」。继续任务会保留进度，终端命令需重新申请授权。":
+    "Paused at {0}. Resuming keeps your progress. Terminal approvals must be requested again.",
+  协作设置: "Team",
+  "请先移除选区，再把草稿交给巡航。": "Remove the annotation before using this draft for a cruise.",
+  补充目标: "Clarify goal",
+  "已检查工作区并停止残留进程？确认后会采用当前文件作为检查点，任务仍保持暂停。":
+    "Checked the workspace and stopped any remaining processes? Confirming records the current files as the checkpoint and leaves the task paused.",
+  "单项任务不支持轻任务或限定接收人的交接。请在项目会话中单独填写目标。":
+    "Start a separate project task. Quick tasks and handoffs to a single recipient cannot be used here.",
+  "这次执行已结束或已换人，请核对接收者。":
+    "The recipient changed or the turn ended. Check who is working now.",
+  "请独立复核以上方案与现有改动，按风险列出问题和验证建议。":
+    "Independently review the proposal and current changes. List concerns in order of risk and suggest checks.",
+  "工作区已变化，请重新核对改动。未记录本次验收。":
+    "The workspace changed. Review the changes again. Acceptance was not recorded.",
+  "圈改仅限当前对话。请先移除选区再启动单项任务。":
+    "Remove the marked selection first. Annotations stay in this conversation.",
+  "单项任务需要独立审查，请先确认分工。":
+    "A single task includes independent review. Confirm the roles first.",
+  "请重新核对本次任务的项目检查命令和运行目录。":
+    "Check the commands and working directory for this task again.",
+  "请在巡航历程中从最近的检查点继续。": "Continue from the latest checkpoint in the cruise report.",
+  需要调整: "Request changes",
+  "这趟巡航的状态已变化，请刷新后核对。":
+    "The cruise status changed. Refresh to check its progress.",
+  "分支或文件已变化，请检查工作区。原检查点已保留。":
+    "The branch or files changed. Inspect the workspace. The original checkpoint is intact.",
+  "未能恢复巡航，请核对工作区、运行状态和原截止时间。":
+    "Could not resume. Check the workspace, running processes and original deadline.",
+  这趟没有进入实施: "Implementation never started",
+  "审查通过，没有新提交": "Review passed without a new commit",
+  "没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。":
+    "No actionable step was selected. The goal is unconfirmed. Add an example or acceptance criteria.",
+  未进入实施: "No implementation",
+  已交付: "Delivered",
+  下一轮: "Next round",
+  验证: "Verification",
+  "请先检查工作区并停止残留进程。确认后仍会保持暂停。":
+    "Check the workspace and stop any remaining processes first. Confirming keeps this task paused.",
+  "第 {0} 轮 · {1}": "Round {0} · {1}",
+  "保留已有进度和原截止时间。临时授权不会沿用。":
+    "Keep completed work and the original deadline. Temporary permissions expire.",
+  "正在检查…": "Checking…",
+  从检查点继续: "Resume from checkpoint",
+  "将按原任务和团队继续巡航。通过独立审查后可在本机提交，到点仅完成正在进行的这一轮。":
+    "Continue the same task with the original team. Approved changes may be committed locally. At the deadline only the active round can finish.",
+  "额度已用完。恢复后可在巡航历程里检查进度。":
+    "Quota exhausted. Check the cruise report when quota returns.",
+  "请求过于频繁。请稍后检查巡航历程。": "Rate limited. Check the cruise report later.",
+  "请检查权限和审批记录。临时授权不会沿用。":
+    "Check permissions and approval history. Temporary permissions expire.",
+  "本轮超时，请在巡航历程里核对停止状态。":
+    "This round timed out. Check its stop status in the cruise report.",
+  "请查看巡航历程，确认任务已停止后再决定是否恢复。":
+    "Check the cruise report and confirm the task stopped before resuming.",
+  当前巡航: "Active cruise",
+  截止后交付: "Delivered after deadline",
+  截止前交付: "Delivered by deadline",
+  回放本轮: "Replay round",
+  "允许本次任务运行这些检查？": "Allow these checks for this task?",
+  "实施、修复或复审后可能重复运行。请核对命令和目录。":
+    "Checks may repeat after implementation, repairs or review. Verify the commands and directory.",
+  允许并开始: "Allow and start",
+  自动分工: "Auto team",
+  允许委派: "Allow delegation",
+  自动选一位: "Pick one",
+  只用这一位: "Only this agent",
+  开始单项任务: "Start task",
+  "起草下一条消息，当前任务结束后可发送": "Draft a follow-up to send after this task",
+  描述要交付的改动与验收条件: "Describe the change and how to verify it",
+  "想先讨论什么？": "What would you like to discuss?",
+  "只用 {0}": "Only {0}",
+  "{0} 牵头": "Led by {0}",
+  实施者: "Implementer",
+  "本次按角色分工。指定的 Agent 只负责实施，审查保持独立。":
+    "The selected agent handles implementation. Review runs separately.",
+  "对话按任务选择团队成员，单项任务和巡航按角色分工。":
+    "Chat selects a team member by task. Single tasks and cruises use the assigned roles.",
+  "请先处理当前的交接或选区，再创建单项任务。":
+    "Finish the handoff or remove the selection before starting a single task.",
+  "任务过长，请先精简草稿。": "Shorten the draft before continuing.",
+  "请在输入框里补充要实施的目标。": "Add the implementation goal in the composer.",
+  "请根据下方方案实施，经检查和独立审查后停下。保留原有约束。":
+    "Implement the proposal below, preserving the original constraints. Stop after checks and independent review.",
+  等待授权: "Needs approval",
+  查看所有项目的任务: "View tasks across projects",
+  核对停止状态: "Check stop status",
+  待验收: "Ready for review",
+  巡航中: "Cruising",
+  查看成果: "See results",
+  查看巡航报告: "View cruise report",
+  回到上次任务: "Return to last task",
+  "只读讨论，不修改文件。": "Read-only discussion. Files stay unchanged.",
+  "仅发送当前草稿，独立审查后停下，不提交。":
+    "Only this draft is sent. Independent review, no commit.",
+  "未带入上文，独立审查后停下，不提交。":
+    "Previous messages excluded. Independent review, no commit.",
+  引用上条方案: "Use previous plan",
+  "已引用方案 · 查看与编辑": "Plan included · View and edit",
+  "已引用原要求 · 查看与编辑": "Original request included · View and edit",
+  编辑引用: "Edit reference",
+  移除引用: "Remove reference",
+  "还需要调整哪里？": "What needs to change?",
+  "补充要求（可选）": "Additional requirements (optional)",
+  "「只做这一件」里还有一份引用。请先核对或移除它。":
+    "Check or remove the existing reference in One task first.",
+  已验收: "Accepted",
+  仅人工验收: "Accept manually",
+  确认验收: "Accept result",
+  "撤回这次验收反馈，保留文件和提交。":
+    "Withdraw acceptance feedback and keep the files and commits.",
+  "记录对这个版本的采纳，用于本机分工建议。不会提交或推送。":
+    "Accept this version for local routing suggestions. This does not commit or push.",
+  预览当前版本: "Preview current version",
+  已验收完成时的版本: "Accepted the version at completion",
+  待你验收: "Ready for your review",
+  未检测到新的工作区改动: "No new workspace changes detected",
+  本地提交发生变化: "Local commit changed",
+  "结束时有 {0} 项未提交改动": "{0} uncommitted changes at completion",
+  "开始时已有改动，请逐项核对": "The workspace already had changes. Check each file.",
+  "{0} 实施": "Implemented by {0}",
+  未记录实施完成: "No completed implementation recorded",
+  "{0} 审查通过": "Review passed by {0}",
+  审查未完成: "Review incomplete",
+  查看当前改动: "View current changes",
+  实施与审查记录: "Implementation and review",
+  项目检查: "Project checks",
+  按方案实施: "Implement plan",
+  只读复核: "Read-only review",
+  选择接手者: "Choose recipient",
+  "请在巡航历程中补充要求。": "Send guidance in the cruise report.",
+  查看巡航: "View cruise",
+  工作方式: "Task mode",
+  "对话、改动和日常协作": "Chat, edit and collaborate",
+  日常协作: "Chat & edit",
+  "只读分析，不修改文件": "Discuss without changing files",
+  先聊聊: "Discuss",
+  "规划、实施、检查与独立审查": "Plan, implement, check and review independently",
+  只做这一件: "One task",
+  用当前草稿新建巡航: "Plan a cruise with this draft",
+  继续处理: "Pick up where you left off",
+  "关闭窗口不会停止巡航。继续前会核对原分支、文件和检查点。":
+    "Closing this window leaves the cruise running. Resuming checks the original branch, files and checkpoint.",
   "请选择一项。": "Choose an option.",
   "请填写此项。": "Fill in this field.",
   "请检查输入的内容。": "Check the value you entered.",
@@ -1198,6 +1355,40 @@ export const english = {
   自定义巡航时长: "Custom duration",
   "自定义，如 90m": "Custom, e.g. 90m",
   疯跑模式: "Mad Run",
+  实时协作: "Live collaboration",
+  "重新开启上次的{0}（可能增加用量）": "Turn {0} back on (may increase usage)",
+  "本趟允许 Agent 并行分析和互发消息，可能增加模型用量。请留意巡航页的命令授权请求。":
+    "Let agents analyze in parallel and exchange messages on this cruise. This can increase model usage. Watch the cruise for command requests.",
+  本轮协作: "Live team",
+  暂停发送: "Paused",
+  附给本轮审查: "Share with this round’s reviewer",
+  "送达后记入本轮，供审查者核对，可能跨服务商。不会授权命令。":
+    "Once delivered, this message is saved for review, possibly by another provider. It grants no command access.",
+  待授权: "Approval",
+  巡航命令待授权: "A cruise command needs your approval",
+  协调中: "Coordinating",
+  只读分析: "Inspecting",
+  "发给 {0}，仅本次执行有效": "Send to {0} for this turn only",
+  "选择正在工作的 Agent，发送即时消息": "Choose an active agent to message",
+  "此 Agent 暂不接收即时消息": "This agent is not accepting live messages",
+  "请将消息缩短至 {0} 个字符以内。": "Shorten your message to {0} characters or fewer.",
+  "消息不授予执行命令的权限。": "Messages cannot authorize commands.",
+  "未发送的消息 · {0}": "Unsent messages · {0}",
+  移除草稿: "Remove draft",
+  "已提交，等待送达。": "Submitted, awaiting delivery.",
+  "未能确认送达 · {0}": "Delivery unconfirmed · {0}",
+  "你 → {0}": "You → {0}",
+  "{0} → 协调者": "{0} → Lead",
+  "协调者 → {0}": "Lead → {0}",
+  "当前回合已变化，请刷新巡航进展。": "This turn has changed. Refresh the cruise.",
+  "上一条消息仍在发送。": "The last message is still being sent.",
+  "{0} 等待命令授权": "{0} needs command approval",
+  "请核对完整命令和工作目录。命令可能在沙箱外运行。":
+    "Check the full command and working directory. It may run outside the sandbox.",
+  "{0} 秒后自动拒绝": "Auto-deny in {0}s",
+  "已提交授权决定。": "Decision submitted.",
+  "请在下方确认或拒绝。超时后会自动拒绝。":
+    "Allow or deny the command below. It will be denied if time runs out.",
   "断线后重试，验证失败时接力修复。额度用尽时等待恢复。":
     "Retry after disconnects, hand off failed checks for repair and wait for quota to recover.",
   分工与模型: "Roles and models",
@@ -1335,7 +1526,6 @@ export const english = {
   " 截止，届时只收尾，不再开新轮。": ". The current round can finish after the deadline.",
   "请展开分工与模型，选择可用的 Agent。": "Open Roles and models to choose an available agent.",
   "请展开分工与模型，核对模型状态。": "Open Roles and models to check model availability.",
-  "工作区已检查。": "Workspace checked.",
   "正在启动…": "Starting…",
   开始疯跑: "Start Mad Run",
   "正在检查项目…": "Checking project…",

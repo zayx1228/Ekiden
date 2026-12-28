@@ -22,7 +22,10 @@ import {
   suggestionPrompt,
 } from "./next-steps.js";
 import type { CompletedObjective, RepairObservation, Run } from "./run.js";
+import { reviewVerdict } from "./run-status.js";
 import { gitBranchState, snapshot } from "./workspace.js";
+
+export { reviewVerdict };
 
 export const AUTOPILOT_CONSTRAINTS =
   "Follow the project's own conventions and AGENTS.md within the assigned scope. Preserve user changes. " +
@@ -315,6 +318,8 @@ export async function evaluationPrompt(
       : "Choose at most one independently reviewable improvement. Address the highest-impact demonstrated problem at its root. Prefer removing unnecessary work or rules.",
     'Return {"subtasks":[]} when work is complete, evidence is insufficient, an issue appears incidental or the benefit does not justify the complexity. Do not invent work.',
     'Otherwise return only JSON: {"subtasks":[{"id":"1","objective":"...","dependencies":[],"acceptanceCriteria":["observable outcome"]}]}.',
+    run.options.collaboration === "auto" &&
+      "Keep all required steps in the writer objective and preserve explicit user acceptance criteria. For additional criteria use independently observable results. Reviewers receive files, checks, approval evidence, activity counts and explicitly shared guidance. Do not add requirements to reconstruct private exchanges or individual tool calls.",
     AUTOPILOT_CONSTRAINTS,
     instructionPrompt(run),
     suggestionPrompt(run),
@@ -381,19 +386,6 @@ export function selectImprovement(
 
 /** Persisted verbatim. Only this exact diagnosis can be reused as a review hint. */
 export const invalidReviewReason = "Review returned no standalone PASS or BLOCK verdict";
-
-/** The reviewer's first standalone line decides a round. Workflow review and
- * the commit gate share this parser so a stored PASS cannot drift from a
- * displayed verdict. */
-export function reviewVerdict(answer: string | undefined): "PASS" | "BLOCK" | undefined {
-  const first = answer
-    ?.replace(/^\uFEFF/, "")
-    .trimStart()
-    .split(/\r?\n/, 1)[0]
-    ?.trim()
-    .toUpperCase();
-  return first === "PASS" || first === "BLOCK" ? first : undefined;
-}
 
 /** The review must cover the actual edit. Only an executed command suite can
  * supply a verified fingerprint. Agent-directed work keeps the two distinct. */

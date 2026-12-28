@@ -332,6 +332,8 @@ export function afterEdit(
     }
     if (first === "RUN_CHECKS" && run.options.config.testCommands?.length) {
       run.autopilot.projectChecks = true;
+      if (run.autopilot.collaborationEvidence)
+        run.autopilot.collaborationEvidence.requestedProjectChecks = true;
       task.result = run.implementation = run
         .implementation!.trimStart()
         .replace(/^RUN_CHECKS\s*/, "");

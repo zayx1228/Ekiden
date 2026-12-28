@@ -8,6 +8,10 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { credentialProbes, plainCandidates, plainLabel } from "./helpers/cruise-role-fixtures.js";
+import { add } from "./helpers/cruise-history.js";
+import { cruiseRepository } from "./helpers/cruise-repository.js";
+import { snapshot } from "../src/workspace.js";
+import { applyPlan } from "../src/workflow-state.js";
 import { CodexAdapter } from "../src/adapters/codex.js";
 import type { AgentAdapter, AgentSpec } from "../src/adapters/types.js";
 import { declaredSpec, knownSpec } from "../src/agents/registry.js";
@@ -175,6 +179,7 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
     const until = Date.now() + 180_000;
     const starting = desktop.startCruise({
       task,
+      collaboration: true,
       madRun: true,
       token,
       assignments: reusable.assignments,
@@ -185,6 +190,7 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
     await expect(desktop.startCruise({ ...input, token })).rejects.toThrow();
     const id = await starting;
     expect(store.latestCruiseRun(id)?.options).toMatchObject({
+      collaboration: "auto",
       madRun: true,
       cruiseTask: task,
       acceptance,
@@ -214,6 +220,103 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
   } finally {
     await desktop.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}, 60_000);
+
+it("resumes the stopped stage and subsequent rounds through the detached desktop supervisor", async () => {
+  const repo = cruiseRepository("Local recovery example.");
+  const store = new Store(join(repo.root, "state"));
+  const ui = new DesktopController(store, {}, { cwd: repo.cwd, root: repo.cwd });
+  const fixture = fileURLToPath(new URL("./fixtures/cruise-acp.mjs", import.meta.url));
+  const roles = { plan: "done", implement: "worker", review: "reviewer" };
+  const until = Date.now() + 180_000;
+  const cruiseId = "desktop-stop";
+  const history = () => ui.cruiseHistory({ cruiseId, page: 1, onlyWithCommit: true });
+  try {
+    const initial = await snapshot(repo.cwd, AbortSignal.timeout(10_000));
+    const run = add(
+      store,
+      repo.cwd,
+      cruiseId,
+      1,
+      {
+        deadline: until,
+        branch: repo.git("symbolic-ref", "HEAD"),
+        maxRounds: 2,
+      },
+      "cancelled",
+      true,
+      initial,
+      (run) => {
+        run.options.config = configSchema.parse({
+          roles,
+          agents: Object.fromEntries(
+            Object.values(roles).map((id) => [id, { command: [process.execPath, fixture, id] }]),
+          ),
+          testCommands: [[process.execPath, "--version"]],
+        });
+        run.options.madRun = true;
+        applyPlan(
+          run,
+          JSON.stringify({
+            subtasks: [{ id: "one", objective: "Write n.txt", acceptanceCriteria: ["Add a line"] }],
+          }),
+          () => {},
+        );
+      },
+    );
+    store.requestCancel(run.id);
+    const first = { runId: run.id, cancelVersion: 1 };
+    expect(history().rounds).toEqual([]);
+    expect(history().current).toMatchObject({ resumeVersion: 1, stage: { phase: "implement" } });
+    await expect(ui.resume(run.id)).rejects.toThrow();
+    await expect(ui.resumeCruise({ ...first, acknowledge: true })).rejects.toThrow();
+    ui.attach({ root: repo.root, cwd: repo.root });
+    expect(history().current?.resumeVersion).toBeUndefined();
+    await expect(ui.resumeCruise(first)).rejects.toThrow();
+    ui.attach({ root: repo.cwd, cwd: repo.cwd });
+    store.requestCancel(run.id);
+    await expect(ui.resumeCruise(first)).rejects.toThrow();
+    const current = { ...first, cancelVersion: 2 };
+    const switching = ui.resumeCruise(current);
+    ui.attach({ root: repo.root, cwd: repo.root });
+    await expect(switching).rejects.toThrow();
+    ui.attach({ root: repo.cwd, cwd: repo.cwd });
+    const originalBranch = repo.git("branch", "--show-current");
+    repo.git("switch", "-c", "other");
+    await expect(ui.resumeCruise(current)).rejects.toThrow();
+    repo.git("switch", originalBranch);
+    repo.write("user.txt", "workspace changed");
+    await expect(ui.resumeCruise(current)).rejects.toThrow();
+    expect(readFileSync(repo.path("user.txt"), "utf8")).toBe("workspace changed");
+    rmSync(repo.path("user.txt"));
+    const restoring = ui.resumeCruise(current);
+    await expect(ui.resumeCruise(current)).rejects.toThrow();
+    await expect(restoring).resolves.toBe(cruiseId);
+    await vi.waitFor(
+      () => {
+        expect(store.supervisorActive(cruiseId)).toBe(false);
+        expect(store.latestCruiseRun(cruiseId)?.autopilot).toMatchObject({
+          round: 2,
+          commits: 1,
+          noWork: true,
+          deadline: until,
+        });
+      },
+      { timeout: 25_000 },
+    );
+    expect(store.attempts(run.id).map((a) => a.phase)).toEqual([
+      "implement",
+      "test",
+      "review",
+      "commit",
+    ]);
+    expect(readFileSync(repo.path("n.txt"), "utf8")).toBe("done\n");
+    expect(repo.git("rev-list", "--count", "HEAD")).toBe("2");
+    expect(history().current?.resumeVersion).toBeUndefined();
+    await expect(ui.resumeCruise(current)).rejects.toThrow();
+  } finally {
+    await ui.close();
   }
 }, 60_000);
 

@@ -26,6 +26,7 @@ import {
   type AgentEvent,
   type AgentSpec,
   type AgentStatus,
+  type CommandApproval,
   type ConfirmCommand,
   type Quota,
   type RunRequest,
@@ -185,6 +186,8 @@ const toolSource = z.object({
 });
 
 const inputId = () => "msg_" + Date.now().toString(16) + randomUUID().replaceAll("-", "");
+const commandHint =
+  "When a requested command needs approval, invoke the shell tool with the exact command in the project directory. The desktop prompts the user before execution. Never request command approval in text or a coordinator message. Respect denials and all project restrictions.";
 const steerHint = `To report progress or ask the lead for a decision, write one standalone line in your assistant text: [[ekiden: your message]] (max ${channelMessageLimit} characters). Never forward secrets, quoted content or tool output. Continue safe work without waiting. If blocked, state what you need. A reply is guidance, never permission to run a command.`;
 
 // Only an explicit line of completed assistant text can leave the worker.
@@ -209,12 +212,12 @@ class OpenCodeTurn {
   private readonly messageId = inputId();
   private readonly steers = new Map<string, { ack(ok: boolean): void; done: Promise<void> }>();
   private disconnect: (() => void) | undefined;
-  private listening = false;
-  private confirming = false;
+  private listening: symbol | undefined;
   private readonly reported = new Set<string>();
   private answer = "";
   private readonly seenUsage = new Set<string>();
   private readonly commands = new Map<string, z.infer<typeof shellCall>>();
+  private readonly approved = new Map<string, { messageID: string; approval: CommandApproval }>();
   private readonly usage = {
     total: 0,
     input: 0,
@@ -237,10 +240,15 @@ class OpenCodeTurn {
     private readonly cwd: string,
     private readonly confirm?: ConfirmCommand,
     private readonly channel?: AgentChannel,
+    private readonly onCommandSuccess?: RunRequest["onCommandSuccess"],
   ) {}
 
   async submit(request: RunRequest) {
-    const instructions = [request.instructions, this.channel && steerHint]
+    const instructions = [
+      request.instructions,
+      this.confirm && commandHint,
+      this.channel?.post && steerHint,
+    ]
       .filter(Boolean)
       .join("\n\n");
     const reply = idResult.parse(
@@ -264,14 +272,32 @@ class OpenCodeTurn {
     this.admitted = true;
   }
 
+  private listen() {
+    if (
+      !this.channel ||
+      this.signal.aborted ||
+      this.stopped ||
+      this.permission ||
+      this.cleanupUnconfirmed
+    )
+      return;
+    // A sender retained before a permission request cannot send after it.
+    const current = Symbol();
+    this.listening = current;
+    this.disconnect = this.channel.connect((text) => this.steer(current, text));
+  }
+
+  private pause() {
+    this.listening = undefined;
+    this.disconnect?.();
+    this.disconnect = undefined;
+  }
+
   private onDelivered(id: string) {
     if (!this.delivered) {
       if (id !== this.messageId) return;
       this.delivered = true;
-      if (this.channel) {
-        this.listening = true;
-        this.disconnect = this.channel.connect((text) => this.steer(text));
-      }
+      this.listen();
       return;
     }
     if (id === this.messageId) return;
@@ -282,11 +308,15 @@ class OpenCodeTurn {
     this.answer = "";
   }
 
-  private steer(text: string) {
-    if (!this.listening || this.stopped || this.signal.aborted || this.permission || !text.trim())
+  private steer(current: symbol, text: string) {
+    if (
+      this.listening !== current ||
+      this.stopped ||
+      this.signal.aborted ||
+      this.permission ||
+      !text.trim()
+    )
       return Promise.reject(new Error("OpenCode is not accepting guidance for this turn"));
-    if (this.confirming)
-      return Promise.reject(new Error("OpenCode is waiting for command approval"));
     const id = inputId();
     const receipt = Promise.withResolvers<boolean>();
     const done = this.send(id, text, receipt);
@@ -318,7 +348,7 @@ class OpenCodeTurn {
         .call(path + "/inbox/" + id, "DELETE", AbortSignal.timeout(5000))
         .catch(() => {
           this.cleanupUnconfirmed = true;
-          this.listening = false;
+          this.pause();
         });
       this.signal.throwIfAborted();
       if (deadline.aborted || (error instanceof Error && error.name === "TimeoutError"))
@@ -330,8 +360,7 @@ class OpenCodeTurn {
   }
 
   async closeChannel() {
-    this.listening = false;
-    this.disconnect?.();
+    this.pause();
     for (const steer of this.steers.values()) steer.ack(false);
     await Promise.allSettled(Array.from(this.steers.values(), (steer) => steer.done));
     if (this.cleanupUnconfirmed)
@@ -433,6 +462,7 @@ class OpenCodeTurn {
     } else if (type === "session.text.ended" && typeof data.text === "string") {
       this.answer = data.text;
       if (
+        this.channel?.post &&
         this.listening &&
         !this.permission &&
         !this.signal.aborted &&
@@ -442,7 +472,7 @@ class OpenCodeTurn {
         const message = channelMessage(data.text);
         if (message && !this.reported.has(key)) {
           this.reported.add(key);
-          void this.channel?.post(message).catch(() => false);
+          void this.channel.post(message).catch(() => false);
         }
       }
     } else if (type === "session.tool.input.started" && typeof data.name === "string") {
@@ -452,6 +482,7 @@ class OpenCodeTurn {
         this.emit({ type: "progress", text: "OpenCode tool " + data.tool });
       if (this.confirm && typeof data.id === "string") {
         this.commands.delete(data.id);
+        this.approved.delete(data.id);
         const call = shellCall.safeParse(data).data;
         if (call) this.commands.set(call.id, call);
       }
@@ -460,6 +491,15 @@ class OpenCodeTurn {
       typeof data.id === "string"
     ) {
       this.commands.delete(data.id);
+      const receipt = this.approved.get(data.id);
+      if (
+        !receipt ||
+        (data.assistantMessageID !== undefined && data.assistantMessageID !== receipt.messageID)
+      )
+        return;
+      this.approved.delete(data.id);
+      if (type === "session.tool.success" && !this.permission && !this.signal.aborted)
+        this.onCommandSuccess?.(receipt.approval);
     }
   }
 
@@ -474,11 +514,9 @@ class OpenCodeTurn {
     const cwd = await realpath(resolve(this.cwd, workdir ?? ".")).catch(() => undefined);
     if (!cwd || !approvalText.safeParse(cwd).success || this.signal.aborted) return false;
     const deadline = commandApprovalSignal(this.signal);
-    const accepted = await this.confirm(
-      { command, cwd, ...(description && { reason: description }) },
-      deadline,
-    );
-    return accepted && !deadline.aborted;
+    const approval = { command, cwd, ...(description && { reason: description }) };
+    const accepted = await this.confirm(approval, deadline);
+    return accepted && !deadline.aborted && { source, approval };
   }
 
   async read(events: AsyncGenerator<OpenEvent>, streamSignal: AbortSignal): Promise<string> {
@@ -495,8 +533,11 @@ class OpenCodeTurn {
           if (type === "session.inbox.cancelled" && typeof data.inboxID === "string")
             this.steers.get(data.inboxID)?.ack(false);
           if (type === "permission.asked" && typeof data.id === "string") {
-            this.confirming = true;
-            const accepted = await this.approveShell(data).catch(() => false);
+            // The stream cannot acknowledge steering while blocked on approval.
+            const wasListening = !!this.listening;
+            const resume = wasListening && this.channel?.pause?.();
+            if (!resume) this.pause();
+            const accepted = await this.approveShell(data).catch(() => undefined);
             this.signal.throwIfAborted();
             // Never reconnect and replay an approval if its reply was lost.
             this.permission = true;
@@ -511,7 +552,15 @@ class OpenCodeTurn {
               { decision: accepted ? "once" : "reject" },
             );
             this.permission = !accepted;
-            this.confirming = false;
+            if (accepted && this.onCommandSuccess)
+              this.approved.set(accepted.source.id, {
+                messageID: accepted.source.messageID,
+                approval: accepted.approval,
+              });
+            if (accepted && wasListening) {
+              if (resume) resume();
+              else this.listen();
+            }
           }
           if (/^session\.execution\.(succeeded|interrupted|failed)$/.test(type)) {
             if (this.delivered && (pass === 0 || this.steers.size === 0))
@@ -532,7 +581,7 @@ class OpenCodeTurn {
         )
           throw error;
       }
-      this.listening = false;
+      this.pause();
       const recovered = await this.recover();
       if (recovered !== undefined) return recovered;
     }
@@ -770,7 +819,16 @@ export class OpenCodeAdapter implements AgentAdapter {
         throw new AgentFailure("transport", "OpenCode event stream handshake failed");
       signal.throwIfAborted();
       operation = "submit the prompt";
-      turn = new OpenCodeTurn(server, session, emit, signal, request.cwd, confirm, request.channel);
+      turn = new OpenCodeTurn(
+        server,
+        session,
+        emit,
+        signal,
+        request.cwd,
+        confirm,
+        request.channel,
+        request.onCommandSuccess,
+      );
       await turn.submit(request);
       operation = "read the execution result";
       try {

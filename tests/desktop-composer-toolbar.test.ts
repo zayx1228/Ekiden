@@ -18,6 +18,8 @@ import {
   modelSummary,
   normalizePrimary,
   switchProjectDrafts,
+  taskText,
+  taskNote,
   withRoleChoice,
   type ComposerDraft,
   type ComposerToolbarInput,
@@ -46,6 +48,20 @@ it("applies only the recommended model and drops an incompatible reasoning level
   expect(original.models.codex).toBe("v1");
   expect(original.efforts.codex).toBe("high");
   expect(draft.primary).toBe("auto");
+});
+
+it("includes only the visible delivery reference and keeps the supplement separate", () => {
+  const reference = { kind: "revision", body: "Keep the first draft.\nReview changes." } as const;
+  const note = "Also cover keyboard navigation.";
+  const task = draft({ reference, intent: "deliver" });
+  expect(taskText(task, "")).toBe(reference.body);
+  const full = taskText(task, note);
+  expect(full).toBe(reference.body + "\n\n" + note);
+  expect(taskNote(full, reference.body)).toBe(note);
+  expect(taskNote(reference.body, reference.body)).toBe("");
+  expect(taskNote(reference.body + " extra", reference.body)).toBe(reference.body + " extra");
+  expect(taskText({ ...task, intent: "discuss" }, note)).toBe(note);
+  expect(taskText(blankDraft(), note)).toBe(note);
 });
 
 function testAgent(

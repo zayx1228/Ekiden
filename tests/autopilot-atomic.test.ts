@@ -1,8 +1,12 @@
+import type * as ChildProcess from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { config, plan, signedIn } from "./helpers/cruise-agents.js";
 import { cruiseRepository } from "./helpers/cruise-repository.js";
+import { compileTestCli } from "./helpers/compile-test-cli.js";
 
 import { CodexAdapter } from "../src/adapters/codex.js";
 import type { Adapters } from "../src/adapters/types.js";
@@ -13,6 +17,18 @@ import { snapshot } from "../src/workspace.js";
 import { checkingAgents, type Unregistered } from "./helpers/agents.js";
 
 const adapters = vi.hoisted(() => ({ current: undefined as Adapters | undefined }));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const original = await importOriginal<typeof ChildProcess>();
+  return {
+    ...original,
+    fork: (_entry: string, args: string[], options: object) => {
+      const cli = compileTestCli();
+      onTestFinished(cli.dispose);
+      return original.fork(cli.entry, args, options);
+    },
+  };
+});
 
 vi.mock("../src/runtime.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -83,6 +99,7 @@ function project() {
   return {
     root,
     cwd,
+    write,
     directory,
     branch,
     git,
@@ -130,10 +147,46 @@ async function resumeThroughCli(directory: string, id: string) {
 describe("autopilot cruise metadata in the first insert", () => {
   it("rebuilds the saved Codex account pool on desktop resume without changing the window's adapters", async () => {
     const f = project();
+    // The supervisor runs outside this window. Use the native adapter against
+    // an offline app-server so account reconstruction happens in the worker.
+    vi.stubEnv("EKIDEN_CODEX_BIN", process.execPath);
     vi.stubEnv("CODEX_HOME", f.root);
+    f.write(
+      "app-server",
+      `
+      const home = process.env.CODEX_HOME;
+      const usedPercent = require("node:path").basename(home) === "state" ? 2 : 100;
+      const send = value => console.log(JSON.stringify(value));
+      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+        const { method, id } = JSON.parse(line);
+        if (id == null) return;
+        const reply = result => send({ id, result });
+        if (method === "account/read") return reply({ account: { type: "chatgpt" } });
+        if (method === "account/rateLimits/read") return reply({ rateLimits: { primary: { usedPercent } } });
+        if (method === "model/list") return reply({ data: [{ model: "mock", isDefault: true }] });
+        if (method === "thread/start") return reply({ modelProvider: "openai", model: "mock", thread: { id: "thread" } });
+        if (method !== "turn/start") return reply({});
+        require("node:fs").appendFileSync(require("node:path").join(home, "reviews"), "1");
+        reply({ turn: { id: "review", status: "inProgress" } });
+        send({ method: "item/completed", params: { threadId: "thread", turnId: "review", item: { id: "note", type: "agentMessage", text: "PASS\\nOffline review." } } });
+        send({ method: "turn/completed", params: { threadId: "thread", turn: { id: "review", status: "completed" } } });
+      });
+    `,
+    );
+    f.git("add", "app-server");
+    f.git("commit", "-m", "Fixture server");
     const workspace = await snapshot(f.cwd, AbortSignal.timeout(15_000));
     const opts = options();
-    opts.config.accountPools = { codex: [{ id: "work", home: f.directory }] };
+    const fixture = fileURLToPath(new URL("./fixtures/cruise-acp.mjs", import.meta.url));
+    opts.config = config({
+      roles: { plan: "planner", implement: "worker", review: "codex" },
+      models: {},
+      agents: {
+        planner: { command: [process.execPath, fixture, "planner"] },
+        worker: { command: [process.execPath, fixture, "worker"] },
+      },
+      accountPools: { codex: [{ id: "work", home: f.directory }] },
+    });
     const run = f.store.create(
       f.cwd,
       workspace,
@@ -146,22 +199,21 @@ describe("autopilot cruise metadata in the first insert", () => {
     f.store.release(run);
     f.close();
     const base = { ...f.all(), codex: new CodexAdapter("unused") };
-    vi.spyOn(CodexAdapter.prototype, "probe")
-      .mockResolvedValueOnce({
-        ...signedIn,
-        quota: { status: "exhausted", windows: [] },
-      })
-      .mockResolvedValue(signedIn);
-    const review = vi
-      .spyOn(CodexAdapter.prototype, "run")
-      .mockResolvedValue("PASS\nOffline review.");
+    const review = vi.spyOn(CodexAdapter.prototype, "run");
     const db = new Store(f.directory);
     const ui = new DesktopController(db, base, { root: f.cwd, cwd: f.cwd });
     try {
-      await ui.resume(run.id);
-      await vi.waitFor(() => expect(db.get(run.id).status).toBe("succeeded"), { timeout: 20_000 });
+      await expect(ui.resume(run.id)).rejects.toThrow(/巡航历程|cruise report/);
+      await expect(ui.resumeCruise({ runId: run.id, cancelVersion: 0 })).resolves.toBe(
+        "cruise-atomic",
+      );
+      await vi.waitFor(() => expect(db.supervisorActive("cruise-atomic")).toBe(false), {
+        timeout: 20_000,
+      });
+      expect(db.get(run.id).status).toBe("succeeded");
       expect(db.get(run.id).reviewerSwitch?.to).toBe("codex-work");
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(readFileSync(join(f.directory, "reviews"), "utf8")).toBe("1");
+      expect(review).not.toHaveBeenCalled();
       expect(base).not.toHaveProperty("codex-work");
     } finally {
       await ui.close();

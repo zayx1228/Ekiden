@@ -18,6 +18,8 @@ import {
   roundLabel,
 } from "./cruise-records.js";
 import { mountCruiseInbox } from "./cruise-inbox-view.js";
+import { mountCruiseLive } from "./cruise-live-view.js";
+import { mountCruiseRecovery } from "./cruise-recovery-view.js";
 import { mountDelivery } from "./delivery-view.js";
 import { mountCruiseBrief } from "./cruise-brief-view.js";
 import { mountCruiseScene } from "./cruise-scene.js";
@@ -31,6 +33,7 @@ function optionalElement<T extends HTMLElement = HTMLElement>(id: string): T | n
 
 export interface CruiseMountOptions {
   onOpen?: () => void;
+  draft?: () => CruiseSeed;
   onRead?: (runId: string) => void;
   onClose?: () => void;
   /** Live current-project context; historical cruise records are never used. */
@@ -49,6 +52,7 @@ export interface CruiseDialogHandle {
   workspaceChanged(): void;
   languageChanged(): void;
   updateQuota(reading: QuotaReading | undefined): void;
+  updateApproval(cruiseId: string | undefined, activeId?: string): void;
 }
 
 function showReadError(target: HTMLElement, error: string | undefined, retained: boolean) {
@@ -108,6 +112,8 @@ export function mountCruises(
   const listFilters = bindFilters("cruise");
   const historyFilters = bindFilters("cruise-history");
   const controller = new CruiseDialogController(api, render);
+  const recovery = optionalElement("cruise-resume-card");
+  const showRecovery = recovery && mountCruiseRecovery(recovery, api, controller);
   const deadlineClock = new CruiseDeadlineClock(now);
   let quota: QuotaReading | undefined;
   const scene = optionalElement("cruise-scene") && mountCruiseScene(() => quota);
@@ -124,8 +130,35 @@ export function mountCruises(
   const inbox =
     optionalElement("cruise-inbox") &&
     mountCruiseInbox(api, () => controller.refreshHistory(), planAgain);
+  const liveHost = optionalElement("cruise-live");
+  const live =
+    liveHost && mountCruiseLive(liveHost, api, () => controller.refreshHistory(true), now);
+  const jump = optionalElement<HTMLButtonElement>("cruise-command-jump");
+  const jumpLabel = optionalElement("cruise-jump-label");
+  let approvalCruise: string | undefined;
+  let activeCruise: string | undefined;
+  function showJump() {
+    if (!jump) return;
+    jump.hidden = createOpen || !(approvalCruise || activeCruise);
+    jump.dataset.active = String(!approvalCruise);
+    if (jumpLabel) jumpLabel.textContent = approvalCruise ? t("待授权") : t("当前巡航");
+  }
+  function showCruise(target?: string) {
+    if (!target || createOpen) return;
+    const current = controller.snapshot().state.history?.current;
+    const command = liveHost?.querySelector("pre");
+    if (current?.cruiseId === target) {
+      if (command) {
+        command.scrollIntoView({ block: "center" });
+        command.focus({ preventScroll: true });
+      } else {
+        if (sheet) sheet.scrollTop = 0;
+        controller.refreshHistory(true);
+      }
+    } else openHistory(target, true);
+  }
+  if (jump) jump.onclick = () => showCruise(approvalCruise ?? activeCruise);
   const deliveryHost = optionalElement("cruise-delivery");
-  const delivery = deliveryHost && mountDelivery(deliveryHost, api);
   const brief =
     optionalElement("cruise-brief") &&
     mountCruiseBrief(
@@ -136,6 +169,7 @@ export function mountCruises(
         if (report.currentProject) options.onRead?.(report.runId);
       },
     );
+  const delivery = deliveryHost && mountDelivery(deliveryHost, api, brief?.playRound);
   let stopping: string | undefined;
   const toggles = filterOptions(filter, () => applyFilter());
   const historyToggles = filterOptions(historyFilter, () => applyHistoryFilter());
@@ -184,7 +218,7 @@ export function mountCruises(
     for (const [status, toggle] of historyToggles) toggle.checked = selected.has(status);
   }
 
-  function openCreateView(seed: CruiseSeed = { task: "" }) {
+  function openCreateView(seed: CruiseSeed = options.draft?.() ?? { task: "" }) {
     listScroll = sheet?.scrollTop ?? 0;
     createOpen = true;
     editTeam = !!seed.editTeam;
@@ -227,10 +261,11 @@ export function mountCruises(
   }
 
   function workspaceChanged() {
+    live?.clear();
     inbox?.clear();
     delivery?.clear();
     brief?.clear();
-    if (createOpen) form?.open(options.workspace?.());
+    if (createOpen) form?.open(options.workspace?.(), undefined, true);
   }
 
   function updateList(snapshot: CruiseDialogSnapshot) {
@@ -268,6 +303,7 @@ export function mountCruises(
   }
 
   function renderList(snapshot: CruiseDialogSnapshot) {
+    live?.clear();
     inbox?.clear();
     delivery?.clear();
     brief?.update();
@@ -341,10 +377,11 @@ export function mountCruises(
       stop.disabled = history.loading || stopping === history.cruiseId;
     }
     const current = history.error === undefined ? history.current : undefined;
+    showRecovery?.(current);
     inbox?.update(current, history.cruiseId);
     delivery?.update(latest, options.workspace?.()?.root);
     brief?.update(current, history.cruiseId);
-    const targets = scene?.show(current) ?? [];
+    const targets = [...(scene?.show(current) ?? []), ...(live?.update(current) ?? [])];
     if (dialogVisible) deadlineClock.replace(targets);
     if (technical && latest) {
       element("cruise-history-run").textContent = latest.runId;
@@ -365,6 +402,7 @@ export function mountCruises(
     autoRefresh.checked = snapshot.autoRefresh;
     const history = snapshot.state.history;
     historyRefresh.hidden = createOpen || !history;
+    showJump();
     if (createOpen) {
       deadlineClock.stop();
       scene?.show(undefined);
@@ -389,12 +427,12 @@ export function mountCruises(
     } else renderList(snapshot);
   }
 
-  function openHistory(cruiseId: string) {
-    listScroll = sheet?.scrollTop ?? 0;
+  function openHistory(cruiseId: string, direct = false) {
+    if (!controller.snapshot().state.history) listScroll = sheet?.scrollTop ?? 0;
     historyFilters.reset();
     if (technical) technical.open = false;
     if (stopError) stopError.hidden = true;
-    controller.openHistory(cruiseId);
+    controller.openHistory(cruiseId, direct);
     if (sheet) sheet.scrollTop = 0;
     historyBack.focus?.({ preventScroll: true });
   }
@@ -524,6 +562,7 @@ export function mountCruises(
     };
 
   function hideDeadlineDisplay() {
+    live?.clear();
     inbox?.clear();
     delivery?.clear();
     brief?.clear();
@@ -550,7 +589,7 @@ export function mountCruises(
   };
   const open: CruiseDialogHandle = Object.assign(
     (cruiseId?: string) => {
-      if (dialog.open) return;
+      if (dialog.open) return showCruise(cruiseId);
       hideCreateView();
       for (const toggle of toggles.values()) toggle.checked = false;
       workspaceFilter.value = "";
@@ -577,6 +616,11 @@ export function mountCruises(
         if (createOpen) form?.languageChanged();
         else inbox?.languageChanged();
         render(controller.snapshot());
+      },
+      updateApproval(cruiseId: string | undefined, activeId?: string) {
+        approvalCruise = cruiseId;
+        activeCruise = activeId;
+        showJump();
       },
       updateQuota(reading: QuotaReading | undefined) {
         quota = reading;

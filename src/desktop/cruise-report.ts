@@ -7,6 +7,7 @@ import type { CruiseJourney, Run } from "../run.js";
 import type { Store } from "../store.js";
 import { selectedSuggestion } from "../next-steps.js";
 import { agentLabel, desktopCruiseRound } from "./cruise-detail.js";
+import { certified } from "./delivery.js";
 import type { CruiseBrief, CruiseEvidence, CruiseMilestone, CruiseResult } from "./contracts.js";
 
 function excerpt(raw: unknown, length: number) {
@@ -233,6 +234,7 @@ function participation(store: Store, run: CruiseRun) {
 
 /** Requested explicitly, after the main process has verified project ownership. */
 export function cruiseEvidence(store: Store, run: CruiseRun): CruiseEvidence {
+  const version = certified(run);
   const source = selectedSuggestion(run);
   const summary = excerpt(run.implementation ?? run.subtasks?.[0]?.result, 1600);
   const review = excerpt(run.review, 1600);
@@ -257,6 +259,7 @@ export function cruiseEvidence(store: Store, run: CruiseRun): CruiseEvidence {
       : [],
   );
   return {
+    ...(version && { receipt: { checkpoint: version.commit, feedback: store.feedback(run.id) } }),
     ...(run.ruleChecks && { checksByRule: run.ruleChecks }),
     ...(progress?.length && { progress }),
     criteria,

@@ -117,7 +117,6 @@ export function requestCruiseHistoryPage(
       ...history,
       ...filter,
       page,
-      current: undefined,
       hasNext: false,
       rounds: [],
       loading: true,

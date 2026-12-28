@@ -1,9 +1,12 @@
+import { matchingSpec } from "../agents/registry.js";
 import type { Adapters } from "../adapters/types.js";
 import { accountLabel, historyProvider } from "../accounts.js";
 import { modelSettings } from "../config.js";
 import { reportedTokens, type Run, type RunView, type Attempt } from "../run.js";
+import { reviewVerdict } from "../run-status.js";
 import type { Store } from "../store.js";
 import { safePrediction } from "../predictions.js";
+import { presentable } from "./storyboard.js";
 import type { ConversationPage, RunDetail, RunOutputSnapshot } from "./contracts.js";
 
 function summarize(run: Run, adapters: Adapters) {
@@ -16,6 +19,7 @@ function summarize(run: Run, adapters: Adapters) {
     status,
     phase,
     mode: options.mode,
+    ...(options.intent && { intent: options.intent }),
     conversationId: conversation?.id ?? id,
     conversationTitle: conversation?.title ?? request,
     primary: activeAgent ?? options.agent ?? options.config.coordinator,
@@ -69,7 +73,10 @@ function readPage(
   const page: ConversationPage = {
     ...(recent.length > pageSize && { hasEarlier: true }),
     conversation: turns.map((turn) => {
-      const seen = turn.options.mode === "agent" ? records.get(turn.id)! : [];
+      const seen =
+        turn.options.mode === "agent" || turn.options.intent === "deliver"
+          ? records.get(turn.id)!
+          : [];
       return {
         ...summarize(turn, adapters),
         ...(turn.ruleChecks && { checksByRule: turn.ruleChecks }),
@@ -101,6 +108,35 @@ export function earlierTurns(
   return readPage(store, project, chat, adapters, { before }).page;
 }
 
+/** Manual acceptance never upgrades an unverified run to a tested result. */
+export function taskOutcome(run: RunView): RunDetail["outcome"] {
+  if (run.autopilot || run.options.mode !== "workflow" || run.status === "running") return;
+  const { initial, checkpoint } = run;
+  const verdict = reviewVerdict(run.review);
+  const ready =
+    run.phase === "done" &&
+    !run.locked &&
+    verdict === "PASS" &&
+    ((run.status === "succeeded" &&
+      run.verification === "passed" &&
+      run.verifiedFingerprint === checkpoint.fingerprint) ||
+      (run.status === "unverified" && run.verification === "unverified"));
+  return {
+    changed: initial.fingerprint !== checkpoint.fingerprint,
+    hadChanges: initial.changes.length > 0,
+    headMoved: initial.head !== checkpoint.head,
+    changes: checkpoint.changes.length,
+    previews: checkpoint.changes
+      .filter((entry) => !initial.changes.includes(entry) && !entry.slice(0, 2).includes("D"))
+      .map((entry) => entry.slice(3))
+      .filter(presentable)
+      .slice(0, 4),
+    ...(initial.worktree && { worktree: initial.worktree.root }),
+    verdict,
+    ...(ready && { receipt: { checkpoint: checkpoint.fingerprint } }),
+  };
+}
+
 /** Only project-authorized runs reach here. Batch-read their records and
  * expose display fields only, never native sessions or adapter credentials. */
 export function runDetail(
@@ -117,6 +153,8 @@ export function runDetail(
   const { page, records, activities } = readPage(store, project, id, adapters, { current: run.id });
   const attempts = records.get(run.id)!;
   const tokens = reportedTokens(run, attempts);
+  const outcome = !pending && taskOutcome(run);
+  if (outcome && outcome.receipt) outcome.receipt.feedback = store.feedback(run.id);
   const prediction =
     !pending &&
     run.status === "succeeded" &&
@@ -125,6 +163,7 @@ export function runDetail(
     run.options.mode === "agent" &&
     safePrediction(run.prediction);
   return {
+    ...(outcome && { outcome }),
     ...(prediction && { prediction }),
     ...summarize(run, adapters),
     // Keep the selected revision, including after a rename or removal. Submitting
@@ -140,6 +179,18 @@ export function runDetail(
       light: run.options.light,
       trialReadOnly: !!run.routing?.readOnly || !!run.options.handoff?.readOnly,
     }),
+    ...(!pending &&
+      !run.autopilot &&
+      run.status === "running" && {
+        live: store.cruiseLive(run, (id) => {
+          const provider = historyProvider(run.options.config, id);
+          const spec = adapters[provider]?.spec;
+          return {
+            label: accountLabel(run.options.config, id) ?? spec?.label ?? provider,
+            ...(spec && matchingSpec(provider, spec) && { mark: provider }),
+          };
+        }),
+      }),
     approval: pending ? undefined : approval,
     ...(settings?.title && { conversationTitle: settings.title }),
     ...(settings?.forkAt &&

@@ -10,6 +10,7 @@ import type { DataRequest, DataView } from "../data-references.js";
 import type { LightTask, LightSetup, LightFile, LightRequest } from "../light-task.js";
 import type { TeamRef } from "../teams.js";
 import type { Suggestion } from "../next-steps.js";
+import type { CruiseLive, CruiseIntervention, TaskGuidance } from "../cruise-live.js";
 import type { CruiseInbox, NoteChange, CruiseNote } from "../cruise-inbox.js";
 import type { RelayPreview, Handoff, MountOption, MountSelection } from "../relay.js";
 import type { ExplorerEdit } from "./explorer-files.js";
@@ -41,6 +42,7 @@ import type { RunActivityEntry } from "../run-logs.js";
 import type { MessageMatch } from "../message-search.js";
 import type { WorkspaceLocation } from "../workspace.js";
 
+export type { CruiseLive, CruiseIntervention };
 export type { RunActivityEntry } from "../run-logs.js";
 
 /** The renderer only needs the agent identity, quota title and model controls. */
@@ -55,6 +57,7 @@ export interface DesktopAgent {
 }
 
 export interface DesktopRun {
+  intent?: "discuss" | "deliver";
   accountLabels?: Record<string, string>;
   id: string;
   conversationId: string;
@@ -345,6 +348,9 @@ export interface CruisePreview {
 /** The latest round, with only the additional fields used by the desktop. */
 export interface DesktopCruise extends CruiseListing {
   canCancel?: boolean;
+  /** Present only when the open project can request a checkpoint resume. */
+  resumeVersion?: number;
+  live?: CruiseLive;
   locked?: true;
   inbox?: CruiseInbox & { accepting: boolean };
   /** A small projection of the latest checkpoint, never the entire run or probe. */
@@ -459,6 +465,7 @@ export interface CruiseBrief {
 }
 
 export interface CruiseEvidence {
+  receipt?: AcceptanceReceipt;
   observation?: Pick<Suggestion, "evidence" | "files" | "commit">;
   checksByRule?: RuleCheck[];
   progress?: { agent: string; issue: ProgressIssue; method?: string }[];
@@ -505,7 +512,7 @@ export interface DesktopCruiseRound extends CruiseRoundListing {
 /** One fixed-size page of one cruise's persisted rounds, newest first. */
 export interface CruiseHistoryPage {
   cruiseId: string;
-  /** Only an unfiltered first page can identify the latest round. */
+  /** The open project's controls follow the latest round independently of filters. */
   current?: DesktopCruise;
   /** Zero-based page index the rows belong to. */
   page: number;
@@ -540,6 +547,7 @@ export type UpdateResult =
     };
 
 export interface DesktopSnapshot {
+  cruiseApproval?: string;
   workspace: WorkspaceLocation | null;
   coordinator: AgentId | null;
   /** Registered agents, whatever registry they came from. */
@@ -557,13 +565,30 @@ export interface ConversationPage {
   hasEarlier?: boolean;
 }
 
+/** A completed workflow checkpoint or a certified local cruise commit. */
+export interface AcceptanceReceipt {
+  checkpoint: string;
+  feedback?: Feedback | undefined;
+}
+
 export interface RunDetail extends DesktopRun, ConversationPage {
+  outcome?: {
+    changed: boolean;
+    hadChanges: boolean;
+    headMoved: boolean;
+    changes: number;
+    previews: string[];
+    worktree?: string;
+    verdict?: "PASS" | "BLOCK" | undefined;
+    receipt?: AcceptanceReceipt;
+  };
   prediction?: string;
   fork?: { from: string; source: string; pending: boolean };
   light?: LightTask;
   team?: TeamSelection;
   trialReadOnly?: boolean;
-  approval?: (CommandApproval & { id: string; agent: string }) | undefined;
+  live?: CruiseLive | undefined;
+  approval?: (CommandApproval & { id: string; agent: string; expiresAt: number }) | undefined;
   cwd: string;
   primary: AgentId;
   /** The agent this run actually routed to, never a preference or coordinator fallback. */
@@ -593,6 +618,7 @@ export interface RunDetail extends DesktopRun, ConversationPage {
 export interface DesktopNavigation {
   chat: string | null;
   wasWelcome: boolean;
+  task?: boolean;
 }
 
 export type LoginResult = "completed" | "cancelled" | "timeout" | "failed" | "busy" | "unavailable";
@@ -648,12 +674,14 @@ export interface DesktopApi {
   listTeams(): Promise<TeamSummary[]>;
   editTeam(input: TeamChange): Promise<TeamRef | undefined>;
   teamCatalog(input: { token: string; from?: string }): Promise<TeamCatalog>;
+  steerTask(input: TaskGuidance): Promise<void>;
+  interveneCruise(input: CruiseIntervention): Promise<void>;
   changeCruiseNote(input: NoteChange): Promise<CruiseInbox>;
   relayPreview(input: { from: string; recipient?: string }): Promise<RelayPreview>;
   cruiseEvidence(runId: string): Promise<CruiseEvidence>;
   deliveryWindow(cruiseId: string): Promise<DeliveryWindow>;
   exportDelivery(runId: string): Promise<string | undefined>;
-  protectionSettings(): Promise<{
+  protectionSettings(followUp?: string): Promise<{
     root: string;
     rules: Protection[];
     suite?: { digest: string; commands: string };
@@ -664,7 +692,11 @@ export interface DesktopApi {
     digest?: string;
   }): Promise<Protection[]>;
   agentProfiles(input: { task: string; token?: string }): Promise<ReturnType<typeof buildProfiles>>;
-  resultFeedback(input: { id: string; vote?: Feedback | null }): Promise<Feedback | undefined>;
+  resultFeedback(input: {
+    id: string;
+    vote?: Feedback | null;
+    checkpoint?: string;
+  }): Promise<Feedback | undefined>;
   toolSuggestion(input: string): Promise<Awaited<ReturnType<typeof toolSuggestion>>>;
   editPersonalTool(input: ToolEdit): Promise<PersonalTool | undefined>;
   personalTools(input: string | undefined): Promise<ReturnType<typeof toolHistory>>;
@@ -709,7 +741,7 @@ export interface DesktopApi {
   onSkillsChanged(listener: () => void): () => void;
   chooseWorkspace(): Promise<DesktopSnapshot>;
   createProject(name: string): Promise<DesktopSnapshot>;
-  navigate(input: { root: string; chat?: string }): Promise<void>;
+  navigate(input: { root: string; chat?: string; task?: boolean }): Promise<void>;
   forkChat(input: {
     root: string;
     chat: string;
@@ -731,6 +763,7 @@ export interface DesktopApi {
   cancelAgentLogin(agent: string): Promise<void>;
   onLoginCode(listener: (value: { agent: string; code: string }) => void): () => void;
   prepareCruise(): Promise<CruisePreview>;
+  resumeCruise(input: { runId: string; cancelVersion: number }): Promise<string>;
   cruiseCatalog(input: { token: string; agent: number }): Promise<SelectableModel[]>;
   startCruise(
     input: {
@@ -738,6 +771,7 @@ export interface DesktopApi {
       task: string;
       acceptance?: string;
       madRun: boolean;
+      collaboration?: boolean;
       assignments?: CruiseAssignments;
       mounts?: MountSelection;
     } & ({ duration: string } | { until: number }),
@@ -768,6 +802,9 @@ export interface DesktopApi {
   earlierTurns(input: { root: string; chat: string; before: string }): Promise<ConversationPage>;
   start(input: {
     task: string;
+    intent?: "discuss" | "deliver";
+    /** Project verification commands and relative directory explicitly confirmed for this task. */
+    suiteDigest?: string;
     clips?: { id: string; share: boolean }[];
     primary: PrimaryChoice;
     followUp?: string;

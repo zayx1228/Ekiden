@@ -4,6 +4,9 @@ import type { MountOption, RelayPreview } from "../relay.js";
 
 export interface CruiseSeed {
   task: string;
+  /** Renderer-only draft binding. These fields are never part of the launch request. */
+  draftKey?: string;
+  saveDraft?(text: string): void;
   until?: number;
   duration?: string;
   skills?: MountOption[];
@@ -45,6 +48,32 @@ export function partTitle(key: RelayPart) {
 export function composeRelay(preview: RelayPreview, parts: readonly RelayPart[] = relayParts) {
   return parts
     .flatMap((key) => (preview[key] ? [partTitle(key) + "\n" + preview[key]] : []))
+    .join("\n\n");
+}
+
+/** Only move intact, already visible sentences. Keep ordinary relay, cruise,
+ * and review packets unchanged and never introduce omitted private text. */
+export function composeImplementation(preview: RelayPreview) {
+  const { discussion } = preview;
+  if (!discussion?.length) return composeRelay(preview);
+  const draft = { ...preview };
+  const visible = new Set<string>();
+  for (const key of ["goal", "constraints", "acceptance", "remaining"] as const) {
+    draft[key] = preview[key]
+      .split("\n")
+      .filter((line) => {
+        if (!discussion.includes(line)) return true;
+        visible.add(line);
+        return false;
+      })
+      .join("\n");
+  }
+  if (visible.size !== discussion.length) return composeRelay(preview);
+  return [
+    composeRelay(draft),
+    t("上轮讨论请求（请核对哪些限制仍适用于实施）") + "\n" + discussion.join("\n"),
+  ]
+    .filter(Boolean)
     .join("\n\n");
 }
 

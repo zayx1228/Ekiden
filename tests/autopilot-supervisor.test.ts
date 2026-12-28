@@ -67,6 +67,7 @@ describe("autopilot CLI supervision", () => {
         "--max-rounds",
         "1",
         "--mad-run",
+        "--collaborate",
       ],
       {
         encoding: "utf8",
@@ -83,6 +84,7 @@ describe("autopilot CLI supervision", () => {
     expect(runs).toHaveLength(1);
     const run = runs[0]!;
     expect(result.stdout).toContain("Resuming round 1 · run " + run.id);
+    expect(run.options.collaboration).toBe("auto");
     expect(run.autopilot?.reconnect).toBeUndefined();
     expect(run.autopilot?.commit).toBe(f.git("rev-parse", "HEAD"));
     expect(f.git("rev-list", "--count", "HEAD")).toBe("2");

@@ -1,7 +1,13 @@
 import { outline } from "../src/desktop/relay-preview.js";
 import { expect, it } from "vitest";
-import { composeRelay, cruiseIntent, localMinute } from "../src/desktop/relay-compose.js";
+import {
+  composeImplementation,
+  composeRelay,
+  cruiseIntent,
+  localMinute,
+} from "../src/desktop/relay-compose.js";
 import { previewFixedDeadline } from "../src/desktop/cruise-create.js";
+import { locale, setLanguage } from "../src/i18n.js";
 
 it("keeps a local wall-clock deadline and never starts on a mere time mention", () => {
   const now = new Date(2026, 11, 31, 23, 55, 7).getTime();
@@ -104,4 +110,128 @@ it("keeps interim decisions, withholds discarded or private details and redacts 
   expect(composeRelay(preview)).toContain("New layout saved");
   expect(composeRelay(preview, ["abandoned"])).toContain("方案 B");
   expect(composeRelay(preview, ["personal"])).toContain("Alex");
+});
+
+const emptyTools = { skills: [], missing: 0, fromWorktree: false };
+
+it("uses the actual task as the goal and keeps tool restrictions out of acceptance", () => {
+  const discussion = "先只读讨论，不改文件。";
+  const goal =
+    "为本站制作一张车票，新增 ticket.json，station 和 platform 来自 station.txt，platform 是数字，zone 等我实施时补充。";
+  const rule = "请只给出简短可执行方案和验收要点，不调用终端。";
+  const check = "验证站名与站台号。";
+  const request = discussion + goal + rule;
+  const preview = { ...emptyTools, ...outline([request], "", [check], true) };
+  expect(composeImplementation(preview)).toBe(
+    [
+      "原始目标\n" + goal,
+      "用户约束\n" + rule,
+      "验收条件\n" + check,
+      "上轮讨论请求（请核对哪些限制仍适用于实施）\n" + discussion,
+    ].join("\n\n"),
+  );
+  expect(composeRelay(preview)).toContain(discussion);
+  expect(outline([request], "", [])).not.toHaveProperty("discussion");
+  expect(outline([request], "", [rule], true).acceptance).toBe(rule);
+});
+
+it("keeps the first task after a read-only preface and preserves command limits in a long brief", () => {
+  const goal = "请修复测试页面的崩溃。";
+  const rule = "仅给出验收要点，不调用终端。";
+  const limits = "必须保留翻译。必须支持苹果。必须支持安卓。保留回退。保留设计。";
+  const preview = outline(["先只读讨论，不改文件。" + goal + rule + limits], "", [], true);
+  const draft = composeImplementation({ ...emptyTools, ...preview });
+  expect(draft).toMatch(/^原始目标\n请修复测试页面的崩溃。/);
+  expect(preview.constraints).toContain(rule);
+  expect(preview.constraints).toContain("必须保留翻译。");
+  const required = "Do not use the terminal.";
+  const english = outline(
+    ["Discuss only, do not edit files. " + required + " Fix the test page."],
+    "",
+    [required],
+    true,
+  );
+  expect(english.acceptance).toBe(required);
+  expect(composeImplementation({ ...emptyTools, ...english })).toMatch(
+    /^原始目标\nFix the test page\./,
+  );
+});
+
+it("keeps numbered steps together and separates the discussion request only when drafting implementation", () => {
+  const goal = "为仓库里的青叶站生成 ticket.json。";
+  const discussion =
+    "请用中文给出一个简短的实施方案和验收条件，读 README.md 和 station.txt 确认数据，不要修改文件。";
+  const rule =
+    "后续实施者需先在仓库根目录申请且只执行一次 git status --porcelain，获准后才可用文件工具新增 ticket.json，不能改其他文件。";
+  const checks = "检查由项目自动运行。";
+  const reply = "1. 核对 README.md。\n2. 申请命令授权。\n10. 核对 v1.2.3。";
+  const request = goal + discussion + rule + checks + "\n私人资料：请提出方案，不要修改文件。";
+  const preview = { ...emptyTools, ...outline([request], reply, [], true) };
+  const draft = composeImplementation(preview);
+  expect(draft).toContain("原始目标\n" + goal);
+  expect(draft).toContain(rule);
+  expect(draft).toContain(reply);
+  expect(draft).toContain("验收条件\n" + checks);
+  expect(draft).toContain("上轮讨论请求（请核对哪些限制仍适用于实施）\n" + discussion);
+  expect(draft.split(discussion)).toHaveLength(2);
+  expect(draft).not.toContain("私人资料");
+  expect(composeRelay(preview)).toContain("验收条件\n" + discussion);
+  const ordinary = { ...emptyTools, ...outline([request], reply, []) };
+  expect(composeImplementation(ordinary)).toBe(composeRelay(ordinary));
+});
+
+it("keeps concrete constraints, earlier turns and explicit acceptance separate from a read-only plan", () => {
+  const before = locale;
+  setLanguage("en", "en");
+  try {
+    const previous = "Draft a plan, do not edit files.";
+    const discussion =
+      "Please propose an implementation plan and acceptance criteria. Do not edit files yet.";
+    const rule = "Never edit README.md. Do not edit files outside docs.";
+    const checks = "Verify the JSON schema.";
+    const preview = {
+      ...emptyTools,
+      ...outline(
+        ["Build a ticket. " + previous, discussion + " " + rule],
+        "1. Read station.txt.",
+        [checks],
+        true,
+      ),
+    };
+    const draft = composeImplementation(preview);
+    expect(draft).toContain(
+      "Previous discussion request (check which constraints still apply to implementation)\n" +
+        discussion.replace(". ", ".\n"),
+    );
+    expect(draft).toContain("Acceptance criteria\n" + checks);
+    expect(draft).toContain("1. Read station.txt.");
+    expect(draft).toContain("User requirements\n" + previous + "\n" + rule.replace(". ", ".\n"));
+  } finally {
+    setLanguage(before, before);
+  }
+});
+
+it.each([
+  "后续实施时不要修改文件。",
+  "先只读讨论，不改 README.md。",
+  "先只读讨论，后续不改文件。",
+  "请给出不调用终端的方案，不改文件。",
+  "请给出方案，实施时也不要修改文件。",
+  "请给出方案，执行前先申请命令授权，不要修改文件。",
+  "请给出方案，不要修改 README.md。",
+  "Please draft a plan, never edit files.",
+  "Provide a plan, but do not edit files outside the project.",
+])("leaves ambiguous or ongoing restrictions intact: %s", (rule) => {
+  const preview = { ...emptyTools, ...outline(["Do this. " + rule], "", [], true) };
+  expect(composeImplementation(preview)).toBe(composeRelay(preview));
+});
+
+it("keeps explicit acceptance and partial excerpts in the original sections", () => {
+  const plan = "Please provide a plan.";
+  const rule = "Do not edit files.";
+  const request = ["Do this. " + plan + " " + rule];
+  const explicit = { ...emptyTools, ...outline(request, "", [rule], true) };
+  expect(composeImplementation(explicit)).toBe(composeRelay(explicit));
+  const clipped = { ...emptyTools, ...outline(request, "", [], true), goal: "Do this. […]" };
+  expect(composeImplementation(clipped)).toBe(composeRelay(clipped));
 });

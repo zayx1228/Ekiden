@@ -12,12 +12,13 @@ import { outcomeLabels, reportSummary, suggestionOrigin } from "./cruise-records
 import { playResults } from "./story-view.js";
 import { presentable } from "./storyboard.js";
 import { compareRevisions } from "./revision-view.js";
-import { mountReplay, endingLabel, cruisePhase } from "./cruise-replay.js";
+import { mountReplay, endingLabel } from "./cruise-replay.js";
 import { noteLabel } from "./cruise-inbox-view.js";
 import { formatCruiseDuration } from "./cruise-deadline.js";
 import { checkSummary } from "./protection-view.js";
 import { resultActions } from "./result-actions.js";
-import { errorMessage } from "./ui-text.js";
+import { acceptanceButton } from "./task-outcome.js";
+import { errorMessage, phaseLabel } from "./ui-text.js";
 
 function stageOrder(evidence: CruiseEvidence) {
   if (!evidence.stages.length) return;
@@ -26,7 +27,7 @@ function stageOrder(evidence: CruiseEvidence) {
   if (evidence.earlierStages) order.append(node("span", "…"));
   for (const { phase, agent, replies } of evidence.stages) {
     const step = node("span");
-    step.append(cruisePhase(phase) + " ", node("strong", agent));
+    step.append(phaseLabel(phase) + " ", node("strong", agent));
     if (replies > 1) step.append(" × " + replies);
     order.append(step);
   }
@@ -162,7 +163,7 @@ function resultRow(
   item: CruiseResult,
   api: DesktopApi,
   root: string | undefined,
-  onPlan: (task: string, repeatRun?: string) => void,
+  onPlan?: (task: string, repeatRun?: string) => void,
 ) {
   const row = node("details");
   row.className = "brief-row";
@@ -174,7 +175,6 @@ function resultRow(
     [
       item.objective && t("第 {0} 轮", item.round),
       item.isolated ? t("保留现场") : item.outcome && outcomeLabels[item.outcome],
-      item.commit?.slice(0, 8),
       item.verdict === "PASS" && t("审查通过"),
       item.verification === "passed" && t("检查通过"),
       item.verification === "agent" && t("自主检查"),
@@ -185,6 +185,7 @@ function resultRow(
       .filter(Boolean)
       .join(" · "),
   );
+  if (item.commit) meta.title = item.commit;
   title.append(meta);
   summary.append(
     icon(item.commit ? "GitBranch" : item.isolated ? "GitFork" : "Activity"),
@@ -232,17 +233,39 @@ function resultRow(
         });
         const actions = node("div");
         actions.className = "inline-actions";
+        const receipt = record.receipt;
+        const marker = node("span");
+        const sync = () => {
+          marker.textContent = receipt?.feedback === "accepted" ? " · " + t("已验收") : "";
+        };
+        sync();
+        meta.append(marker);
+        const acceptance = receipt && acceptanceButton(api, item.runId, receipt, false, sync);
         actions.append(
           toggle,
-          resultActions(api, {
-            id: item.runId,
-            title: item.objective ?? "",
-            commit: item.commit,
-            root,
-          }),
+          resultActions(
+            api,
+            {
+              id: item.runId,
+              title: item.objective ?? "",
+              commit: item.commit,
+              root,
+            },
+            false,
+            acceptance?.set,
+          ),
         );
+        if (acceptance) {
+          if (onPlan && item.editable && item.objective)
+            actions.append(
+              actionButton(t("需要调整"), () =>
+                onPlan([item.objective, ...record.criteria].join("\n"), item.runId),
+              ),
+            );
+          actions.append(acceptance.host);
+        }
         content.append(actions, patch);
-      } else if (item.editable && item.objective && item.outcome !== "no-change") {
+      } else if (onPlan && item.editable && item.objective && item.outcome !== "no-change") {
         content.append(
           actionButton(t("带入下次巡航"), () =>
             onPlan([item.objective, ...record.criteria].join("\n"), item.runId),
@@ -270,6 +293,10 @@ function resultRow(
     }
   };
   return row;
+}
+
+function mayPlan(report: CruiseBrief) {
+  return !report.active && !report.concerns.some((item) => item.outcome === "stop-unconfirmed");
 }
 
 function paintReport(
@@ -301,6 +328,7 @@ function paintReport(
     .map((n) => new Date(n!).toLocaleString(locale))
     .join(" – ");
   const summary = reportSummary(report);
+  const plan = mayPlan(report) ? onPlan : undefined;
   element("brief-heading").textContent = summary.heading;
   const frequency = (kind: CruiseBrief["events"][number]["kind"]) =>
     report.events.filter((item) => item.kind === kind).length;
@@ -335,21 +363,19 @@ function paintReport(
     heading.className = "story-header";
     heading.append(node("h3", label));
     if (slot === "brief-results" && root && items.some((item) => item.commit)) {
-      const safe =
-        !report.active && !report.concerns.some((item) => item.outcome === "stop-unconfirmed");
       const show = actionButton(
         t("播放成果演示"),
         () => {
           const playing = element<HTMLButtonElement>("journey-play");
           if (playing?.ariaPressed === "true") playing.click();
-          playResults(report, api, root, safe ? onPlan : undefined);
+          playResults(report, api, root, plan);
         },
         "button",
         "CirclePlay",
       );
       heading.append(show);
     }
-    host.replaceChildren(heading, ...items.map((item) => resultRow(item, api, root, onPlan)));
+    host.replaceChildren(heading, ...items.map((item) => resultRow(item, api, root, plan)));
   }
   const actions = element("brief-actions");
   actions.replaceChildren();
@@ -361,14 +387,10 @@ function paintReport(
   }
   text.append(node("p", summary.next));
   actions.append(text);
-  if (
-    root &&
-    !report.active &&
-    !report.concerns.some((row) => row.outcome === "stop-unconfirmed")
-  ) {
+  if (root && plan) {
     actions.append(
       actionButton(
-        t("规划下一趟"),
+        summary.notStarted ? t("补充目标") : t("规划下一趟"),
         () => onPlan(report.task ?? "", report.runId),
         "button",
         "Flag",
@@ -478,5 +500,12 @@ export function mountCruiseBrief(
     replay = mountReplay(report, position);
     display();
   }
-  return { clear, update, languageChanged };
+  function playRound(runId: string) {
+    const project = root();
+    if (!report?.currentProject || !project) return false;
+    replay?.pause();
+    playResults(report, api, project, mayPlan(report) ? onPlan : undefined, runId);
+    return true;
+  }
+  return { clear, update, languageChanged, playRound };
 }

@@ -102,6 +102,10 @@ export function compatibility(zh: boolean) {
       ),
       t("## Tested versions and limits", "## 实测版本与限制"),
       t(
+        "In a macOS arm64 desktop check on 2026-12-28, Codex CLI 0.180.0-alpha.5.1 handled planning and review while OpenCode 2.6.4 implemented changes. The check covered [one task](./guide/chats.md#review-one-task), one-time approvals and [resuming a cruise](./guide/autopilot.md#mad-run-and-recovery). Other agents depend on the capabilities of their adapter.",
+        "2026-12-28 在 Apple 芯片 Mac 上实测了 Codex CLI 0.180.0-alpha.5.1 和 OpenCode 2.6.4 的协作。前者规划和审查，后者实施，覆盖[单项验收](./guide/chats.zh-CN.md#验收单项任务)、单次命令授权和[巡航中断恢复](./guide/autopilot.zh-CN.md#疯跑模式与恢复)。其他 Agent 的可用功能取决于适配器。",
+      ),
+      t(
         "These versions were observed on Windows by 2026-12-23. They do not indicate the minimum or latest version supported by each provider.",
         "下表列出截至 2026-12-23 在 Windows 上记录的版本。各服务商支持的最低版本和最新版本请查阅各自的文档。",
       ),

@@ -528,6 +528,64 @@ async function checkRouting(run, ready, latestTurn) {
   assert.equal(reply.routing.automatic, true);
   assert.equal(reply.routing.taskType, "review");
   assert.match(reply.answer, /Read-only review of sample\.ts/);
+  assert.equal(await run("return all('.reply-actions button').length"), 1);
+  await run("q('.turn-agent header [aria-haspopup=menu]').click()");
+  const menu = await run("return q('.turn-agent .action-menu').textContent");
+  assert.match(menu, /Read-only review|只读复核/);
+  assert.match(menu, /Choose recipient|选择接手者/);
+  await run("q('.turn-agent .action-menu').hidePopover()");
+  await run("q('[data-intent=discuss]').click();q('#routing-button').click()");
+  assert(await run("return q('#routing-roles').hidden && !q('#routing-single').hidden"));
+  await pick("routing-primary", "author");
+  await run("q('#routing-button').click();q('.reply-actions button').click()");
+  const quoted =
+    "!q('#task-reference').hidden && q('#task-reference-body').value.includes('sample.ts')";
+  await ready("q('[data-intent=deliver]').ariaPressed==='true' && " + quoted);
+  assert(await run("return !q('.reply-actions').getClientRects().length"));
+  assert(
+    await run(
+      "return !q('#task').value && !q('#run-button').disabled && q('#primary-agent').value==='auto'",
+    ),
+  );
+  await run(`
+    q('#task').value='Keep keyboard navigation.';
+    q('#task').dispatchEvent(new Event('input'));
+    q('#task-reference summary').click();
+    q('#task-reference-body').value='Update sample.ts';
+    q('#task-reference-body').dispatchEvent(new Event('input'));
+    q('[data-intent=discuss]').click();
+  `);
+  assert(
+    await run(
+      "return q('#task-reference').hidden && q('#task').value==='Keep keyboard navigation.'",
+    ),
+  );
+  assert.equal(await run("return q('#primary-agent').value"), "author");
+  await run("q('[data-intent=deliver]').click()");
+  assert.equal(await run("return q('#primary-agent').value"), "auto");
+  assert(
+    await run(
+      "return q('#task-reference-body').value==='Update sample.ts' && !q('#task-reference').hidden",
+    ),
+  );
+  await run("q('#remove-task-reference').click()");
+  assert(
+    await run("return !q('#quote-plan').hidden && q('#task').value==='Keep keyboard navigation.'"),
+  );
+  await run("q('#quote-plan').click()");
+  await ready(quoted);
+  assert.equal(await run("return q('#primary-agent').value"), "auto");
+  await run("q('#remove-task-reference').click()");
+  await pick("primary-agent", "reader");
+  await run("q('#quote-plan').click()");
+  await ready(quoted);
+  assert.equal(await run("return q('#primary-agent').value"), "reader");
+  await run("q('[data-intent=discuss]').click()");
+  assert.equal(await run("return q('#primary-agent').value"), "author");
+  await run("q('[data-intent=deliver]').click()");
+  assert.equal(await run("return q('#primary-agent').value"), "reader");
+  await run("q('#remove-task-reference').click()");
+  await run("q('#task').value='';q('#task').dispatchEvent(new Event('input'))");
   await run("q('#new-task').click()");
   await open();
   assert.deepEqual(

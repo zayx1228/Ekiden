@@ -1,5 +1,6 @@
 /** Shared task limits and counting rules for the CLI and desktop cruise form. */
 export const CRUISE_TASK_MAX_LENGTH = 4000;
+export const CHANNEL_MESSAGE_LIMIT = 1500;
 export const CRUISE_TASK_HINT_THRESHOLD = 400;
 
 export interface CruiseTaskCheck {

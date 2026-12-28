@@ -1,7 +1,7 @@
 import { t } from "../i18n.js";
 import type { ModelSettings } from "../config.js";
 import { sendContextStatus, submittedSessionKey, type SendTicket } from "./composer-send.js";
-import { cloneModelSettings, type ComposerDraft } from "./composer-toolbar.js";
+import { cloneModelSettings, draftAgent, type ComposerDraft } from "./composer-toolbar.js";
 import type { DesktopApi, DesktopSnapshot } from "./contracts.js";
 import type { DraftTarget } from "./draft-lifecycle.js";
 import { settleSubmittedDraft } from "./draft-lifecycle.js";
@@ -45,7 +45,11 @@ export interface SendFlowRuntime {
  * originating project again after any asynchronous draft flush, refuses to
  * start after a failed preparation, and keeps late results away from a
  * different project/chat/draft. */
-export async function performSend(ticket: SendTicket, runtime: SendFlowRuntime): Promise<void> {
+export async function performSend(
+  ticket: SendTicket,
+  runtime: SendFlowRuntime,
+  suiteDigest?: string,
+): Promise<void> {
   const origin = ticket.session;
   runtime.settings(false);
   runtime.saveDraft();
@@ -68,10 +72,12 @@ export async function performSend(ticket: SendTicket, runtime: SendFlowRuntime):
   if (runtime.workspaceKey() !== ticket.workspace) return;
   const id = await runtime.start({
     task: draft.text,
+    ...(draft.intent && { intent: draft.intent }),
+    ...(suiteDigest && { suiteDigest }),
     ...(draft.clips?.length && { clips: draft.clips.map(({ id, share }) => ({ id, share })) }),
     draft: draft.text,
-    primary: draft.primary,
-    collaboration: draft.handoff || draft.solo ? "solo" : "auto",
+    primary: draftAgent(draft),
+    collaboration: draft.intent !== "deliver" && (draft.handoff || draft.solo) ? "solo" : "auto",
     placement: isolate ? "worktree" : "local",
     modelSettings: models,
     ...(parent && { followUp: parent }),
@@ -131,6 +137,11 @@ export async function performSend(ticket: SendTicket, runtime: SendFlowRuntime):
     const finalText = saved || (edited && localText.trim() ? localText : "");
     const nextDraft = { ...draft, modelSettings: models, text: finalText, isolated: false };
     if (draft.handoff && draft.team) nextDraft.primary = "auto";
+    if (draft.intent === "deliver") {
+      delete nextDraft.intent;
+      delete nextDraft.implementer;
+      delete nextDraft.reference;
+    }
     delete nextDraft.handoff;
     delete nextDraft.clips;
     originDrafts.delete(origin);

@@ -31,6 +31,8 @@ node dist/cli.js autopilot --cwd ../my-project --config examples/autopilot.json 
 
 `--for` 只限制新轮开始的时间。到点后，当前轮可以在独立超时内完成审查和提交。未配置 `timeoutSeconds` 时默认为 900 秒。按 `Ctrl+C` 或在另一终端执行 `node dist/cli.js cancel CRUISE_ID` 可停止整段巡航，把 `CRUISE_ID` 替换成巡航 ID 或其中一轮的 ID。
 
+普通巡航和疯跑都可以追加 `--collaborate` 启用[实时协作](../guide/autopilot.zh-CN.md#实时协作)。这会增加模型调用。请在使用同一状态目录的桌面端打开对应项目，留意即时消息和命令审批。命令行不代为批准。
+
 ## 每轮规划的依据
 
 可在巡航使用的配置文件中填写 `autopilotFocus`，例如 `"autopilotFocus": "改善桌面客户端中新建和切换会话的体验"`。每轮规划都按这个目标选任务，执行者和审查者也会收到该范围。它只约束选题，不会改动测试、权限和提交规则。省略时继续评估整个项目。

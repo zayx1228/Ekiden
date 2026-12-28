@@ -47,6 +47,12 @@ A group allows three launches including resumes and twelve short messages across
 
 Agents decide which checks suit the deliverable. A worker may request preconfigured checks or report a failure. A failed check can enter repair. Once a suite is requested, repairs must pass it. The `agent` verification state records an agent-directed decision without claiming a command passed. A read-only reviewer must return an explicit `PASS`. A local commit requires the implementation, any managed verification, review and current workspace to match. A reviewed round with no changes can finish without a commit. See [cruise recovery](./cli/recovery.md) for isolation, reconnects and stop conditions.
 
+### Live cruise collaboration
+
+The [implementation group](../src/cruise-collaboration.ts) binds the workflow's already assigned writer to the first job. The selected planner can coordinate read-only and ask eligible members to inspect. [Delegation](../src/delegation.ts) handles job limits, live reports and wake-ups. The workflow retains its stage cursor. Each auxiliary call uses a separate agent attempt, isolated session and the same transactional usage accounting. All calls settle before checks, recovery or independent review. An uncertain stop keeps the checkout locked.
+
+The detached worker and desktop exchange [temporary messages and command decisions](../src/cruise-live.ts) through SQLite. The current project, run, attempt and approval must still match. Neither model text nor a recovered task can grant permission. An adapter may pause input during approval without dropping outstanding receipts. The next-round inbox remains separate. Only the successful writer contributes activity counts and up to four explicitly shared, acknowledged desktop instructions to independent review. The counts do not establish command outcomes.
+
 ## Checkpointing
 
 The [workflow loop](../src/workflow.ts) resumes at the persisted stage. [Agent dispatch](../src/workflow-agent.ts) handles candidates, sessions and handoffs. [Managed checks](../src/workflow-checks.ts) invoke only trusted configured commands. Both use [execution control](../src/execution.ts) and register an attempt before each actual invocation.

@@ -31,6 +31,8 @@ node dist/cli.js autopilot --cwd ../my-project --config examples/autopilot.json 
 
 `--for` limits when a new round may start. The active round can finish review and commit within its own timeout. An omitted `timeoutSeconds` defaults to 900 seconds. Stop with `Ctrl+C` or run `node dist/cli.js cancel CRUISE_ID` in a second terminal, replacing `CRUISE_ID` with the cruise ID or any of its round IDs.
 
+Append `--collaborate` for [live collaboration](../guide/autopilot.md#live-collaboration) in either mode. This opts into extra model calls. Open the same project and state directory in the desktop app for live guidance and command approvals. The CLI cannot grant approval.
+
 ## What each round reads
 
 Set `autopilotFocus` to restrict planning to a project goal, such as improving conversation switching. All three roles see it. Scope changes which tasks are eligible and grants no extra permissions.
@@ -66,7 +68,7 @@ Enabled [project rules](../guide/acceptance.md) from the same Ekiden state direc
 
 The last eligible on-time commit gets a local `refs/ekiden/deliveries/<cruise-id>` reference when possible. Later commits remain in history. The desktop distinguishes the on-time version from a round that finished after the deadline and can export a copy without resetting the checkout.
 
-Only commands from the selected configuration can run. Plans, review text and documents cannot extend the list. Ekiden's own `ekiden.json` sets up isolated worktrees and provides a build check on request. When using `--config`, include any required setup and evidence commands in that file. For example, a pnpm project can use the following settings.
+Managed checks run only commands from the selected configuration. Plans, review text and documents cannot extend the list. Ekiden's own `ekiden.json` sets up isolated worktrees and provides a build check on request. When using `--config`, include any required setup and evidence commands in that file. For example, a pnpm project can use the following settings.
 
 ```json
 {

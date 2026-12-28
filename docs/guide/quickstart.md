@@ -56,6 +56,12 @@ The shortcuts below are for Windows. See [Mac shortcuts](./shortcuts.md) for the
   <img src="../assets/workspace-light.png" width="100%" alt="Codex investigating a broken link to an empty Markdown heading" />
 </picture>
 
+### Try one change
+
+In a Git project with at least one commit, choose **Discuss** and ask “Why do older search results sometimes replace newer ones?” Choose **Implement plan**, expand the reference and add “Keep arrow keys working and test out-of-order responses.” Check the proposed roles and allowed commands before sending.
+
+[One task](./chats.md#review-one-task) stops after independent review. Ask a follow-up, then open **Ready for review** to inspect the original changes. For several rounds with reviewed local commits, use [Autopilot](./autopilot.md).
+
 ## Find your way around
 
 The sidebar holds projects and conversations. Use the top bar for navigation, files, Git, terminal, Autopilot and account quotas. Hover over a tool or use `Tab` to see its name and shortcut. `Esc` dismisses the hint. By default the app follows the system language, color scheme and accessibility preferences.

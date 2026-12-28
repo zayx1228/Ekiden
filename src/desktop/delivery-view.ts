@@ -4,7 +4,11 @@ import type { Delivery, DesktopApi, DesktopCruise } from "./contracts.js";
 import { actionButton, icon, node } from "./elements.js";
 import { errorMessage } from "./ui-text.js";
 
-export function mountDelivery(host: HTMLElement, api: DesktopApi) {
+export function mountDelivery(
+  host: HTMLElement,
+  api: DesktopApi,
+  playRound?: (runId: string) => boolean,
+) {
   let version = 0;
   let key = "";
   function clear() {
@@ -13,18 +17,18 @@ export function mountDelivery(host: HTMLElement, api: DesktopApi) {
     host.hidden = true;
     host.replaceChildren();
   }
-  function action(item: Delivery) {
+  function action(item: Delivery, finished: boolean) {
     const row = node("div");
     const copy = node("div");
     const status = node("small");
-    const title = node("strong", item.late ? t("到点后完成") : t("保底版本"));
+    const title = node("strong", item.late ? t("截止后交付") : t("截止前交付"));
+    title.title = item.commit;
     copy.append(
       title,
       node(
         "span",
         [
           t("第 {0} 轮", item.round),
-          item.commit.slice(0, 8),
           new Date(item.at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }),
           item.checks === "passed" ? t("检查和审查通过") : t("自主检查 · 审查通过"),
           !item.late && !item.retained && t("未能固定提交，请及时取出"),
@@ -46,7 +50,19 @@ export function mountDelivery(host: HTMLElement, api: DesktopApi) {
       }
     });
     button.title = t("导出提交时的文件，不含未提交的修改和 Git 历史。");
-    row.append(icon("PackageOpen"), copy, button);
+    row.append(icon("PackageOpen"), copy);
+    if (finished && playRound)
+      row.append(
+        actionButton(
+          t("回放本轮"),
+          () => {
+            status.textContent = playRound(item.runId) ? "" : t("正在读取交付记录…");
+          },
+          "button",
+          "CirclePlay",
+        ),
+      );
+    row.append(button);
     return row;
   }
   function update(current: DesktopCruise | undefined, root: string | undefined, force = false) {
@@ -62,8 +78,9 @@ export function mountDelivery(host: HTMLElement, api: DesktopApi) {
         if (ticket !== version) return;
         if (otherProject)
           host.append(node("small", t("切回这次巡航所在的项目，即可查看和取出交付版本。")));
-        else if (onTime) host.append(action(onTime));
-        else if (current.canCancel || current.commits || after || current.stage?.branch) {
+        const finished = current.status !== "running" && !current.stage?.waiting;
+        if (onTime) host.append(action(onTime, finished));
+        else if (!otherProject && !after && (current.canCancel || current.commits)) {
           const explain = node(
             "small",
             current.status === "running"
@@ -72,7 +89,7 @@ export function mountDelivery(host: HTMLElement, api: DesktopApi) {
           );
           host.append(explain);
         }
-        if (after) host.append(action(after));
+        if (after) host.append(action(after, finished));
         host.hidden = !host.childElementCount;
       })
       .catch(() => {

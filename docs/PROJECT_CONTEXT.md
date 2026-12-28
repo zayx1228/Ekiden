@@ -8,8 +8,8 @@ You might discuss a plan with one tool, implement it with another and ask a thir
 
 | Goal | Entry point | Expected result |
 | --- | --- | --- |
-| Discuss, debug or iterate | Desktop conversation or `run` | A direct answer or a continued session. When agents change, the reason is visible and the relevant context goes with the request. |
-| Deliver a change with acceptance criteria | [Explicit workflow](./cli/workflows.md) | Trace the executor, changes, command exit codes and review. Results without verification are clearly marked. |
+| Discuss, debug or iterate | [Discuss or Chat & edit](./guide/chats.md#choose-a-way-to-work) on desktop, or `run` | A direct answer or a continued session. When agents change, the reason is visible and the relevant context goes with the request. |
+| Deliver a change with acceptance criteria | [One task](./guide/chats.md#review-one-task) on desktop or [explicit workflow](./cli/workflows.md) | Trace the implementer, changes, checks and independent review. The desktop stops for acceptance without committing. Unverified results stay marked. |
 | Advance the project within a time window | [Autopilot](./cli/autopilot.md) | Agents choose appropriate checks. Each local commit requires an independent review of the exact change. The cruise can finish when no worthwhile work remains and preserves unsafe or incomplete work for inspection. |
 
 A completed result can become a reusable tool or a project rule. Users can check sources, revisit an on-time delivery or reverse selected work after previewing the effect. These actions live next to the result or in [desktop settings](./guide/acceptance.md).

@@ -19,6 +19,9 @@ import {
 } from "../autopilot-round.js";
 import { cruiseTask, modelEffort, type AppConfig, type RunOptions } from "../config.js";
 import { CRUISE_TASK_MAX_LENGTH } from "../cruise-task.js";
+import type { DesktopCruiseJob } from "../cruise-supervisor.js";
+import { hasPlanAttempt, type RunView } from "../run.js";
+import { checkSuiteApproval } from "../protections.js";
 import { acceptanceText } from "../teams.js";
 import { mountSelection } from "../relay.js";
 import { parseDuration, validDeadline } from "../duration.js";
@@ -48,6 +51,7 @@ const cruiseFields = {
   acceptance: acceptanceText.optional(),
   mounts: mountSelection.optional(),
   madRun: z.boolean(),
+  collaboration: z.boolean().optional(),
 };
 const submission = z.union([
   z.strictObject({ ...cruiseFields, duration: z.string().max(64) }),
@@ -311,10 +315,92 @@ export function launchCruise(store: Store, plan: PreparedCruise, value: unknown)
     task,
     deadline,
     madRun,
+    ...(input.data.collaboration && { collaboration: true }),
   };
 
-  // Use the bundled CLI even when the user has no global ekiden executable.
-  // Disconnect only after SQLite confirms that the first round was inserted.
+  return launchSupervisor(store, { directory: store.directory, id, start });
+}
+
+/** Only an explicit request may continue a stopped cruise. An active round
+ * can finish after the deadline, but a first plan or a new round cannot start. */
+export function resumeVersion(store: Store, run: RunView): number | undefined {
+  const round = run.autopilot;
+  if (
+    !round?.id ||
+    !round.branch ||
+    !Number.isFinite(round.deadline) ||
+    !run.cwd ||
+    !run.root ||
+    !run.initial?.head ||
+    !run.checkpoint?.fingerprint ||
+    run.locked ||
+    run.status === "running" ||
+    round.noWork ||
+    store.workspaceBusy(run.root)
+  )
+    return;
+  if (round.commit) {
+    if (
+      !run.cancelRequested ||
+      round.deadline <= Date.now() ||
+      (round.maxRounds !== undefined && round.round >= round.maxRounds)
+    )
+      return;
+  } else if (
+    run.phase === "done" ||
+    !["blocked", "cancelled"].includes(run.status) ||
+    (run.phase === "plan" &&
+      round.deadline <= Date.now() &&
+      !hasPlanAttempt(store.attempts(run.id)))
+  )
+    return;
+  return run.cancelVersion ?? 0;
+}
+
+export async function resumeCruise(
+  store: Store,
+  run: RunView,
+  cancelVersion: number,
+  signal: AbortSignal,
+  stillCurrent: () => boolean,
+) {
+  const round = run.autopilot;
+  if (
+    !round?.id ||
+    store.latestCruiseRun(round.id)?.id !== run.id ||
+    store.supervisorActive(round.id) ||
+    resumeVersion(store, run) !== cancelVersion
+  )
+    throw new Error(t("这趟巡航的状态已变化，请刷新后核对。"));
+  checkSuiteApproval(
+    store.protections(run.initial.worktree?.project ?? run.root),
+    run.root,
+    run.cwd,
+    run.options.config.testCommands,
+  );
+  const workspace = await snapshot(run.cwd, signal);
+  const branch = await autopilotBranch(run.cwd, signal);
+  signal.throwIfAborted();
+  if (!stillCurrent()) throw new Error(t("项目已切换，请重新检查。"));
+  if (
+    workspace.root !== run.root ||
+    branch !== round.branch ||
+    workspace.head !== (round.commit ?? run.initial.head) ||
+    (round.commit ? workspace.changes.length : workspace.fingerprint !== run.checkpoint.fingerprint)
+  )
+    throw new Error(t("分支或文件已变化，请检查工作区。原检查点已保留。"));
+  // The worker rechecks the latest round and cancellation version, then
+  // validates the checkout again under the regular recovery path.
+  return launchSupervisor(store, {
+    directory: store.directory,
+    id: round.id,
+    manual: { runId: run.id, cancelVersion, acknowledge: false },
+  });
+}
+
+/** Use the bundled CLI even when the user has no global ekiden executable. */
+function launchSupervisor(store: Store, job: DesktopCruiseJob) {
+  const { id } = job;
   return new Promise<string>((resolve, reject) => {
     const child = fork(join(import.meta.dirname, "..", "cli.js"), ["--cruise-desktop"], {
       detached: true,
@@ -328,8 +414,13 @@ export function launchCruise(store: Store, plan: PreparedCruise, value: unknown)
       () => finish(t("未能确认启动状态，请先查看巡航记录，避免重复启动。")),
       45_000,
     );
-    const failed = () => finish(t("无法启动巡航，请重新检查分支、工作区和项目配置。"));
-    function finish(message: string) {
+    const failed = () =>
+      finish(
+        "manual" in job
+          ? t("未能恢复巡航，请核对工作区、运行状态和原截止时间。")
+          : t("无法启动巡航，请重新检查分支、工作区和项目配置。"),
+      );
+    function finish(message: string, confirmed = false) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -338,19 +429,20 @@ export function launchCruise(store: Store, plan: PreparedCruise, value: unknown)
       if (child.connected) child.disconnect();
       child.unref();
       try {
-        if (store.latestCruiseRun(id)) resolve(id);
+        // A previous checkpoint exists even when manual resume fails.
+        if ((confirmed || "start" in job) && store.latestCruiseRun(id)) resolve(id);
         else reject(new Error(message));
       } catch (error) {
         reject(error);
       }
     }
     function started(message: unknown) {
-      if (message === "started") finish(t("暂时无法读取巡航记录，请刷新后核对。"));
+      if (message === "started") finish(t("暂时无法读取巡航记录，请刷新后核对。"), true);
     }
     child.once("error", failed);
     child.once("exit", failed);
     child.on("message", started);
-    child.send({ directory: store.directory, id, start }, (error) => {
+    child.send(job, (error) => {
       if (error) failed();
     });
   });

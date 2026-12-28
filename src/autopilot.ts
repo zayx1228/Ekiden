@@ -53,6 +53,8 @@ export interface AutopilotOptions {
   standbyReviewer?: AgentId | undefined;
   /** Re-probes every role from its first choice at each new stage and round. */
   madRun?: boolean | undefined;
+  /** Explicit opt-in: extra read-only turns can consume provider quota. */
+  collaboration?: boolean | undefined;
   cruiseModels?: RunOptions["cruiseModels"];
   mounts?: RunOptions["mounts"];
   acceptance?: string | undefined;
@@ -72,6 +74,8 @@ export interface AutopilotResumeOptions {
   /** Recovery must never clear a user cancellation or acknowledge side effects. */
   automatic?: boolean;
   expected?: { runId: string; cancelVersion: number };
+  /** Notify a manual launcher only after the worker actually claims a round. */
+  onStarted?: () => void;
 }
 
 export interface AutopilotResult {
@@ -182,6 +186,7 @@ export async function runAutopilot(options: AutopilotOptions): Promise<Autopilot
     ...(options.reviewer !== undefined && { reviewer: options.reviewer }),
     ...(standby !== undefined && { standbyReviewer: standby }),
     ...(options.madRun && { madRun: true }),
+    ...(options.collaboration && { collaboration: "auto" }),
     ...(options.cruiseModels && { cruiseModels: options.cruiseModels }),
     ...(options.acceptance && { acceptance: options.acceptance }),
     ...(options.mounts && { mounts: store.skills.selected(options.mounts) }),
@@ -316,6 +321,7 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
     options: latest.options,
     state,
     pending,
+    ...(options.onStarted && { launch: { onStarted: options.onStarted } }),
     ...(!options.automatic && { manual: { acknowledge: options.acknowledge } }),
   });
 }
@@ -340,7 +346,10 @@ function reopenInterruptedRepair(run: Run, store: Store) {
     reviewVerdict(run.review) !== "PASS"
   )
     return;
-  const [stop, edit, test, review, commit] = store.attempts(run.id).slice(-5);
+  const [stop, edit, test, review, commit] = store
+    .attempts(run.id)
+    .filter((attempt) => attempt.phase !== "agent")
+    .slice(-5);
   if (
     stop?.phase !== "repair" ||
     stop.state !== "interrupted" ||
@@ -376,8 +385,19 @@ async function runCruise(args: {
   manual?: Pick<AutopilotResumeOptions, "acknowledge">;
 }): Promise<AutopilotResult> {
   const { adapters, store, publish, signal, options, state } = args;
+  let notify = args.launch?.onStarted;
   let cwd = args.cwd;
   const report = (message: string) => publish({ event: "autopilot", message: clean(message) });
+  function announce(run: Run, message: string) {
+    try {
+      notify?.();
+      notify = undefined;
+      report(message);
+    } catch (error) {
+      store.release(run);
+      throw error;
+    }
+  }
   const stop = (reason: string) => cruiseResult(state, reason, publish);
   const { plan, implement } = options.config.roles;
   const review = options.reviewer ?? options.config.roles.review;
@@ -444,7 +464,8 @@ async function runCruise(args: {
         setup.expires = Date.now() + resumed.options.config.timeoutSeconds * 1000;
       if (resuming.failureKind === "permission" && !manual?.acknowledge && !resuming.locked)
         reopenInterruptedRepair(resumed, store);
-      report(
+      announce(
+        resumed,
         "Resuming round " + (resumed.autopilot?.round ?? state.rounds) + " · run " + resumed.id,
       );
       pending = undefined;
@@ -551,13 +572,7 @@ async function runCruise(args: {
         },
       );
       state.rounds = round;
-      try {
-        if (round === 1) args.launch?.onStarted?.();
-        report(`Round ${state.rounds} · ${plan} → ${implement} → ${review} · run ${run.id}`);
-      } catch (error) {
-        store.release(run);
-        throw error;
-      }
+      announce(run, `Round ${state.rounds} · ${plan} → ${implement} → ${review} · run ${run.id}`);
       await workflow(run, store, adapters, publish, signal);
       const result = settle(run);
       if (result) return result;

@@ -16,6 +16,7 @@ import {
   CRUISE_DURATION_TOO_SHORT_ERROR,
   CRUISE_DURATION_UNSAFE_ERROR,
   cruiseTaskFeedback,
+  mountCruiseForm,
   previewCruiseDuration,
 } from "../src/desktop/cruise-create.js";
 import { CRUISE_TASK_MAX_LENGTH, inspectCruiseTask } from "../src/cruise-task.js";
@@ -56,6 +57,9 @@ const elementIds = [
   "cruise-clock-label",
   "cruise-create-duration-hint",
   "cruise-create-mad-run",
+  "cruise-collaboration",
+  "cruise-restore-modes",
+  "cruise-command-jump",
   "cruise-create-error",
   "cruise-create-start",
   "cruise-create-status",
@@ -404,6 +408,206 @@ describe("cruise creation dialog wiring", () => {
     get("create-start").onclick!();
     await flush();
     expect(startCruise).toHaveBeenCalledWith(expect.objectContaining({ duration: "8h" }));
+  });
+
+  it("restores the task and duration without reusing permission choices or a launch token", async () => {
+    const { get, open, prepareCruise } = await setup();
+    const start = () => get("create").onclick!();
+    start();
+    await flush();
+    get("create-task").value = "Keep headings";
+    get("create-duration").value = "38m";
+    get("create-duration").oninput!();
+    get("create-mad-run").checked = true;
+    get("collaboration").checked = true;
+    get("create-back").onclick!();
+    start();
+    await flush();
+    expect(prepareCruise).toHaveBeenCalledTimes(2);
+    expect(get("create-task").value).toBe("Keep headings");
+    expect(get("create-duration").value).toBe("38m");
+    expect(get("create-mad-run").checked).toBe(false);
+    expect(get("collaboration").checked).toBe(false);
+    const restore = get("restore-modes");
+    expect(restore.textContent).toContain("疯跑模式、实时协作");
+    expect(restore.hidden).toBe(false);
+    restore.onclick!();
+    expect(restore.hidden).toBe(true);
+    expect(get("create-mad-run").checked).toBe(true);
+    expect(get("collaboration").checked).toBe(true);
+    open.workspaceChanged();
+    await flush();
+    expect(get("create-task").value).toBe("");
+  });
+
+  it("isolates drafts by the freshly inspected branch and preserves edits during inspection", async () => {
+    const { get, prepareCruise } = await setup();
+    get("create").onclick!();
+    await flush();
+    get("create-task").value = "Main branch goal";
+    get("collaboration").checked = true;
+    get("create-back").onclick!();
+    prepareCruise.mockResolvedValueOnce({ ...preview, branch: "test-branch" });
+    get("create").onclick!();
+    get("create-task").value = "Typed during inspection";
+    await flush();
+    expect(get("create-task").value).toBe("Typed during inspection");
+    expect(get("restore-modes").hidden).toBe(true);
+    get("create-back").onclick!();
+    get("create").onclick!();
+    await flush();
+    expect(get("create-task").value).toBe("Main branch goal");
+    expect(get("restore-modes").hidden).toBe(false);
+  });
+
+  const skillRef = { id: "a".repeat(64), version: "b".repeat(64) };
+  async function setupTeamDraft() {
+    const html = readFileSync(new URL("../desktop/index.html", import.meta.url), "utf8");
+    const teamIds = Array.from(
+      html.matchAll(/id="((?:team-|cruise-team-|cruise-mounts)[^"]*)"/g),
+      (m) => m[1]!,
+    );
+    const { elements } = installFakeDocument([...elementIds, ...teamIds]);
+    const get = (id: string) => elements.get(id)!;
+    Object.assign(get("team-repair"), { querySelector: () => new FakeElement("span") });
+    Object.assign(get("team-message"), { classList: { toggle: vi.fn() } });
+    vi.stubGlobal(
+      "Option",
+      class extends FakeElement {
+        constructor(label: string, value: string) {
+          super("option");
+          this.textContent = label;
+          this.value = value;
+        }
+      },
+    );
+    const team = {
+      orderKey: "first",
+      presets: [],
+      skills: [{ ...skillRef, name: "Test", selected: false }],
+    };
+    const startCruise = vi.fn<DesktopApi["startCruise"]>().mockResolvedValue("started");
+    const prepareCruise = vi
+      .fn()
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValue({ ...preview, token: "fresh" });
+    const cruiseCatalog = vi
+      .fn()
+      .mockResolvedValue([{ id: "local-model", label: "Local", efforts: ["high"] }]);
+    const form = mountCruiseForm(
+      {
+        prepareCruise,
+        prepareTeam: vi.fn(),
+        teamCatalog: vi.fn().mockResolvedValue(team),
+        editTeam: vi.fn(),
+        cruiseCatalog,
+        startCruise,
+      },
+      () => baseTime,
+      vi.fn(),
+    );
+    const open = async () => {
+      form.open(preview, { task: "Update examples" });
+      await flush();
+    };
+    const assignment = () => get("cruise-implement").children[0]!.children;
+    await open();
+    const [agent, model, effort] = assignment();
+    agent!.value = "0";
+    agent!.onchange!();
+    await flush();
+    model!.value = "local-model";
+    model!.onchange!();
+    effort!.value = "high";
+    effort!.onchange!();
+    get("team-inherit").checked = false;
+    get("cruise-mounts").children[0]!.children[1]!.children[0]!.children[0]!.checked = true;
+    get("team-acceptance").value = "Check the docs";
+    get("cruise-create-mad-run").checked = true;
+    form.reset();
+    return { open, assignment, get, startCruise, cruiseCatalog, team, form };
+  }
+
+  it("never restores a skill removed from an otherwise identical handoff", async () => {
+    const { form, get, startCruise } = await setupTeamDraft();
+    const open = async (selected: boolean) => {
+      form.open(preview, {
+        task: "Same goal",
+        draftKey: "reply:source",
+        customHandoff: true,
+        skills: [{ ...skillRef, name: "Test", selected }],
+      });
+      await flush();
+    };
+    await open(true);
+    form.reset();
+    await open(false);
+    get("cruise-create-start").onclick!();
+    expect(startCruise).toHaveBeenCalledWith(expect.objectContaining({ mounts: [] }));
+  });
+
+  it("rechecks temporary assignments and skills against the new inspection without re-enabling mad run", async () => {
+    const { open, assignment, get, startCruise, cruiseCatalog } = await setupTeamDraft();
+    await open();
+    expect(cruiseCatalog).toHaveBeenCalledWith({ token: "fresh", agent: 0 });
+    expect(assignment().map((item) => item.value)).toEqual(["0", "local-model", "high"]);
+    expect(get("team-acceptance").value).toBe("Check the docs");
+    expect(get("cruise-create-mad-run").checked).toBe(false);
+    expect(get("cruise-create-start").disabled).toBe(false);
+    get("cruise-create-start").onclick!();
+    expect(startCruise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: "fresh",
+        madRun: false,
+        acceptance: "Check the docs",
+        assignments: { implement: { agent: 0, model: "local-model", effort: "high" } },
+        mounts: [skillRef],
+      }),
+    );
+  });
+
+  it("requires a new choice after the provider order changes, including on repeated opens", async () => {
+    const { open, assignment, get, startCruise, team } = await setupTeamDraft();
+    team.orderKey = "changed";
+    for (let i = 0; i < 2; i++) {
+      await open();
+      expect(assignment()[0]!.value).toBe("-1");
+      expect(get("team-repair").hidden).toBe(false);
+      expect(get("cruise-create-start").disabled).toBe(true);
+      get("cruise-create-start").onclick!();
+    }
+    expect(startCruise).not.toHaveBeenCalled();
+  });
+
+  it("opts in per cruise and opens an approval directly on its unfiltered history", async () => {
+    const { get, open, startCruise, cruiseHistory } = await setup();
+    get("create").onclick!();
+    await flush();
+    expect(get("collaboration").checked).toBe(false);
+    get("collaboration").checked = true;
+    get("create-task").value = "Check the implementation";
+    get("create-start").onclick!();
+    expect(get("collaboration").disabled).toBe(true);
+    await flush();
+    expect(startCruise).toHaveBeenCalledWith(expect.objectContaining({ collaboration: true }));
+    open.updateApproval("another");
+    expect(get("command-jump").hidden).toBe(false);
+    get("command-jump").onclick!();
+    await flush();
+    expect(cruiseHistory).toHaveBeenLastCalledWith({ cruiseId: "another", page: 0 });
+    open("requested-by-another-window");
+    await flush();
+    expect(cruiseHistory).toHaveBeenLastCalledWith({
+      cruiseId: "requested-by-another-window",
+      page: 0,
+    });
+    open.updateApproval(undefined);
+    expect(get("command-jump").hidden).toBe(true);
+    get("history-back").onclick!();
+    await flush();
+    get("create").onclick!();
+    await flush();
+    expect(get("collaboration").checked).toBe(false);
   });
 
   it("submits a fixed deadline without a fabricated relative duration", async () => {

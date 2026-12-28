@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { t, locale } from "../i18n.js";
 import type { CruiseBrief, CruiseMilestone } from "./contracts.js";
+import { phaseLabel } from "./ui-text.js";
 import { cruiseNight } from "./cruise-scene.js";
 import { actionButton, element, icon, node } from "./elements.js";
 
@@ -34,16 +35,9 @@ export function endingLabel(ending: CruiseBrief["ending"]) {
   }[ending];
 }
 
-export function cruisePhase(phase: CruiseMilestone["phase"]) {
-  if (phase === "plan") return t("规划");
-  if (phase === "review") return t("审查");
-  if (phase === "repair") return t("修复");
-  return t("执行");
-}
-
 function explanation(event: CruiseMilestone, report: CruiseBrief) {
   const agent = event.agent ?? t("Agent");
-  const phase = cruisePhase(event.phase);
+  const phase = phaseLabel(event.phase);
   switch (event.kind) {
     case "commit":
     case "preserved":

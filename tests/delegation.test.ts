@@ -130,7 +130,7 @@ it("runs a writer and a reader while the coordinator works and steers both ways 
     expect(req.sessionId).toBeUndefined();
     req.channel!.connect(async (text) => reply.resolve(text));
     emit({ type: "progress", text: "reading index" });
-    await req.channel!.post("which key? password=secret");
+    await req.channel!.post!("which key? password=secret");
     const answer = await reply.promise;
     expect(answer).toContain("use key B");
     return "changed key B";
@@ -153,7 +153,7 @@ it("runs a writer and a reader while the coordinator works and steers both ways 
   expect(turns).toBe(1);
   expect(reports).toHaveLength(3);
   expect(reports.join(" ")).not.toContain("secret");
-  expect(await stale!.channel!.post("late report")).toBe(false);
+  expect(await stale!.channel!.post!("late report")).toBe(false);
   expect(f.store.logEventSummary(result.id)).toContainEqual(["delegate-message", 2]);
 });
 
@@ -283,7 +283,7 @@ it("wakes an idle coordinator for a decision, then for review, and resumes only 
       return "verified A";
     }
     req.channel!.connect(async (text) => reply.resolve(text));
-    await req.channel!.post("pick an option");
+    await req.channel!.post!("pick an option");
     expect(await reply.promise).toContain("take A");
     return "implemented A";
   };

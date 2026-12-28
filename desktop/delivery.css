@@ -5,6 +5,7 @@
 }
 #cruise-delivery > div {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   padding: 12px 14px;
@@ -21,7 +22,7 @@
   min-width: 0;
   gap: 2px;
   overflow-wrap: anywhere;
-  flex: 1;
+  flex: 1 1 208px;
 }
 #cruise-delivery strong {
   color: var(--ink);
@@ -635,9 +636,6 @@
   width: 100%;
   font-variant-numeric: tabular-nums;
 }
-#cruise-create-task:has(~ #cruise-chat-source:not([hidden])) {
-  min-height: 150px;
-}
 
 #cruise-inbox {
   margin: 12px 0 14px;
@@ -1023,4 +1021,92 @@
   margin: 0 0 4px 10px;
   padding-left: 6px;
   border-left: 1px solid var(--edge);
+}
+
+#pending-task {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* One receipt under the latest workflow reply. Keep evidence and decisions
+   together when the thread shares a narrow pane with a file preview. */
+.task-outcome {
+  --outcome-tint: var(--accent);
+  display: grid;
+  gap: 13px;
+  border: 1px solid var(--line);
+  padding: 16px 18px;
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.task-outcome[data-state="accepted"] {
+  --outcome-tint: var(--success);
+}
+.task-outcome[data-state="blocked"] {
+  --outcome-tint: var(--warn);
+}
+.task-outcome > div:first-child,
+.task-actions,
+.task-evidence,
+.task-evidence span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-outcome > div:first-child > svg {
+  color: var(--outcome-tint);
+}
+.task-outcome strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.task-outcome small,
+.task-evidence {
+  color: var(--muted);
+  font-size: 13px;
+}
+.task-evidence {
+  gap: 8px 16px;
+  color: var(--secondary);
+}
+.task-evidence span {
+  gap: 6px;
+}
+.task-evidence svg {
+  color: var(--success);
+  width: 15px;
+  height: 15px;
+}
+.task-evidence .pending svg {
+  color: var(--warn);
+}
+.task-outcome .brief-artifacts {
+  padding: 0;
+}
+.task-actions {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.result-acceptance {
+  margin-left: auto;
+  display: grid;
+  justify-items: end;
+}
+.result-acceptance small,
+.task-outcome small[role="status"] {
+  color: var(--warn);
+  font-size: 13px;
+}
+.result-acceptance small:empty,
+.task-outcome small:empty {
+  display: none;
+}
+.result-acceptance button[aria-pressed="true"] {
+  color: var(--success);
 }

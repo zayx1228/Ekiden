@@ -4,6 +4,14 @@
 
 The version identifies a set of changes. Each desktop build also has a unique number and commit. This history stays in Git when older downloads rotate out.
 
+## 0.7.1
+
+- Choose Discuss for a read-only plan, then Implement plan to edit the handoff. One task runs your configured checks and an independent review, then stops without committing.
+- The chat lead and implementer are separate choices. Follow-up questions keep the original result available for review. If the files have changed, check them again before accepting.
+- In Autopilot and Mad Run, enable live collaboration to guide the writer while the coordinator checks details. Supported agents can ask for one-time command approval. Live collaboration can use additional quota.
+- Reopen a cruise draft in the same window and branch to recover your settings. After a confirmed stop, resume from the checkpoint with a fresh approval for any required command.
+- Before upgrading, stop active tasks, quit Ekiden and back up the state directory. Keep your existing projects and settings.
+
 ## 0.7.0
 
 - Identify agents by letter badges across the desktop and website. Open Credits and licenses from About for software notices and source downloads.

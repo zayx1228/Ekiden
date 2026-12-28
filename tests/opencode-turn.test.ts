@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { OpenCodeAdapter } from "../src/adapters/opencode.js";
-import type { AgentChannel, AgentEvent } from "../src/adapters/types.js";
+import type { AgentChannel, AgentEvent, CommandApproval } from "../src/adapters/types.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import { Store } from "../src/store.js";
 
@@ -37,12 +37,13 @@ const serve = http.createServer(async (req, res) => {
     res.writeHead(200, {"Content-Type":"text/event-stream"});
     emit("server.connected");
     if (id) {
+      if (mode === "channel-gap") emit("session.tool.input.started", {name:"read"});
       emit("session.execution.succeeded");
       res.end();
     }
     return;
   }
-  if (path === "/api/session/s/message" && mode === "reconnect" && !reads++) return send([]);
+  if (path === "/api/session/s/message" && ["reconnect","channel-gap"].includes(mode) && !reads++) return send([]);
   if (path === "/api/session/s/message") return send([
     message("newer", "unrelated reply"),
     {id:"idle", type:"idle", outcome:mode === "interrupted" ? "interrupted" : "succeeded"},
@@ -62,7 +63,7 @@ const serve = http.createServer(async (req, res) => {
     return send({id:"s"});
   }
   if (path === "/api/session/s/prompt") {
-    if (id && mode.startsWith("steer-")) {
+    if (id && (mode.startsWith("steer-") || mode === "git add guidance")) {
       steer = input.id;
       appendFileSync("actions",JSON.stringify({ ...input, id:!!steer && steer!==id })+"\n");
       send({id:steer});
@@ -74,6 +75,7 @@ const serve = http.createServer(async (req, res) => {
       return emit("session.execution.succeeded");
     }
     id = input.id;
+    appendFileSync("instructions",input.text.split("\n\nUser message:\n")[0]);
     mode = input.text.split("\n\nUser message:\n").at(-1);
     appendFileSync("actions","prompt\n");
     if (mode === "wrong-id") return send({id:"wrong"});
@@ -83,6 +85,7 @@ const serve = http.createServer(async (req, res) => {
       emit("session.text.ended",{assistantMessageID:"old",ordinal:0,text:"[[ekiden: earlier]]"});
     if (["other","reconnect","gap"].includes(mode)) return events.end();
     emit("session.inbox.delivered", {inboxID:id});
+    if (mode === "channel-gap") return events.end();
     emit("session.step.ended", {sessionID:"foreign", assistantMessageID:"foreign", tokens});
     emit("session.step.ended", {assistantMessageID:"first", tokens});
     if (mode.startsWith("steer-")) {
@@ -111,7 +114,21 @@ const serve = http.createServer(async (req, res) => {
   }
   if (path === "/api/session/s/permission/request/reply") {
     appendFileSync("actions",input.decision+"\n");
-    events.end();
+    if (mode.startsWith("git add receipt ")) {
+      const outcome = mode.slice("git add receipt ".length);
+      const result = {id:"tool",assistantMessageID:"first",output:"private tool output"};
+      emit("session.tool.success",{...result,sessionID:"foreign"});
+      emit("session.tool.success",{...result,id:"other"});
+      emit("session.tool.success",{...result,assistantMessageID:"old"});
+      if (outcome === "failed") emit("session.tool.failed",result);
+      if (outcome === "replaced") emit("session.tool.called",{id:"tool",tool:"read"});
+      if (outcome === "no-message") delete result.assistantMessageID;
+      if (outcome !== "unrelated") {
+        emit("session.tool.success",result);
+        emit("session.tool.success",result);
+      }
+    }
+    if (mode !== "git add guidance") events.end();
   }
   send({});
 });
@@ -219,6 +236,42 @@ it("asks the desktop about the complete OpenCode command once and honors denial 
   }
 }, 45_000);
 
+it.each(["success", "no-message", "failed", "denied", "unrelated", "replaced"])(
+  "reports only a matching approved shell success once (%s)",
+  async (mode) => {
+    const cwd = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-"));
+    try {
+      writeFileSync(join(cwd, "serve"), server);
+      const events: AgentEvent[] = [];
+      const confirmCommand = vi.fn(async (_approval: CommandApproval) => mode !== "denied");
+      const onCommandSuccess = vi.fn<(approval: CommandApproval) => void>();
+      const result = new OpenCodeAdapter(process.execPath).run(
+        {
+          cwd,
+          role: "implement",
+          prompt: "git add receipt " + mode,
+          model: "opencode-go/glm",
+          confirmCommand,
+          onCommandSuccess,
+        },
+        (event) => events.push(event),
+        AbortSignal.timeout(10_000),
+      );
+      if (mode === "denied") await expect(result).rejects.toMatchObject({ kind: "permission" });
+      else await expect(result).resolves.toBe("finished");
+      expect(confirmCommand).toHaveBeenCalledOnce();
+      if (mode === "success" || mode === "no-message") {
+        expect(onCommandSuccess).toHaveBeenCalledOnce();
+        expect(onCommandSuccess.mock.calls[0]![0]).toBe(confirmCommand.mock.calls[0]![0]);
+      } else expect(onCommandSuccess).not.toHaveBeenCalled();
+      expect(JSON.stringify(events)).not.toMatch(/private tool output|git commit -m/);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  20_000,
+);
+
 it("reapplies OpenCode permissions on resume and refuses unrelated or undisplayable requests", async () => {
   const cwd = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-"));
   try {
@@ -286,6 +339,7 @@ it.each(["live", "recover", "interrupt", "other", "uncertain"])(
           beforeTurn: false,
           stopped: mode !== "uncertain",
         });
+      expect(readFileSync(join(cwd, "instructions"), "utf8")).toContain("[[ekiden:");
       expect(channel.post).toHaveBeenCalledExactlyOnceWith("need advice");
       expect(await receipt).toBe(delivered);
       expect(disconnect).toHaveBeenCalledOnce();
@@ -308,6 +362,90 @@ it.each(["live", "recover", "interrupt", "other", "uncertain"])(
   },
   20_000,
 );
+
+it("disconnects while awaiting approval and accepts only fresh guidance after allowing once", async () => {
+  const cwd = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-"));
+  const stop = new AbortController();
+  try {
+    writeFileSync(join(cwd, "serve"), server);
+    const senders: Parameters<AgentChannel["connect"]>[0][] = [];
+    const events: string[] = [];
+    const turn = new OpenCodeAdapter(process.execPath).run(
+      {
+        cwd,
+        role: "implement",
+        prompt: "git add guidance",
+        model: "opencode-go/glm",
+        channel: {
+          connect(send) {
+            senders.push(send);
+            events.push("connect");
+            return () => events.push("disconnect");
+          },
+        },
+        confirmCommand: async () => {
+          events.push("approve");
+          return true;
+        },
+      },
+      () => {},
+      AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]),
+    );
+    try {
+      await vi.waitUntil(() => events.includes("approve") && events.at(-1) === "connect", {
+        timeout: 5000,
+      });
+      const instructions = readFileSync(join(cwd, "instructions"), "utf8");
+      expect(instructions).not.toContain("[[ekiden:");
+      expect(instructions).toContain("shell tool");
+      expect(events).toEqual(["connect", "disconnect", "approve", "connect"]);
+      await expect(senders[0]!("stale")).rejects.toThrow();
+      await senders[1]!("fresh");
+      await expect(turn).resolves.toBe("finished");
+      expect(events.at(-1)).toBe("disconnect");
+      const actions = readFileSync(join(cwd, "actions"), "utf8").trim().split("\n");
+      expect(actions.slice(0, 2)).toEqual(["prompt", "once"]);
+      expect(actions).toHaveLength(3);
+      expect(JSON.parse(actions[2]!)).toMatchObject({ text: "fresh", resume: false });
+    } finally {
+      stop.abort();
+      await turn.catch(() => {});
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 20_000);
+
+it("withdraws the live sender before recovering a disconnected event stream", async () => {
+  const cwd = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-"));
+  try {
+    writeFileSync(join(cwd, "serve"), server);
+    const events: string[] = [];
+    await new OpenCodeAdapter(process.execPath).run(
+      {
+        cwd,
+        role: "implement",
+        prompt: "channel-gap",
+        model: "opencode-go/glm",
+        channel: {
+          connect() {
+            events.push("connect");
+            return () => events.push("disconnect");
+          },
+          post: async () => false,
+        },
+      },
+      (event) => {
+        if (event.type === "progress") events.push(event.text);
+      },
+      AbortSignal.timeout(10_000),
+    );
+    expect(events).toEqual(["connect", "disconnect", "OpenCode tool read"]);
+    expect(readFileSync(join(cwd, "actions"), "utf8")).toBe("prompt\n");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 20_000);
 
 it("never treats guidance as command approval", async () => {
   const cwd = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-"));

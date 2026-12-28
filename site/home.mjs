@@ -50,22 +50,26 @@ function tour({ t, zh, file }) {
       title: t("Autopilot", "自主巡航"),
       glyph: Flag,
       copy: t(
-        "Choose a goal, a time window and a model for each role. Every local commit needs a passing review. The last round can finish after the deadline.",
-        "定好目标和时长，为每个角色选好模型。每轮改动通过审查后才提交到本地。即使到了截止时间，也会等当前这一轮做完。",
+        "The writer fixes stale search results while the lead checks what happens when you clear the field. Send a reminder to keep arrow keys working. Each local commit needs an independent review.",
+        "执行者修复搜索结果乱序，协调者同时检查清空输入框的情况。想起还得保留方向键选择？开着实时协作，直接发给执行者。每轮改动通过独立审查后才提交到本地。",
       ),
-      image: "workspace-light.png",
-      dark: "workspace-dark.png",
+      image: zh ? "relay-zh-CN.png" : "relay-en.png",
+      dark: zh ? "relay-zh-CN-dark.png" : "relay-en-dark.png",
       recording: "autopilot.gif",
-      alt: t("A project in the Ekiden desktop workspace.", "桌面工作台中的项目。"),
-      action: t("Plan a cruise", "设置巡航"),
+      alt: t(
+        "A sample live cruise with a coordinator, a writer and a reminder from the user.",
+        "模拟巡航中，协调者和执行者交流进度，用户补充键盘操作要求。",
+      ),
+      action: t("Try live collaboration", "试试实时协作"),
+      anchor: t("#live-collaboration", "#实时协作"),
     },
     {
       key: "chats",
-      title: t("Switch agents", "切换 Agent"),
+      title: t("Implement a plan", "按方案实施"),
       glyph: MessagesSquare,
       copy: t(
-        "Ask Codex to trace a slow search. Give OpenCode the diagnosis and the files it needs. Return to Codex for review in the same chat.",
-        "让 Codex 排查搜索变慢的原因，把结论和相关文件交给 OpenCode 修改，再在同一段对话里切回 Codex 审查。",
+        "Start with a read-only discussion. Choose Implement plan, check the handoff and add any constraints. You can pick a different agent to write the patch.",
+        "选「先聊聊」排查原因，再点「按方案实施」。展开方案核对目标，补上新要求。讨论和写代码可以交给不同的 Agent。",
       ),
       image: "branch-" + (zh ? "zh-CN" : "en") + ".png",
       recording: "handoff.gif",
@@ -74,14 +78,15 @@ function tour({ t, zh, file }) {
         "从 OpenCode 切回 Codex 并检查交接内容。",
       ),
       action: t("Choose what to share", "选择交接内容"),
+      anchor: t("#control-the-handoff", "#只交接选中的内容"),
     },
     {
       key: "git",
       title: t("Review changes", "审查改动"),
       glyph: GitBranch,
       copy: t(
-        "Open a file in the project and compare the changes line by line. Here the agent adds a fallback link for a missing heading.",
-        "打开项目文件，逐行比较修改前后的差异。这里 Agent 为缺少标题的章节补上了跳转位置。",
+        "One task stops after independent review. Ask a follow-up, then return to the original change to check the diff and decide when to commit.",
+        "「只做这一件」会在独立审查后停下。还有疑问就接着问，随后点「待验收」回到原来的改动，逐行核对，再决定何时提交。",
       ),
       image: "review-light.png",
       dark: "review-dark.png",
@@ -111,14 +116,14 @@ function tour({ t, zh, file }) {
         )
         .join("")}</div>
       ${pages
-        .map(({ key, title, copy, image, dark, alt, action, recording }, i) => {
+        .map(({ key, title, copy, image, dark, alt, action, anchor = "", recording }, i) => {
           const original = "docs/assets/" + image;
           const { width, height } = screenshots.get(original);
           const sizes = "min(90vw, 900px)";
           return `<div class="tour-panel" role="tabpanel" tabindex="0" id="panel-${key}" aria-labelledby="tab-${key}"${i ? " hidden" : ""}>
           <div class="tour-copy">
             <p>${copy}</p>
-            <a class="inline" href="${file("docs/guide/" + key)}">${action}${icon(ArrowRight, 16)}</a>
+            <a class="inline" href="${file("docs/guide/" + key)}${anchor}">${action}${icon(ArrowRight, 16)}</a>
             ${recording ? playback(t, recording, title) : ""}
           </div>
           <a class="app-frame" href="${original}" aria-label="${t("Open full screenshot", "查看大图") + " · " + title}">
@@ -210,6 +215,15 @@ function faq({ t, file }) {
       "试做一份销售周报",
     ],
     [
+      "Can I step in during a cruise?",
+      "巡航中途能补充要求吗？",
+      "Turn on live collaboration for this cruise. Send a note to an active agent. Approve terminal commands separately. Live collaboration can use extra quota.",
+      "为本趟巡航开启实时协作，选中正在工作的 Agent 就能发送补充要求。终端命令需要单独授权。实时协作可能增加额度消耗。",
+      "docs/guide/autopilot",
+      "Follow a live cruise",
+      "跟进巡航",
+    ],
+    [
       "What happens at the deadline?",
       "巡航时间到了会怎样？",
       "No new rounds start. The current round keeps its timeout.",
@@ -293,7 +307,7 @@ function downloads({ t, file }, version) {
   return `<section id="download" class="closing" aria-labelledby="download-h"><div class="wrap">
     <div class="packages"><div class="close-type"><h2 id="download-h">${t("Get Ekiden", "下载 Ekiden")}</h2>
     <a class="btn primary" href="${download}">${t("Latest release", "最新发布")} ${icon(ArrowUpRight, 16)}</a></div>
-    <p class="platforms-intro">${t("Guide for", "适用于")} v${escape(version)} · ${t("Check each download against SHA256SUMS from the same release.", "请用同一正式版的 SHA256SUMS 核对下载文件。")} <a href="${file("docs/guide/quickstart")}#${t("installation", "安装与登录")}">${t("Installation guide", "安装指南")} ${icon(ArrowRight, 15)}</a></p>
+    <p class="platforms-intro"><a href="${file("CHANGELOG")}">${t("What’s new in", "更新日志")} v${escape(version)}</a> · ${t("Check each download against SHA256SUMS from the same release.", "请用同一正式版的 SHA256SUMS 核对下载文件。")} <a href="${file("docs/guide/quickstart")}#${t("installation", "安装与登录")}">${t("Installation guide", "安装指南")} ${icon(ArrowRight, 15)}</a></p>
     <div class="platforms" data-ui="install-options" role="group" aria-label="${t("Choose your platform", "选择安装平台")}">${options
       .map(
         ([os, glyph, title, arch, links, note]) => `
@@ -327,8 +341,8 @@ export function home(zh, { version }) {
   const { t } = locale;
   const heading = t("One conversation for your coding agents", "让编程 Agent 在同一段对话里接力");
   const lead = t(
-    "Plan with one agent, build with another and switch back for review. Ekiden keeps it all in one open-source desktop app.",
-    "Ekiden 是编程 Agent 的开源桌面工作台。<br>让一个规划，另一个写代码，再切回来审查。",
+    "Discuss a plan, hand it to a coding agent and review one change. Or set a goal and let your team work through it in Autopilot.",
+    "先聊方案，再交给合适的 Agent 实施。<br>做完一件等你验收，或开启自主巡航，接力完成多轮改动。",
   );
   const body = `<main id="main">
     ${marks}

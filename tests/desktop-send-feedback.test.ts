@@ -573,6 +573,32 @@ it("shows Chinese sending feedback immediately and blocks repeated click, submit
   expect(harness.sessions.get("conv-real")?.runId).toBe("conv-real-run-2");
 });
 
+it.each([undefined, "writer"])(
+  "keeps the discussion lead separate from the one-task implementer %s",
+  async (implementer) => {
+    const harness = new SendHarness({ session: "chat", draft: "Apply this plan", runId: "first" });
+    Object.assign(harness.drafts.get("chat")!, {
+      intent: "deliver",
+      primary: "lead",
+      implementer,
+      reference: { kind: "plan", body: "Apply this plan" },
+    });
+    harness.send.dispatch("click");
+    await flush();
+    expect(harness.adapter.calls[0]).toMatchObject({
+      intent: "deliver",
+      primary: implementer ?? "auto",
+    });
+    harness.adapter.resolve(0, "second");
+    await flush();
+    const next = harness.drafts.get("chat");
+    expect(next?.primary).toBe("lead");
+    expect(next).not.toHaveProperty("implementer");
+    expect(next).not.toHaveProperty("reference");
+    expect(next).not.toHaveProperty("intent");
+  },
+);
+
 it("pauses the team for a curated handoff and restores it only after successful delivery", async () => {
   const harness = new SendHarness({ session: "chat", draft: "new question", runId: "first" });
   const team = {

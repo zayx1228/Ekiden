@@ -253,6 +253,10 @@ program
     cliText("Standby reviewer if the review stops on quota or rate limiting"),
   )
   .option(
+    "--collaborate",
+    cliText("Coordinate live during implementation (extra agent calls, approvals in desktop)"),
+  )
+  .option(
     "--mad-run",
     cliText(
       "Retry transient failures, restore lost sessions, relay to role candidates and repair failed checks",
@@ -267,6 +271,7 @@ program
       reviewer?: string;
       standbyReviewer?: string;
       madRun?: boolean;
+      collaborate?: boolean;
     }) =>
       interruptible(async (signal) => {
         const duration = parseDuration(opts.for);
@@ -279,7 +284,15 @@ program
         const adapters = withCruiseAccounts(base, config);
         const reviewer = reviewerChoice(adapters, opts.reviewer);
         const standbyReviewer = reviewerChoice(adapters, opts.standbyReviewer);
-        const start = { cwd, config, maxRounds, reviewer, standbyReviewer, madRun: opts.madRun };
+        const start = {
+          cwd,
+          config,
+          maxRounds,
+          reviewer,
+          standbyReviewer,
+          madRun: opts.madRun,
+          collaboration: opts.collaborate,
+        };
         if (invokedDirectly) {
           const directory = statePath();
           process.exitCode = await superviseCruise(

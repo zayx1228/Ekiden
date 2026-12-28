@@ -941,6 +941,30 @@ dialog input:not([type="checkbox"], [type="radio"], [type="range"]) {
   color: var(--muted);
   flex: none;
 }
+#workspace-activity {
+  font-size: 12px;
+  font-weight: var(--medium);
+  font-variant-numeric: tabular-nums;
+  padding: 5px 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  color: var(--secondary);
+  background: var(--fill);
+}
+#workspace-activity[data-state="pending"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+#workspace-activity[data-state="approval"] {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+#workspace-activity:hover {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+#workspace-activity:active {
+  opacity: 0.7;
+}
 .breadcrumb {
   flex: 1;
   min-width: 0;
@@ -1285,6 +1309,73 @@ dialog input:not([type="checkbox"], [type="radio"], [type="range"]) {
   min-width: 0;
   text-align: center;
 }
+.start-header:not(.at-relay) .starter-pony,
+.at-relay .start-mark {
+  display: none;
+}
+.starter-pony {
+  width: 79px;
+  height: 62px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .starter-pony {
+    transition: transform 200ms ease-out;
+    transform-origin: 50% 80%;
+  }
+  .starter-pony:hover {
+    transform: translateY(-3px) rotate(-4deg);
+  }
+}
+#assignment-preview,
+#assignment-preview > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  font-size: var(--caption);
+}
+#assignment-preview {
+  justify-content: center;
+  flex-wrap: wrap;
+  color: var(--secondary);
+  margin: 11px 0 0;
+}
+#assignment-preview small {
+  color: var(--detail);
+  font-size: 12px;
+}
+#assignment-preview > small {
+  margin-right: 5px;
+}
+#assignment-preview bdi {
+  white-space: nowrap;
+  max-width: min(108px, 16cqw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#assignment-preview > svg {
+  width: 12px;
+  color: var(--muted);
+  margin: 0 2px;
+}
+@container (max-width:560px) {
+  #assignment-preview > small,
+  #assignment-preview > svg {
+    display: none;
+  }
+  #assignment-preview > span {
+    gap: 3px;
+  }
+  #assignment-preview .agent-mark {
+    display: none;
+  }
+}
+@container (max-height:520px) {
+  .starter-pony {
+    width: 53px;
+    height: 42px;
+  }
+}
 .start-mark {
   width: clamp(42px, 6cqw, 54px);
   aspect-ratio: 1;
@@ -1486,6 +1577,7 @@ dialog input:not([type="checkbox"], [type="radio"], [type="range"]) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.task-request,
 .turn-user {
   align-self: flex-end;
   white-space: pre-wrap;
@@ -1497,6 +1589,24 @@ dialog input:not([type="checkbox"], [type="radio"], [type="range"]) {
   line-height: 1.68;
   font-size: var(--reading);
   font-weight: 410;
+}
+.task-request {
+  min-width: 0;
+  white-space: normal;
+}
+.task-request summary {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--secondary);
+}
+.task-request > .turn-user {
+  max-width: none;
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  border-radius: 0;
+  padding: 8px 0 0;
 }
 .turn-user-code {
   white-space: normal;
@@ -2528,6 +2638,229 @@ select option:is(:hover, :focus-visible):not(:disabled) {
 }
 .branch[data-available="false"] {
   color: var(--faint);
+}
+/* Keep work modes within reach of the draft, including in split view. */
+#task-modes,
+#task-modes > div,
+#task-modes button,
+.reply-actions {
+  display: flex;
+  align-items: center;
+}
+#task-modes {
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 4px 10px;
+  flex-wrap: wrap;
+}
+#task-modes > div {
+  border-radius: 11px;
+  background: var(--fill);
+  padding: 3px;
+  gap: 2px;
+  max-width: 100%;
+}
+#task-modes button,
+.reply-actions button {
+  min-height: 29px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  color: var(--secondary);
+  font-size: var(--caption);
+  font-weight: var(--medium);
+  line-height: 1.4;
+  gap: 6px;
+}
+#task-modes button:hover,
+#project-reminders button:hover {
+  background: var(--hover);
+}
+#task-modes [aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #10182821;
+}
+#task-modes button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+#task-modes #mode-cruise {
+  color: var(--accent);
+}
+#task-modes svg,
+.reply-actions svg,
+#project-reminders svg {
+  width: 15px;
+  height: 15px;
+}
+.intent-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+#quote-plan,
+#task-reference summary {
+  font-size: var(--caption);
+  font-weight: var(--medium);
+  color: var(--accent);
+  padding: 4px 6px;
+  cursor: pointer;
+}
+#quote-plan {
+  margin: 0 0 4px auto;
+  border-radius: 7px;
+}
+#quote-plan:hover {
+  background: var(--accent-soft);
+}
+#task-reference {
+  position: relative;
+  background: var(--fill);
+  margin-bottom: 7px;
+  padding: 2px 4px;
+  border-radius: 11px;
+}
+#task-reference summary {
+  padding-right: 30px;
+}
+#task-reference-body {
+  display: block;
+  font-size: var(--control);
+  max-height: min(15vh, 140px);
+  resize: none;
+}
+#remove-task-reference {
+  position: absolute;
+  inset: 3px 5px auto auto;
+  width: 24px;
+  height: 24px;
+}
+#intent-note {
+  color: var(--detail);
+  font-size: var(--caption);
+  padding: 0 6px 7px;
+}
+#project-reminders {
+  display: grid;
+  gap: 2px;
+  margin: 18px auto 0;
+  width: min(100%, 570px);
+}
+#project-reminders button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  text-align: left;
+  align-items: center;
+  font-size: var(--control);
+  padding: 8px 11px;
+  color: var(--secondary);
+  border-radius: 10px;
+}
+#project-reminders span,
+#routing-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#project-reminders small,
+#project-reminders svg {
+  font-size: var(--caption);
+  color: var(--detail);
+}
+#project-reminders [data-urgent="true"] :is(small, svg:first-child) {
+  color: var(--warn);
+}
+#chat-panel:has(#project-reminders:not([hidden])) #starter-actions {
+  display: none;
+}
+#task-live {
+  padding: 14px 16px;
+  border-radius: var(--panel-radius);
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+#task-live h2 {
+  font-weight: var(--semibold);
+  font-size: var(--body);
+}
+#chat-panel:has([data-intent="deliver"][aria-pressed="true"]) .reply-actions {
+  display: none;
+}
+.reply-actions .button {
+  border: 0;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.reply-actions .button:hover {
+  background: var(--current);
+}
+.task-record summary {
+  cursor: pointer;
+  color: var(--detail);
+  font-size: var(--control);
+}
+.task-record[open] > * + * {
+  margin-top: 15px;
+}
+#chat-panel[data-layout="thread"] #task-modes {
+  margin-bottom: 6px;
+}
+.composer-toolbar #routing-button {
+  max-width: 180px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.composer-toolbar #model-options {
+  flex-shrink: 0;
+}
+#model-options > span:first-child {
+  display: inline-flex;
+}
+#model-option-text {
+  display: none;
+}
+@container (max-width:510px) {
+  #task-modes {
+    margin-inline: 0;
+  }
+  #task-modes button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  #task-modes #mode-cruise {
+    padding-inline: 4px;
+  }
+  #project-reminders button {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  #chat-panel[data-layout="thread"] #task {
+    min-height: 44px;
+  }
+}
+@container (max-width:385px) {
+  #task-modes button {
+    padding-inline: 5px;
+  }
+  #task-modes #mode-cruise {
+    font-size: 0;
+    gap: 0;
+    min-width: 30px;
+    justify-content: center;
+  }
+  #task-modes #mode-cruise svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+@container (max-height:520px) {
+  #task-modes {
+    margin-bottom: 4px;
+  }
+  #chat-panel[data-layout="thread"] #task {
+    max-height: 90px;
+    min-height: 42px;
+  }
 }
 .composer {
   position: relative;
@@ -5064,10 +5397,9 @@ dialog header h2 {
     gap: 4px;
   }
   #workspace-activity {
-    max-width: 84px;
+    max-width: 132px;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }
 @media (max-width: 830px) {
@@ -5075,11 +5407,8 @@ dialog header h2 {
     display: none;
   }
   .workspace-actions #workspace-activity {
-    font-size: 0;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
+    padding-inline: 6px;
+    font-size: 11px;
   }
   .titlebar {
     padding-right: max(8px, calc(100vw - env(titlebar-area-width, 100vw) + 6px));

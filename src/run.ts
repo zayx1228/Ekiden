@@ -22,6 +22,17 @@ export interface Subtask {
   suggestionId?: string | undefined;
   baseline?: string;
   implemented?: string;
+  /** Most recent successful writer only. Point into the request, never store shell input. */
+  commandEvidence?: {
+    approvedCommands: number;
+    firstRequested?: {
+      start: number;
+      length: number;
+      atProjectRoot: boolean;
+      unchangedAtApproval?: boolean;
+      toolSucceeded?: true;
+    };
+  };
   result?: string;
   tests?: string;
   verification?: "passed" | "failed" | "unverified" | "agent";
@@ -66,6 +77,8 @@ export interface Run {
     title: string;
     parent?: string;
     constraintTurns?: string[];
+    /** Latest workflow in this branch. Null means none, absent on legacy turns. */
+    deliveryId?: string | null;
     /** Never resume or include history at or before this user-selected boundary. */
     historyAfter?: string;
   };
@@ -123,6 +136,15 @@ export interface Run {
     /** Only structured facts are retained. Provider output belongs to the run, not the replay. */
     journey?: CruiseJourney;
     instructions?: CruiseNote[];
+    /** Successful implementation only. No transcripts, approval payloads or private guidance. */
+    collaborationEvidence?: {
+      writerReports: number;
+      coordinatorReplies: number;
+      completedInspections: number;
+      approvedCommands: number;
+      requestedProjectChecks?: true;
+      sharedGuidance: string[];
+    };
     /** The one priority note delivered with this immutable planning snapshot. */
     taskNoteId?: string;
     /** Immutable planning inputs. Optional observations are never user instructions. */

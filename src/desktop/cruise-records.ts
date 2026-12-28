@@ -25,13 +25,19 @@ export function reportSummary(
 ) {
   const { concerns, results, ending } = report;
   const completed = results.filter((r) => r.outcome === "committed");
+  const notStarted = !concerns.length && !results.length && ending === "no-work";
   const heading = concerns.length
     ? t("有 {0} 项需要你查看", concerns.length)
     : completed.length
       ? t("巡航交付了 {0} 项成果", completed.length)
-      : t("本次巡航没有新提交");
+      : notStarted
+        ? t("这趟没有进入实施")
+        : results.some((item) => item.outcome === "no-change" && item.verdict === "PASS")
+          ? t("审查通过，没有新提交")
+          : t("本次巡航没有新提交");
   function next() {
     if (!report.currentProject) return t("打开对应项目后可查看详细记录。");
+    if (notStarted) return t("没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。");
     if (concerns.some((row) => row.outcome === "stop-unconfirmed"))
       return t("先确认上次执行已经停止，避免重复派发。");
     if (concerns.some((row) => row.isolated))
@@ -47,7 +53,7 @@ export function reportSummary(
     if (completed.length) return t("展开成果核对文件和审查记录，再决定是否继续。");
     return t("核对本次目标，补充尚未满足的验收条件。");
   }
-  return { heading, next: next() };
+  return { heading, next: next(), notStarted };
 }
 
 function span(className: string, text?: string) {
@@ -129,6 +135,16 @@ export function cruiseRow(cruise: DesktopCruise, onHistory: (cruiseId: string) =
   const deadline = span("cruise-deadline");
   deadline.append(time, hint, detail);
   const state = stateLabel(cruise.status, cruise.cancelRequested);
+  if (cruise.status === "succeeded" && cruise.stage?.noWork && !cruise.commits) {
+    state.textContent = cruise.stage.objective
+      ? t("无需改动")
+      : cruise.round === 1
+        ? t("未进入实施")
+        : t("没有下一项");
+    state.dataset.state = cruise.stage.objective ? "succeeded" : "unverified";
+  } else if (cruise.status === "succeeded" && cruise.commits) {
+    state.textContent = t("已交付");
+  }
   const original = state.textContent;
   const originalState = state.dataset.state!;
   const target: CruiseDeadlineTarget = {
@@ -349,7 +365,12 @@ export function historyRow(round: DesktopCruiseRound, workspaceClue?: string) {
   );
   place.title = fullInfo;
   title.title = fullInfo;
-  title.append(place, span("cruise-result", result), stateLabel(round.status));
+  const state = stateLabel(round.status);
+  if (outcome === "no-task") {
+    state.dataset.state = "unverified";
+    state.textContent = t("未进入实施");
+  }
+  title.append(place, span("cruise-result", result), state);
   const fields = node("dl");
   for (const [name, text] of [
     ...(round.origin ? [[t("建议来源"), suggestionOrigin(round.origin)]] : []),

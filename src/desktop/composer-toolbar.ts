@@ -12,14 +12,41 @@ import type { ModelSettings } from "../config.js";
 import type { DesktopAgent, DraftClip, TeamSelection } from "./contracts.js";
 
 export interface ComposerDraft {
+  intent?: "discuss" | "deliver";
+  /** Renderer-only split. The saved and submitted draft remains ordinary editable text. */
+  reference?: { kind: "plan" | "revision"; body: string };
   clips?: DraftClip[];
   handoff?: Handoff;
   team?: TeamSelection;
   text: string;
   isolated: boolean;
   primary: PrimaryChoice;
+  /** A manual choice in One task applies only to this delivery. */
+  implementer?: PrimaryChoice;
   solo: boolean;
   modelSettings?: ModelSettings;
+}
+
+export function draftAgent(draft: ComposerDraft) {
+  return draft.intent === "deliver" ? (draft.implementer ?? "auto") : draft.primary;
+}
+
+export function withDraftAgent(draft: ComposerDraft, choice: PrimaryChoice): ComposerDraft {
+  return draft.intent === "deliver"
+    ? { ...draft, implementer: choice }
+    : { ...draft, primary: choice };
+}
+
+export function taskText(draft: ComposerDraft | undefined, note: string) {
+  const body = draft?.intent === "deliver" && draft.reference?.body;
+  return body && note ? body + "\n\n" + note : body || note;
+}
+
+/** An edited reference can also return as plain text after reopening the app. */
+export function taskNote(text: string, body?: string) {
+  if (!body) return text;
+  if (text === body) return "";
+  return text.startsWith(body + "\n\n") ? text.slice(body.length + 2) : text;
 }
 
 export function blankDraft(text = ""): ComposerDraft {
@@ -119,7 +146,7 @@ export function applyRecommendation(
   model?: string,
 ): ComposerDraft {
   if (draft.team || draft.handoff) return draft;
-  const next = { ...draft, primary: id };
+  const next = withDraftAgent(draft, id);
   if (!model || model === settings.models[id]) return next;
   const updated = cloneModelSettings(settings);
   updated.models[id] = model;

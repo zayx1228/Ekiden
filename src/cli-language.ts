@@ -126,6 +126,8 @@ const chinese: Record<string, string> = {
     "仅本次巡航使用的审查者，可运行 doctor 查看 ID",
   "Standby reviewer if the review stops on quota or rate limiting":
     "审查因额度或限流停止时接手的备用审查者",
+  "Coordinate live during implementation (extra agent calls, approvals in desktop)":
+    "执行时启用实时协作，会增加 Agent 调用，命令请在桌面端审批",
   "Retry transient failures, restore lost sessions, relay to role candidates and repair failed checks":
     "重试临时错误、重建失效会话、按角色接力并修复未通过的检查",
   "Watch workspace tasks, active models and remaining Agent quota":

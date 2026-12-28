@@ -261,6 +261,8 @@ it("separates an idle stop from a deadline, a checkpoint resume and an unfinishe
       partial: false,
       concerns: [],
     });
+    expect(reportSummary(cruiseBrief(store, "idle", root)!).heading).toContain("没有进入实施");
+    expect(store.chatHeads(root)[0]?.cruiseOutcome).toBe("no-task");
     add(store, root, "over", 1, {
       deadline: 6500,
       commit: "abc",
@@ -371,6 +373,14 @@ it("distinguishes a requested stop, a blocked round and confirmed completion", (
   expect(
     describe({ ...record, status: "succeeded", stage: { phase: "done", noWork: true } }).pace,
   ).toBe("rest");
+  const empty = {
+    ...record,
+    status: "succeeded",
+    commits: 0,
+    stage: { phase: "done", noWork: true },
+  } as const;
+  expect(describe({ ...empty, round: 1 }).title).toContain("没有进入实施");
+  expect(describe({ ...empty, round: 2 }).title).not.toContain("没有进入实施");
   expect(describe({ ...record, cancelRequested: false }).energy).toContain("不足 1%");
   expect(
     describe({ ...record, cancelRequested: false, stage: { phase: "review", waiting: true } }).pace,

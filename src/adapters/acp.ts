@@ -171,6 +171,8 @@ function answerPermission(
   };
   if (!request || signal.aborted || options.permission === "deny" || request.role !== "implement")
     return Promise.resolve(decide(false));
+  if (params.toolCall?.kind === "execute" && options.spec.capabilities.shell === false)
+    return Promise.resolve(decide(false));
   const raw = params.toolCall?.rawInput;
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   if (

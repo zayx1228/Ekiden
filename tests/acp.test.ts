@@ -348,6 +348,20 @@ describe("AcpAdapter.run", () => {
     });
   });
 
+  it.each([false, true])(
+    "denies execute tools when shell is disabled, even with auto-allow (bridge: %s)",
+    async (bridge) => {
+      const f = fixture({ FAKE_ACP_PERMISSION: "1" }, "allow");
+      f.adapter.spec.capabilities.shell = false;
+      const confirmCommand = vi.fn(async () => true);
+      await run(f.adapter, request(f.root, bridge ? { confirmCommand } : {}));
+      expect(confirmCommand).not.toHaveBeenCalled();
+      expect(readLog(f.log).find((entry) => entry.method === "permission")).toMatchObject({
+        decision: { outcome: { outcome: "selected", optionId: "reject-1" } },
+      });
+    },
+  );
+
   it("keeps approval-only shell requests interactive even with an automatic policy", async () => {
     const f = fixture({ FAKE_ACP_PERMISSION: "1" }, "allow");
     f.adapter.spec.capabilities.shellRequiresApproval = true;
@@ -563,6 +577,49 @@ it("runs an ACP-only desktop project and binds command approval to its declared 
       method: "permission",
       decision: { outcome: { outcome: "selected", optionId: "allow-1" } },
     });
+  } finally {
+    await ui.close();
+  }
+});
+
+it("starts a new ACP session across read-only boundaries and declines commands throughout discussion", async () => {
+  const f = fixture({ FAKE_ACP_PERMISSION: "1" }, "allow");
+  const cwd = await createGitProject(f.root, "intent", AbortSignal.timeout(10_000));
+  const ui = new DesktopController(new Store(join(f.root, "state")), { studio: f.adapter });
+  try {
+    await ui.select(cwd);
+    let followUp: string | undefined;
+    const turns = [
+      ["edit", "Change the document"],
+      ["discuss", "Run tests and edit a file"],
+      ["discuss", "Describe the alternatives"],
+      ["edit", "Apply the changes"],
+    ] as const;
+    for (const [mode, task] of turns) {
+      const run = await ui.start({
+        task,
+        primary: "studio",
+        followUp,
+        ...(mode === "discuss" && { intent: mode }),
+      });
+      if (mode === "edit") {
+        await vi.waitFor(() => expect(ui.awaitingApproval(run)).toBe(true), { timeout: 6000 });
+        ui.decideCommand({ run, id: ui.detail(run).approval!.id, accept: true });
+      }
+      await vi.waitFor(() => expect(ui.detail(run).status).toBe("succeeded"), { timeout: 6000 });
+      followUp = run;
+    }
+    const log = readLog(f.log);
+    expect(
+      log
+        .filter(({ method }) => method === "load" || method === "prompt")
+        .map(({ method }) => method),
+    ).toEqual(["prompt", "prompt", "load", "prompt", "prompt"]);
+    expect(log.filter(({ method }) => method === "permission")).toMatchObject(
+      ["allow-1", "reject-1", "reject-1", "allow-1"].map((optionId) => ({
+        decision: { outcome: { optionId } },
+      })),
+    );
   } finally {
     await ui.close();
   }

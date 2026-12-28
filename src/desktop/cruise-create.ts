@@ -91,6 +91,7 @@ export function mountCruiseForm(
   const duration = element<HTMLInputElement>("cruise-create-duration");
   const presets = element("cruise-presets").querySelectorAll("button");
   const madRun = element<HTMLInputElement>("cruise-create-mad-run");
+  const collaboration = document.getElementById("cruise-collaboration") as HTMLInputElement | null;
   const status = element("cruise-create-status");
   const recheck = element<HTMLButtonElement>("cruise-recheck");
   const settings = element<HTMLDetailsElement>("cruise-settings");
@@ -156,6 +157,16 @@ export function mountCruiseForm(
   let teams: ReturnType<typeof mountCruiseTeams> | undefined;
   let origin: CruiseSeed = { task: "" };
   let retry: CruiseTeamDraft | undefined;
+  const restoreModes = element<HTMLButtonElement>("cruise-restore-modes");
+  let previousMad = false;
+  let previousLive = false;
+  restoreModes.onclick = () => {
+    if (pending || !preview) return;
+    if (previousMad) madRun.checked = true;
+    if (previousLive && collaboration) collaboration.checked = true;
+    previousMad = previousLive = false;
+    update();
+  };
   let fixed = false;
   const durationValue = () => selectedPreset || duration.value.trim();
   function changeClock(absolute: boolean) {
@@ -191,6 +202,15 @@ export function mountCruiseForm(
     }
     if (mode) mode.disabled = pending;
     teams?.lock(pending || !preview);
+    const modes = [
+      previousMad && !madRun.checked && t("疯跑模式"),
+      previousLive && !collaboration?.checked && t("实时协作"),
+    ].filter(Boolean);
+    restoreModes.hidden = !modes.length;
+    restoreModes.disabled = pending || !preview;
+    restoreModes.textContent = modes.length
+      ? t("重新开启上次的{0}（可能增加用量）", modes.join(t("、")))
+      : "";
     for (const preset of presets) preset.ariaPressed = String(selectedPreset === preset.value);
     duration.ariaInvalid = String(!fixed && !result.ok);
     error.hidden = result.ok;
@@ -216,7 +236,15 @@ export function mountCruiseForm(
           ? t("请展开分工与模型，核对模型状态。")
           : origin.editTeam
             ? ""
-            : t("工作区已检查。");
+            : result.ok
+              ? [
+                  "durationText" in result ? result.durationText : result.deadlineText,
+                  madRun.checked && t("疯跑模式"),
+                  collaboration?.checked && t("实时协作"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : result.error;
     submit.disabled =
       !!origin.editTeam ||
       pending ||
@@ -227,6 +255,7 @@ export function mountCruiseForm(
       teams?.valid() === false;
     submit.textContent = pending ? t("正在启动…") : madRun.checked ? t("开始疯跑") : t("开始巡航");
     back.disabled = task.disabled = madRun.disabled = duration.disabled = pending;
+    if (collaboration) collaboration.disabled = pending;
     for (const button of presets) button.disabled = pending;
     return result;
   }
@@ -242,6 +271,7 @@ export function mountCruiseForm(
 
   async function inspect() {
     const request = ++generation;
+    const before = task.value;
     preview = undefined;
     teams?.dispose();
     teams = undefined;
@@ -261,6 +291,15 @@ export function mountCruiseForm(
           })
         : undefined;
       if (generation !== request) return;
+      // Git may have switched branches outside this window. Use the inspected
+      // checkout, without overwriting input typed during the pending check.
+      if (key && key !== draftKey(result, origin)) {
+        const edited = task.value !== before ? task.value : undefined;
+        restoreDraft(result, origin);
+        if (edited !== undefined) task.value = edited;
+        madRun.checked = false;
+        if (collaboration) collaboration.checked = false;
+      }
       preview = result;
       const path = element("cruise-create-workspace");
       path.title = result.cwd;
@@ -270,10 +309,13 @@ export function mountCruiseForm(
       scope.hidden = !result.scope;
       scope.textContent = result.scope ? t("项目范围 · ") + result.scope : "";
       models = mountCruiseModels(api, result.token, result.choices, update, origin.editTeam);
-      if (catalog)
+      if (catalog) {
+        // A preset may arrive for the first time after a draft was reopened.
+        const selectedMode = madRun.checked;
         teams = mountCruiseTeams(api, result.token, models, catalog, origin, update, retry);
+        if (key && drafts.has(key)) madRun.checked = selectedMode;
+      }
       settings.hidden = false;
-      status.textContent = t("工作区已检查。");
       if (settings.open) models.open();
       update();
     } catch (reason) {
@@ -297,16 +339,31 @@ export function mountCruiseForm(
         ...(fixed ? { until: timing.deadlineAt } : { duration: timing.input }),
         ...teams?.options(),
         madRun: madRun.checked,
+        ...(collaboration?.checked && { collaboration: true }),
         ...models?.assignments(),
       });
     } catch (reason) {
       if (generation === request) failed(reason);
       return;
     }
-    if (generation === request) started(id);
+    if (generation === request) {
+      if (key) drafts.delete(key);
+      key = undefined;
+      origin.saveDraft?.("");
+      started(id);
+    }
   }
 
-  task.oninput = madRun.onchange = update;
+  task.oninput = update;
+  madRun.onchange = () => {
+    previousMad = false;
+    update();
+  };
+  if (collaboration)
+    collaboration.onchange = () => {
+      previousLive = false;
+      update();
+    };
   duration.oninput = () => {
     selectedPreset = "";
     update();
@@ -328,7 +385,36 @@ export function mountCruiseForm(
     }
   };
 
+  // Keep only local selections. A fresh preview checks the team, models and
+  // skills again. Cost-changing switches require a new opt-in after closing.
+  const drafts = new Map<
+    string,
+    {
+      original: string;
+      text: string;
+      fixed: boolean;
+      time: string;
+      team: CruiseTeamDraft | undefined;
+      mad: boolean;
+      live: boolean;
+    }
+  >();
+  let key: string | undefined;
   function reset() {
+    if (key && !pending && !origin.editTeam) {
+      const text = task.value;
+      drafts.set(key, {
+        original: origin.saveDraft ? text : origin.task,
+        team: teams?.snapshot() ?? retry,
+        mad: madRun.checked || previousMad,
+        live: !!collaboration?.checked || previousLive,
+        text,
+        fixed,
+        time: fixed ? (until?.value ?? "") : durationValue(),
+      });
+      if (text || origin.task) origin.saveDraft?.(text);
+    }
+    key = undefined;
     generation++;
     teams?.dispose();
     teams = undefined;
@@ -340,11 +426,14 @@ export function mountCruiseForm(
     if (source) source.hidden = true;
     origin = { task: "" };
     retry = undefined;
+    previousMad = previousLive = false;
+    restoreModes.hidden = true;
     changeClock(false);
     task.value = "";
     selectedPreset = "1h";
     duration.value = "";
     madRun.checked = settings.open = false;
+    if (collaboration) collaboration.checked = false;
   }
   function sourceHint(seed: CruiseSeed) {
     return [
@@ -358,25 +447,49 @@ export function mountCruiseForm(
       .filter(Boolean)
       .join(" ");
   }
-  function open(
-    workspace?: { cwd?: string | undefined; branch?: string | undefined } | null,
-    seed: CruiseSeed = { task: "" },
-  ) {
+  type Workspace = { cwd?: string | undefined; branch?: string | undefined } | null | undefined;
+  function draftKey(workspace: Workspace, seed: CruiseSeed) {
+    if (!workspace?.cwd || seed.editTeam) return;
+    return JSON.stringify([
+      workspace.cwd,
+      workspace.branch,
+      seed.draftKey ?? seed.repeatRun ?? seed.task,
+      seed.teamId,
+      seed.teamRevision,
+      seed.customHandoff,
+      seed.skills?.filter((skill) => skill.selected).map(({ id, version }) => [id, version]),
+    ]);
+  }
+  function restoreDraft(workspace: Workspace, seed: CruiseSeed, freshWorkspace = false) {
+    key = draftKey(workspace, seed);
+    const saved = !freshWorkspace && key ? drafts.get(key) : undefined;
+    const restore =
+      saved && (saved.original === seed.task || saved.text === seed.task) ? saved : undefined;
+    if (key && !restore) drafts.delete(key);
+    retry = restore?.team;
+    previousMad = !!restore?.mad;
+    previousLive = !!restore?.live;
+    task.value = restore?.text ?? seed.task;
+    selectedPreset = "1h";
+    duration.value = "";
+    if (until) until.value = "";
+    changeClock(false);
+    const value = restore?.time ?? seed.duration;
+    if (until && (restore ? restore.fixed : seed.until)) {
+      until.value = restore?.time ?? localMinute(seed.until!);
+      changeClock(true);
+    } else if (value !== undefined) {
+      selectedPreset = Array.from(presets).some((b) => b.value === value) ? value : "";
+      duration.value = selectedPreset ? "" : value;
+    }
+  }
+  function open(workspace?: Workspace, seed: CruiseSeed = { task: "" }, freshWorkspace = false) {
     reset();
-    task.value = seed.task;
+    origin = seed;
+    restoreDraft(workspace, seed, freshWorkspace);
     if (source && seed.fromChat) {
       source.hidden = false;
       source.textContent = sourceHint(seed);
-    }
-    origin = seed;
-    if (until && seed.until) {
-      until.value = localMinute(seed.until);
-      changeClock(true);
-    } else if (seed.duration) {
-      selectedPreset = Array.from(presets).some((b) => b.value === seed.duration)
-        ? seed.duration
-        : "";
-      duration.value = selectedPreset ? "" : seed.duration;
     }
     const path = element("cruise-create-workspace");
     path.title = workspace?.cwd ?? "";

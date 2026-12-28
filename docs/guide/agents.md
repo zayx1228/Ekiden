@@ -11,7 +11,7 @@ For a single reply, choose a primary below the composer. To keep the same planne
 | Choose who handles each task | Select **Auto** under the composer. Open **Routing and collaboration → As needed**, then choose a preferred agent for Planning, Implementation and Review. Changes apply to this chat immediately. |
 | Work with one agent | Select **Solo**. With **Auto**, Ekiden picks one agent per message. Pick a name under **Primary agent** to keep the same agent. Solo disables delegation and failover to other agents. |
 | Return to automatic selection | Set **Primary agent** to **Auto**. In **As needed**, your three role preferences reappear. Choosing a primary manually still allows delegation in **As needed**. |
-| Use a specific model | Open **Model and reasoning** in the routing menu or **Model settings** under the composer. Select a model and reasoning level, then **Apply to chat**. Both views use the same role preferences. |
+| Use a specific model | Open **Model and reasoning** in the routing menu. When you pick a primary agent, **Model settings** also appears under the composer. Choose the model and reasoning level, then **Apply to chat**. |
 | Reuse your preferences | In the model dialog, check **Set project defaults** before applying. New chats and new cruises inherit local preferences. Earlier replies, `ekiden.json` and global agent settings stay intact. |
 
 One primary agent replies to each message. With **Auto → As needed**, the request guides that choice.

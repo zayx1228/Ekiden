@@ -113,8 +113,10 @@ it("presents collaboration choices in a scrollable popover", () => {
   expect(section).toContain('popover="manual"');
   expect(section).toContain("hidden");
   expect(section).toContain("路由与协作");
-  expect(section).toContain("按需协作");
-  expect(section).toContain("仅主 Agent");
+  expect(section).toContain('name="routing" value="auto" checked');
+  expect(section).toContain('name="routing" value="solo"');
+  expect(section).toContain("自动分工");
+  expect(section).toContain("自动选一位");
   expect(section).not.toContain('type="number"');
   expect(css).toMatch(/\.popover\s*\{[^}]*position:\s*fixed;/);
   expect(css).toMatch(/\.popover\s*\{[^}]*overflow-y:\s*auto;/);

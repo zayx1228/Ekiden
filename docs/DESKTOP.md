@@ -11,6 +11,7 @@ Check [agent compatibility](./COMPATIBILITY.md), browse [examples](../examples/R
 | I have… | Start with… |
 | --- | --- |
 | A project I want to understand or change | [Ask about a project](./guide/quickstart.md#ask-about-a-project) and check the files the agent cites. |
+| A plan I want to implement and review | Choose [Discuss → Implement plan](./guide/chats.md#choose-a-way-to-work). [Review the result](./guide/chats.md#review-one-task) before committing. |
 | Documents or a spreadsheet | [Quick task](./guide/quick-tasks.md) to make a sample, mark it up and check the numbers. |
 | A goal and time for several rounds | [Autopilot](./guide/autopilot.md) to plan, implement, review and keep local commits. |
 

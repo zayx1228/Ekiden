@@ -99,17 +99,22 @@ export type ConfirmCommand = (
   agent?: AgentId,
 ) => Promise<boolean>;
 
+export const commandApprovalTimeout = 120_000;
+
 /** A command decision expires with its turn, permission request or two-minute limit. */
 export function commandApprovalSignal(...signals: AbortSignal[]) {
-  return AbortSignal.any([...signals, AbortSignal.timeout(120_000)]);
+  return AbortSignal.any([...signals, AbortSignal.timeout(commandApprovalTimeout)]);
 }
 
-export const channelMessageLimit = 1500;
+export { CHANNEL_MESSAGE_LIMIT as channelMessageLimit } from "../cruise-task.js";
 
 /** One live native turn. Only explicit messages cross this boundary. */
 export interface AgentChannel {
+  /** Temporarily hold new input without losing outstanding receipts. */
+  pause?(): () => void;
   connect(send: (text: string) => Promise<void>): () => void;
-  post(text: string): Promise<boolean>;
+  /** Only an assigned worker can report to a coordinator. Desktop input is one-way. */
+  post?(text: string): Promise<boolean>;
 }
 
 export interface RunRequest {
@@ -128,6 +133,8 @@ export interface RunRequest {
   /** Run before creating/resuming a session or submitting any user input. */
   checkQuota?: (quota: Quota) => void;
   confirmCommand?: ConfirmCommand;
+  /** Same object as the approval. A tool success does not establish the process exit code. */
+  onCommandSuccess?: (approval: CommandApproval) => void;
   channel?: AgentChannel;
   tools?: {
     spec: DynamicTool;

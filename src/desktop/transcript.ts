@@ -1,10 +1,13 @@
 /// <reference lib="dom" />
 
 import { t, locale } from "../i18n.js";
+import type { ChatHead } from "../run-history.js";
 import type { ConversationTurn, DesktopApi, DesktopSnapshot, RunDetail } from "./contracts.js";
-import { element, icon, node } from "./elements.js";
+import { mountPendingTask, taskOutcome, type OutcomeActions } from "./task-outcome.js";
+import { actionButton, element, icon, node } from "./elements.js";
+import type { MenuAction } from "./sheet.js";
 import { hasFencedCode, markdownBody } from "./markup.js";
-import { statusLabels as states } from "./ui-text.js";
+import { chatTitle, statusLabels as states } from "./ui-text.js";
 import { checkSummary } from "./protection-view.js";
 import { disposeCodeCopiesWhere } from "./code-copy.js";
 import {
@@ -98,8 +101,12 @@ export function mountTranscript(
   api: Pick<DesktopApi, "copy">,
   showError: (error: unknown) => void,
   onCruise?: (from: string) => void,
-  actions?: (id: string, title: string, trial: boolean) => HTMLElement,
+  actions?: (id: string, title: string, trial: boolean, handoff: MenuAction[]) => HTMLElement,
   branch?: { create(from: string): void; openSource(chat: string): void; earlier(): Promise<void> },
+  task?: OutcomeActions & {
+    api: Pick<DesktopApi, "task">;
+    pass(role: "implement" | "review" | "other"): void;
+  },
 ) {
   const transcript = element("transcript");
   const toolOutputState = new ToolOutputRegistry();
@@ -120,10 +127,19 @@ export function mountTranscript(
     disposeCodeCopiesWhere((button) => button instanceof Node && transcript.contains(button));
   }
 
-  function renderMessages(view: RunDetail, desktop: DesktopSnapshot, label: AgentLabel) {
+  function renderMessages(
+    view: RunDetail,
+    desktop: DesktopSnapshot,
+    label: AgentLabel,
+    head?: ChatHead,
+  ) {
     const key = JSON.stringify([
       view.id,
+      head?.archived,
       view.conversation,
+      view.outcome,
+      view.status,
+      view.locked,
       view.activity,
       view.fork,
       view.hasEarlier,
@@ -142,7 +158,7 @@ export function mountTranscript(
     );
     const expanded = new Set(
       Array.from(
-        transcript.querySelectorAll<HTMLDetailsElement>(".turn-route[open]"),
+        transcript.querySelectorAll<HTMLDetailsElement>(".turn-route[open], .task-request[open]"),
         (row) => row.dataset.turn,
       ),
     );
@@ -157,21 +173,40 @@ export function mountTranscript(
         question.classList.add("turn-user-code");
         question.append(markdownBody(turn.request));
       } else question.textContent = turn.request;
-      pair.append(question);
+      const delivered = turn.mode === "workflow" && turn.intent === "deliver";
+      if (delivered && (turn.request.length > 240 || turn.request.split("\n", 6).length > 5)) {
+        const request = node("details");
+        request.className = "task-request";
+        request.dataset.turn = turn.id;
+        request.open = expanded.has(turn.id);
+        request.append(node("summary", chatTitle(turn.request)), question);
+        pair.append(request);
+      } else pair.append(question);
       const route = routeSummary(turn, agentLabel);
       if (route) {
         route.open = expanded.has(turn.id);
         pair.append(route);
       }
+      const summary = delivered && turn.status !== "running" ? node("details") : undefined;
+      if (summary) {
+        summary.className = "task-record";
+        summary.append(node("summary", t("实施与审查记录")));
+        pair.append(summary);
+      }
+      const record = summary ?? pair;
       for (const worker of turn.workers) {
         const row = node("details");
         row.className = "handoff";
         const role =
-          worker.phase === "implement"
-            ? t("实施")
-            : worker.phase === "review"
-              ? t("审查")
-              : t("检查");
+          worker.phase === "plan"
+            ? t("规划")
+            : worker.phase === "repair"
+              ? t("修复")
+              : worker.phase === "implement"
+                ? t("实施")
+                : worker.phase === "review"
+                  ? t("审查")
+                  : t("检查");
         const state = {
           running: t("执行中"),
           succeeded: t("已完成"),
@@ -183,9 +218,8 @@ export function mountTranscript(
           node(
             "summary",
             [
-              agentLabel(turn.primary) +
-                " → " +
-                (worker.agent ? agentLabel(worker.agent) : "Worker"),
+              (turn.mode === "agent" ? agentLabel(turn.primary) + " → " : "") +
+                (worker.agent ? agentLabel(worker.agent) : t("项目检查")),
               role,
               state,
             ].join(" · "),
@@ -194,7 +228,7 @@ export function mountTranscript(
         if (worker.model) row.append(node("small", worker.model));
         if (worker.reason) row.append(node("p", worker.reason));
         if (worker.observation) row.append(node("p", t("执行者反馈 · ") + worker.observation));
-        pair.append(row);
+        record.append(row);
       }
       const toolCalls = toolCallsFromActivity(
         turn.activity ?? (turn.id === view.id ? view.activity : []),
@@ -206,7 +240,7 @@ export function mountTranscript(
         tools.setAttribute("aria-label", t("工具执行"));
         for (const call of toolCalls)
           tools.append(renderToolCall(call, { scope, state: toolOutputState }));
-        pair.append(tools);
+        record.append(tools);
       }
       const inlineRoute = !turn.workers.length && !toolCalls.length ? route : undefined;
       const answers = [
@@ -215,6 +249,15 @@ export function mountTranscript(
         [t("审查"), turn.review],
         [t("状态"), turn.message],
       ] as const;
+      const canPass =
+        turn.id === view.id &&
+        !view.fork?.pending &&
+        view.mode === "agent" &&
+        view.status === "succeeded" &&
+        !view.locked &&
+        !view.light &&
+        desktop.agents.length > 0 &&
+        !head?.archived;
       for (const [index, [label, text]] of answers.entries()) {
         if (!text) continue;
         const answer = node("article");
@@ -252,8 +295,16 @@ export function mountTranscript(
           cruise.onclick = () => onCruise(turn.id);
           byline.append(cruise);
         }
-        if (actions && index === 0 && turn.status === "succeeded")
-          byline.append(actions(turn.id, turn.request, !!turn.sampleOnly));
+        if (actions && index === 0 && turn.status === "succeeded") {
+          const more: MenuAction[] =
+            canPass && task
+              ? [
+                  [t("只读复核"), "ShieldCheck", () => task.pass("review")],
+                  [t("选择接手者"), "ChevronRight", () => task.pass("other")],
+                ]
+              : [];
+          byline.append(actions(turn.id, turn.request, !!turn.sampleOnly, more));
+        }
         answer.append(byline, markdownBody(text));
         if (index === 0 && turn.checksByRule?.length) {
           const info = node("details");
@@ -261,10 +312,22 @@ export function mountTranscript(
           info.append(node("summary", t("验收保护")), node("p", checkSummary(turn.checksByRule)));
           answer.append(info);
         }
-        pair.append(answer);
+        record.append(answer);
       }
       if (!answers.some(([, text]) => text) && turn.status !== "running")
         pair.append(node("small", states[turn.status]));
+      if (turn.id === view.id && !view.fork?.pending) {
+        if (canPass && task) {
+          const handoff = node("div");
+          handoff.className = "reply-actions";
+          handoff.append(
+            actionButton(t("按方案实施"), () => task.pass("implement"), "button", "Workflow"),
+          );
+          pair.append(handoff);
+        }
+        const result = taskOutcome(view, agentLabel, task, desktop.workspace?.root);
+        if (result) pair.append(result);
+      }
       const fork = view.fork;
       if (branch && fork?.from === turn.id) {
         const marker = node("div");
@@ -307,7 +370,7 @@ export function mountTranscript(
     }
   }
 
-  function renderActivity(view: RunDetail, agentLabel: AgentLabel) {
+  function renderActivity(view: RunDetail, agentLabel: AgentLabel, head?: ChatHead) {
     const current = view.mode === "agent";
     const label = (id: string) => view.accountLabels?.[id] ?? agentLabel(id);
     const progress = element("agent-progress");
@@ -332,6 +395,12 @@ export function mountTranscript(
       : view.light && view.status === "succeeded"
         ? ""
         : states[view.status];
+    if (head?.cruiseOutcome)
+      element("task-status").textContent = {
+        "no-task": t("未进入实施"),
+        "no-change": t("审查通过，没有新提交"),
+        delivery: t("已交付"),
+      }[head.cruiseOutcome];
     element("task-summary").textContent = [
       agentAttempt?.model,
       tokens,
@@ -339,12 +408,18 @@ export function mountTranscript(
     ]
       .filter(Boolean)
       .join(" · ");
+    element("task-summary").hidden = !!view.outcome;
+    element("task-status").hidden =
+      (!!view.outcome && view.phase === "done") ||
+      (current && view.status === "succeeded" && !view.fork?.pending);
     element("resume").hidden =
+      !!head?.cruiseId ||
       current ||
       view.phase === "done" ||
       view.locked ||
       !["blocked", "cancelled"].includes(view.status);
-    element("acknowledge").hidden = !(view.status === "blocked" && (current || view.locked));
+    element("acknowledge").hidden =
+      !!head?.cruiseId || !(view.status === "blocked" && (current || view.locked));
     element("legacy-activity").hidden = current;
     const activity = element("activity");
     const records = view.activity.filter((item) => item.event !== "output");
@@ -360,23 +435,25 @@ export function mountTranscript(
               .join("\n");
     activity.textContent = text || t("暂无记录");
     element("run-activity").hidden =
-      current && !records.some((item) => !["route", "result", "handoff"].includes(item.event));
+      current &&
+      !element("task-summary").textContent &&
+      !records.some((item) => !["route", "result", "handoff"].includes(item.event));
     for (const button of activityTabs) {
       button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
       button.onclick = () => {
         tab = button.dataset.tab ?? "activity";
-        renderActivity(view, agentLabel);
+        renderActivity(view, agentLabel, head);
       };
     }
   }
 
-  function render(view: RunDetail, desktop: DesktopSnapshot) {
+  function render(view: RunDetail, desktop: DesktopSnapshot, head?: ChatHead) {
     /** Labels come from the snapshot, so registry additions need no UI change. */
     function agentLabel(id: string) {
       return desktop.agents.find((agent) => agent.id === id)?.label ?? id;
     }
-    renderMessages(view, desktop, agentLabel);
-    renderActivity(view, agentLabel);
+    renderMessages(view, desktop, agentLabel, head);
+    renderActivity(view, agentLabel, head);
   }
-  return { render, clear };
+  return { render, clear, pendingTask: task && mountPendingTask(task) };
 }

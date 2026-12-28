@@ -10,6 +10,7 @@ import { errorMessage } from "./ui-text.js";
 interface RelayDraft {
   from: string;
   previous: string;
+  readOnly?: boolean;
   project: string;
   recipient: string;
   agents: DesktopAgent[];
@@ -221,7 +222,7 @@ export function mountRelay(api: Pick<DesktopApi, "relayPreview" | "skills">) {
     draft = input;
     recipient.replaceChildren(...input.agents.map((agent) => new Option(agent.label, agent.id)));
     if (input.agents.some((a) => a.id === input.recipient)) recipient.value = input.recipient;
-    read.checked = input.current?.readOnly ?? false;
+    read.checked = input.readOnly ?? input.current?.readOnly ?? false;
     clean.checked = !!input.current && !input.current.body && !input.current.mounts.length;
     reset.hidden = !input.current;
     mcp.open = false;

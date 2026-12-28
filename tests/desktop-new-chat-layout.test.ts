@@ -17,6 +17,8 @@ import {
   starterContext,
 } from "../src/desktop/new-chat-layout.js";
 import { createGitProject } from "../src/desktop/project.js";
+import { projectReminders } from "../src/desktop/task-actions.js";
+import type { ChatHead } from "../src/run-history.js";
 import { Store } from "../src/store.js";
 import { workspaceKey } from "../src/workspace.js";
 
@@ -381,3 +383,33 @@ it("restores the starter and project context when switching projects and drafts"
       rmSync(fixture, { recursive: true, force: true });
   }
 }, 60_000);
+
+it("prioritizes decisions over recency and groups a cruise under its latest round", () => {
+  function run(order: number, values: Partial<ChatHead> = {}): ChatHead {
+    const id = String(order);
+    return {
+      id,
+      conversationId: id,
+      conversationTitle: id,
+      order,
+      status: "succeeded",
+      locked: false,
+      archived: false,
+      pinned: false,
+      ...values,
+    };
+  }
+  const runs = [
+    run(1, { cruiseId: "trip" }),
+    run(2, { awaitingAcceptance: true }),
+    run(3, { cruiseId: "trip", status: "running" }),
+    run(4, { locked: true }),
+    run(5, { archived: true, awaitingApproval: true }),
+    run(6),
+    run(7),
+  ];
+  const top = projectReminders({ runs, cruiseApproval: "trip" });
+  expect(top.map((r) => r.head.id)).toEqual(["3", "4", "2"]);
+  expect(top[0]?.label).toBe("等待授权");
+  expect(projectReminders({ runs: runs.slice(-2) }).map((r) => r.head.id)).toEqual(["7"]);
+});

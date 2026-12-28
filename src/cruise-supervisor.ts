@@ -36,6 +36,7 @@ const jobSchema = z.strictObject({
       reviewer: agentId.optional(),
       standbyReviewer: agentId.optional(),
       madRun: z.boolean().optional(),
+      collaboration: z.boolean().optional(),
       task: cruiseTask.optional(),
       cruiseModels: cruiseModels.optional(),
       mounts: mountSelection.optional(),
@@ -60,6 +61,16 @@ const jobSchema = z.strictObject({
 });
 
 type Job = z.infer<typeof jobSchema>;
+const desktopJob = z.union([
+  jobSchema.pick({ directory: true, id: true, start: true }).required(),
+  jobSchema
+    .pick({ directory: true, id: true, manual: true })
+    .required()
+    .extend({
+      manual: jobSchema.shape.manual.unwrap().extend({ acknowledge: z.literal(false) }),
+    }),
+]);
+export type DesktopCruiseJob = z.infer<typeof desktopJob>;
 type WorkerResult = number | "isolate" | "reconnect" | "fault";
 
 export function cruiseExitCode(result: AutopilotResult) {
@@ -72,6 +83,9 @@ export function cruiseExitCode(result: AutopilotResult) {
 async function execute(job: Job, publish: Publish, signal: AbortSignal) {
   const store = new Store(job.directory, job.workerId);
   try {
+    const onStarted = () => {
+      if (process.connected) process.send?.("started", () => {});
+    };
     const latest = store.latestCruiseRun(job.id);
     if (!latest) {
       if (!job.start) throw new Error("Cruise checkpoint not found");
@@ -81,9 +95,7 @@ async function execute(job: Job, publish: Publish, signal: AbortSignal) {
         ...start,
         duration: Math.max(0, deadline - Date.now()),
         cruiseId: job.id,
-        onStarted: () => {
-          if (start.expected && process.connected) process.send?.("started", () => {});
-        },
+        ...(start.expected && { onStarted }),
         deadline,
         adapters: restoreAccounts(
           store,
@@ -114,6 +126,7 @@ async function execute(job: Job, publish: Publish, signal: AbortSignal) {
       publish,
       signal,
       automatic: job.recovery,
+      ...(manual && { onStarted }),
       ...(manual && !job.recovery && { acknowledge: manual.acknowledge, expected: manual }),
     });
   } finally {
@@ -173,7 +186,7 @@ function superviseOnce(
     };
     const cancel = () => send("cancel");
     child.on("message", (message) => {
-      if (message === "started" && job.start?.expected && process.connected)
+      if (message === "started" && (job.start?.expected || job.manual) && process.connected)
         process.send?.("started", () => {});
       const reply = z
         .object({
@@ -212,10 +225,9 @@ function superviseOnce(
 /** A desktop launch travels over private IPC, never the shell or argv.
  * After the first checkpoint the supervisor is independent of the window. */
 export function serveDesktopCruise(entry: string) {
-  const launch = jobSchema.pick({ directory: true, id: true, start: true }).required();
   process.once("message", async (input) => {
     try {
-      const job = launch.parse(input);
+      const job = desktopJob.parse(input);
       process.exitCode = await superviseCruise(entry, job, new AbortController().signal);
     } catch {
       process.exitCode = 1;

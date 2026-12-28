@@ -62,6 +62,10 @@ const suffix = (name, zh) => name + (zh ? ".zh-CN" : "") + ".md";
 const all = new Set(pages.flatMap((name) => [suffix(name, false), suffix(name, true)]));
 export const resources = [
   "docs/assets/ekiden-relay.webp",
+  "docs/assets/relay-en.png",
+  "docs/assets/relay-en-dark.png",
+  "docs/assets/relay-zh-CN.png",
+  "docs/assets/relay-zh-CN-dark.png",
   "docs/assets/autopilot.gif",
   "docs/assets/handoff.gif",
   "docs/assets/failover.gif",

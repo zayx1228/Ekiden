@@ -16,6 +16,10 @@ Ekiden reads one project configuration file. Explicit preferences and the local 
 
 When an automatic preference is unavailable, conversations and ordinary workflows can choose a registered agent with appropriate capabilities. An unavailable manual choice causes an error. Among equally capable replacement reviewers, a different provider takes precedence over another account of the implementer. Autopilot reports missing queue members.
 
+## Live cruise roles
+
+Opt in with **Live collaboration** or `--collaborate`. The actual planner must support delegation and the assigned writer must be a different agent with live input. Otherwise the stage runs without a coordinator. The writer can still receive supported desktop guidance and command approvals. Extra read-only checks are restricted to eligible selected members listed in `delegates`. Each implementation or repair group shares the existing launch and message limits. Only the workflow can change the writer or request a final verdict.
+
 ## Assigning chat work
 
 Routine changes, tests, Git operations and terminal commands favor the implementation role. If that agent cannot run a required command, check the coordinator, configured backups and eligible registered replacements. A request for a plan or review uses the corresponding role. An ambiguous follow-up can continue the previous native session.

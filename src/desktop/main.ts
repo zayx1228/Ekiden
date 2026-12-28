@@ -178,7 +178,12 @@ async function start() {
       (event) => {
         if (!window.isDestroyed()) window.webContents.send("desktop:run-event", event);
       },
-      (id) => Array.from(windows.values()).some((other) => other.controller.awaitingApproval(id)),
+      (id) => {
+        for (const other of windows.values()) {
+          const deadline = other.controller.approvalDeadline(id);
+          if (deadline) return deadline;
+        }
+      },
     );
     const window = openWindow(assets);
     const windowId = window.id;
@@ -464,10 +469,15 @@ async function start() {
     }
     return snapshot(context);
   });
-  const navigate = (target: ProjectWindow, chat: string | null, wasWelcome: boolean) => {
+  const navigate = (
+    target: ProjectWindow,
+    chat: string | null,
+    wasWelcome: boolean,
+    task = false,
+  ) => {
     const contents = target.window.webContents;
     const select = () => {
-      if (!contents.isDestroyed()) contents.send("desktop:navigate", { chat, wasWelcome });
+      if (!contents.isDestroyed()) contents.send("desktop:navigate", { chat, wasWelcome, task });
     };
     if (contents.isLoadingMainFrame()) contents.once("did-finish-load", select);
     else select();
@@ -520,7 +530,9 @@ async function start() {
   });
   handle("approve-trial", ({ controller }, id) => controller.approveTrial(id));
   handle("navigate", async (context, value) => {
-    const input = z.strictObject({ root: z.string(), chat: z.uuid().optional() }).parse(value);
+    const input = z
+      .strictObject({ root: z.string(), chat: z.uuid().optional(), task: z.boolean().optional() })
+      .parse(value);
     const wasWelcome = !context.controller.location;
     const project = snapshot(context).projects.find((entry) => entry.root === input.root);
     if (
@@ -531,7 +543,7 @@ async function start() {
     }
     const target = await openProject(project.cwd, context, project.root);
     if (!target || target.window.isDestroyed()) return;
-    navigate(target, input.chat ?? null, wasWelcome);
+    navigate(target, input.chat ?? null, wasWelcome, input.task);
   });
   handle("quotas", ({ controller }, input) =>
     controller.withAccountScope(input, () => controller.quotas()),
@@ -560,7 +572,7 @@ async function start() {
     shell.showItemInFolder(folder);
     return folder;
   });
-  handle("protection-settings", ({ controller }) => controller.protectionSettings());
+  handle("protection-settings", ({ controller }, input) => controller.protectionSettings(input));
   handle("update-protection", ({ controller }, input) => controller.updateProtection(input));
   handle("agent-profiles", ({ controller }, input) => controller.agentProfiles(input));
   handle("result-feedback", ({ controller }, input) => controller.resultFeedback(input));
@@ -578,6 +590,8 @@ async function start() {
   handle("cruise-artifact", ({ controller }, input) => controller.cruiseArtifact(input));
   handle("cruise-evidence", ({ controller }, input) => controller.cruiseEvidence(input));
   handle("relay-preview", ({ controller }, input) => controller.relayPreview(input));
+  handle("steer-task", ({ controller }, input) => controller.steerTask(input));
+  handle("intervene-cruise", ({ controller }, input) => controller.interveneCruise(input));
   handle("change-cruise-note", ({ controller }, input) => controller.changeCruiseNote(input));
   handle("team-catalog", ({ controller }, input) => controller.teamCatalog(input));
   handle("edit-team", ({ controller }, input) => controller.editTeam(input));
@@ -586,6 +600,7 @@ async function start() {
   handle("prepare-cruise", ({ controller }) => controller.prepareCruise());
   handle("cruise-catalog", ({ controller }, input) => controller.cruiseCatalog(input));
   handle("start-cruise", ({ controller }, input) => controller.startCruise(input));
+  handle("resume-cruise", ({ controller }, input) => controller.resumeCruise(input));
   handle("cruises", ({ controller }, input) => controller.cruises(input));
   handle("cruise-history", ({ controller }, input) => controller.cruiseHistory(input));
   handle("model-defaults", ({ controller }, input) => controller.saveModelDefaults(input));

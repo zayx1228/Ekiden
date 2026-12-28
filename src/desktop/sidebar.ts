@@ -145,7 +145,7 @@ export function createChatMenu(
 }
 
 export function createSidebar(
-  open: (project: ProjectChats, chat?: string) => void,
+  open: (project: ProjectChats, chat?: string, task?: boolean) => void,
   showMenu: ReturnType<typeof createChatMenu>,
   projectMenu: (project: ProjectChats, anchor: HTMLElement) => void,
   openCruise?: (id: string) => void,
@@ -199,19 +199,33 @@ export function createSidebar(
       title.className = "chat-row";
       title.append(icon("Flag"), node("span", chatTitle(row.title)));
       if (row.draft) title.append(node("small", t("草稿")));
-      title.append(node("small", rounds!.length === 1 ? t("1 轮") : t("{0} 轮", rounds!.length)));
       const issue =
-        rounds!.find(
-          (r) => r.chat?.status === "running" || r.chat?.locked || r.chat?.awaitingApproval,
-        ) ?? rounds!.find((r) => r.chat?.status === "blocked" || r.chat?.status === "failed");
+        rounds!.find((r) => r.chat?.awaitingApproval) ??
+        rounds!.find((r) => r.chat?.status === "running" || r.chat?.locked) ??
+        rounds!.find((r) => r.chat?.status === "blocked" || r.chat?.status === "failed");
+      title.append(
+        node(
+          "small",
+          issue?.chat?.awaitingApproval
+            ? t("待授权")
+            : rounds!.length === 1
+              ? t("1 轮")
+              : t("{0} 轮", rounds!.length),
+        ),
+      );
       if (issue?.chat) {
         const dot = node("i");
         dot.className = "dot";
         dot.dataset.state = issue.chat.awaitingApproval ? "approval" : issue.chat.status;
-        dot.title = issue.chat.status === "running" ? t("运行中") : t("待处理");
+        dot.title = issue.chat.awaitingApproval
+          ? t("等待确认命令")
+          : issue.chat.status === "running"
+            ? t("运行中")
+            : t("待处理");
         title.append(dot);
       }
-      const view = () => (openCruise && project.current ? openCruise(id) : open(project, row.key));
+      const view = () =>
+        openCruise && project.current ? openCruise(id) : open(project, row.key, true);
       title.onclick = view;
       title.title =
         (project.current ? (chat?.cruising ? t("查看巡航进展") : t("巡航报告")) : t("打开项目")) +
@@ -255,6 +269,7 @@ export function createSidebar(
       if (chat?.worktree) button.append(icon(chat.removed ? "GitMerge" : "GitFork"));
       button.append(name);
       if (row.draft || chat?.pendingFork) button.append(node("small", t("草稿")));
+      else if (chat?.awaitingAcceptance) button.append(node("small", t("待验收")));
       if (status === "running" || status === "blocked" || status === "failed") {
         const dot = node("i");
         dot.className = "dot";
@@ -268,7 +283,11 @@ export function createSidebar(
               : t("失败");
         button.append(dot);
       }
-      button.onclick = () => open(project, key);
+      button.onclick = () => {
+        if (!chat?.cruiseId || !chat.awaitingApproval) return open(project, key);
+        if (openCruise && project.current) openCruise(chat.cruiseId);
+        else open(project, key, true);
+      };
       if (!chat) return button;
       const wrap = node("div");
       wrap.className = "chat-item";

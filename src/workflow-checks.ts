@@ -103,7 +103,7 @@ export async function runChecks({ run, control, begin, updateWorkspace }: Workfl
     });
     // A signal can end the verifier while its children are still writing.
     // Never dispatch another agent on the strength of a missing exit code.
-    if (run.autopilot && result.code === null) {
+    if ((run.autopilot || run.options.intent === "deliver") && result.code === null) {
       run.verification = "failed";
       delete run.verifiedFingerprint;
       run.tests = [
