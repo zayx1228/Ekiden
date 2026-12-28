@@ -7,6 +7,7 @@ import { DesktopController } from "../src/desktop/controller.js";
 import { withCommandApprovals } from "../src/execution.js";
 import * as commands from "../src/process.js";
 import { Store } from "../src/store.js";
+import { workspaceKey } from "../src/workspace.js";
 import { testRepository } from "./helpers/cruise-repository.js";
 
 vi.setConfig({ testTimeout: 25_000 });
@@ -190,7 +191,7 @@ it("binds check approval to the actual subdirectory when continuing an existing 
   const run = await ui.start({ ...request, suiteDigest: suite.digest });
   await vi.waitFor(() => expect(ui.awaitingApproval(run)).toBe(true), wait);
   const approval = ui.detail(run).approval!;
-  expect(approval.cwd).toBe(join(store.get(first).root, "docs"));
+  expect(workspaceKey(approval.cwd)).toBe(join(store.get(first).root, "docs"));
   ui.decideCommand({ run, id: approval.id, accept: true });
   await vi.waitFor(() => expect(ui.detail(run).status).toBe("succeeded"), wait);
 });
