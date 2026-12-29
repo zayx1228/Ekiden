@@ -821,6 +821,9 @@ footer nav a:hover {
   margin-bottom: clamp(24px, 3vw, 40px);
 }
 .hero .wrap {
+  /* Keep the demo link's focus ring above the edge of the print. */
+  position: relative;
+  z-index: 1;
   text-align: center;
 }
 .hero h1 {
