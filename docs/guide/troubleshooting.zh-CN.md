@@ -47,7 +47,7 @@
 
 ## 安全地请求帮助
 
-打开「设置 → 隐私与安全 → 预览诊断摘要」。在已构建的源码目录执行 `pnpm start status --diagnostics` 查看环境，或用 `pnpm start status RUN_ID --diagnostics` 加上某轮的摘要。把 `RUN_ID` 换成运行 ID。摘要本身就是 JSON，附加 `--json` 仍然只返回摘要。
+打开「设置 → 隐私 → 预览诊断摘要」。在已构建的源码目录执行 `pnpm start status --diagnostics` 查看环境，或用 `pnpm start status RUN_ID --diagnostics` 加上某轮的摘要。把 `RUN_ID` 换成运行 ID。摘要本身就是 JSON，附加 `--json` 仍然只返回摘要。
 
 检查摘要并删掉不便分享的内容，再在[问答区](https://github.com/zayx1228/Ekiden/discussions/categories/q-a)描述复现步骤、期望和实际结果。保留 `status RUN_ID --json` 原始记录、完整日志与账号目录在本机。请勿公开令牌、项目内容或截图中的私密信息。参阅[隐私说明](../../PRIVACY.zh-CN.md)。发现安全问题请[私下报告](../../SECURITY.zh-CN.md)。
 

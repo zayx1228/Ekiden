@@ -201,19 +201,6 @@
 .story footer small {
   margin: 0 8px;
 }
-#brief-results .story-header {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-  margin: 18px 0 4px;
-}
-#cruise-dialog #brief-results .story-header h3 {
-  margin: 0;
-}
-#brief-results .story-header svg:first-child {
-  color: inherit;
-}
 .detail-sheet.undo-sheet {
   width: min(830px, calc(100vw - 40px));
 }
@@ -408,9 +395,9 @@
   color: var(--muted);
 }
 .profile-hint {
-  color: var(--muted);
-  font-size: 13px;
-  margin: 4px 0 16px;
+  color: var(--secondary);
+  font-size: var(--caption);
+  margin: 16px 0 4px;
 }
 .profile-row {
   border-top: 1px solid var(--line);
@@ -489,6 +476,7 @@
 }
 .message-checks p {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .detail-sheet {
   width: min(520px, calc(100vw - 36px));

@@ -13,7 +13,8 @@ import {
   type Quota,
   type RunRequest,
 } from "../src/adapters/types.js";
-import { agentTurn, createAgentTurn } from "../src/agent.js";
+import { agentTurn } from "../src/agent.js";
+import { createNativeTurn } from "./helpers/native-turn.js";
 import { configSchema, type AppConfig } from "../src/config.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import { ProcessStopped } from "../src/process.js";
@@ -32,12 +33,13 @@ const ok = (percent = 30): Quota => ({
   windows: [{ name: "weekly", usedPercent: percent }],
 });
 
-function fixture() {
+function fixture(orchestrated = false) {
   const base = realpathSync.native(tmpdir());
   const dir = mkdtempSync(join(base, "orch-routing-"));
   const cwd = join(dir, "repo");
   const location = { cwd, root: cwd };
   mkdirSync(cwd);
+  if (orchestrated) execFileSync("git", ["init", "-q"], { cwd });
   const state = join(dir, "state");
   let store = new Store(state);
   cleanups.push(() => {
@@ -69,6 +71,16 @@ function fixture() {
       }
       emit({ type: "session", id: request.sessionId ?? "native-" + agent + "-" + calls.length });
       emit({ type: "usage", usage: { total: 25 } });
+      if (orchestrated && !request.readOnlyPlanning)
+        writeFileSync(join(request.cwd, "result.txt"), agent + calls.length);
+      if (orchestrated)
+        return JSON.stringify(
+          request.readOnlyPlanning
+            ? request.prompt.includes("只读审查")
+              ? { kind: "answer", answer: "Read only." }
+              : { kind: "quick", summary: "Update the project" }
+            : { kind: "done", answer: "Saved" },
+        );
       return agent + " response " + calls.length;
     },
   });
@@ -85,7 +97,7 @@ function fixture() {
     hints?: TurnHints,
     settings: AppConfig = config,
   ) {
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       adapters,
       store,
       location,
@@ -287,7 +299,7 @@ describe("automatic chat routing", { timeout: 20_000 }, () => {
   it("keeps routine edits and approved terminal work with the implementer", async () => {
     const f = fixture();
     const previous = await f.turn("你好");
-    const next = createAgentTurn(
+    const next = createNativeTurn(
       f.adapters,
       f.store,
       { cwd: f.cwd, root: f.cwd },
@@ -365,7 +377,7 @@ describe("automatic chat routing", { timeout: 20_000 }, () => {
     const f = fixture();
     f.config.coordinator = "opencode";
     f.config.fallback = ["zcode", "opencode", "codex"];
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       f.adapters,
       f.store,
       { cwd: f.cwd, root: f.cwd },
@@ -605,7 +617,7 @@ describe("automatic chat routing", { timeout: 20_000 }, () => {
     const f = fixture();
     f.config.fallback = ["opencode"];
     const location = { cwd: f.cwd, root: f.cwd };
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       f.adapters,
       f.store,
       location,
@@ -749,8 +761,8 @@ describe("automatic chat routing", { timeout: 20_000 }, () => {
     expect(formatRunDetail(retry, [])).toContain("quota unknown");
   });
 
-  it("loads role preferences from the desktop without changing project files", async () => {
-    const f = fixture();
+  it("loads role preferences from the desktop and reserves read-only chat for the isolated planner", async () => {
+    const f = fixture(true);
     const ui = new DesktopController(new Store(join(dirname(f.cwd), "state")), f.adapters, {
       root: f.cwd,
       cwd: f.cwd,
@@ -768,14 +780,18 @@ describe("automatic chat routing", { timeout: 20_000 }, () => {
       const id = await ui.start(task);
       await vi.waitFor(() => expect(ui.detail(id).status).toBe("succeeded"));
       expect(ui.detail(id).modelSettings.roles).toEqual(custom.roles);
-      expect(f.calls.at(-1)).toMatchObject({ role: "review", agent: "zcode" });
+      expect(f.calls.at(-1)).toMatchObject({
+        role: "plan",
+        agent: "codex",
+        readOnlyPlanning: true,
+      });
     } finally {
       await ui.close();
     }
   });
 
   it("applies the project policy for unknown quota on desktop", async () => {
-    const f = fixture();
+    const f = fixture(true);
     const ui = new DesktopController(new Store(join(dirname(f.cwd), "state")), f.adapters, {
       root: f.cwd,
       cwd: f.cwd,
@@ -791,14 +807,14 @@ describe("automatic chat routing", { timeout: 20_000 }, () => {
       const optedIn = await ui.start(draft);
       await vi.waitFor(() => expect(ui.detail(optedIn).status).toBe("succeeded"));
       expect(ui.detail(optedIn).actualPrimary).toBe("opencode");
-      expect(f.calls.map((call) => call.agent)).toEqual(["codex", "opencode"]);
+      expect(f.calls.map((call) => call.agent)).toEqual(["codex", "codex", "codex", "opencode"]);
     } finally {
       await ui.close();
     }
   });
 
   it("keeps auto selected across desktop restarts", async () => {
-    const f = fixture();
+    const f = fixture(true);
     const ui = new DesktopController(new Store(join(dirname(f.cwd), "state")), f.adapters, {
       root: f.cwd,
       cwd: f.cwd,
@@ -835,6 +851,7 @@ describe("portable chat history", () => {
         f.cwd,
         "--agent",
         "opencode",
+        "--solo",
         ...args,
         "new direction",
       ]);
@@ -845,7 +862,7 @@ describe("portable chat history", () => {
       await expect(run("--fork", first.id, "--continue", other.id)).rejects.toThrow(/--continue/);
       await expect(run("--mode", "workflow", "--fork", first.id)).rejects.toThrow(/--fork/);
       await expect(run("--fork", "not-a-run")).rejects.toThrow();
-      const busy = createAgentTurn(
+      const busy = createNativeTurn(
         f.adapters,
         f.store,
         { cwd: f.cwd, root: f.cwd },

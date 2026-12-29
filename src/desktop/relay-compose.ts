@@ -11,9 +11,13 @@ export interface CruiseSeed {
   duration?: string;
   skills?: MountOption[];
   fromWorktree?: boolean;
+  /** A new worktree from the current HEAD, never the source chat's checkout. */
+  preferWorktree?: boolean;
   fromChat?: boolean;
   customHandoff?: boolean;
   repeatRun?: string;
+  /** Display-only. Never append a planner reply to the user’s instructions. */
+  question?: string;
   teamId?: string;
   teamRevision?: number;
   editTeam?: boolean;
@@ -51,8 +55,8 @@ export function composeRelay(preview: RelayPreview, parts: readonly RelayPart[] 
     .join("\n\n");
 }
 
-/** Only move intact, already visible sentences. Keep ordinary relay, cruise,
- * and review packets unchanged and never introduce omitted private text. */
+/** One discussion-to-work draft for both delivery and a cruise. Only move intact,
+ * already visible sentences. Never promote omitted private text. */
 export function composeImplementation(preview: RelayPreview) {
   const { discussion } = preview;
   if (!discussion?.length) return composeRelay(preview);

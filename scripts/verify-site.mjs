@@ -36,7 +36,15 @@ export function verifySite(root) {
         problems.push(file + " · inline script");
       if (Object.keys(attrs).some((k) => k.startsWith("on") || k === "style"))
         problems.push(file + " · inline code");
-      for (const attr of ["href", "src", "srcset", "data-original", "data-demo"]) {
+      for (const attr of [
+        "href",
+        "src",
+        "srcset",
+        "data-original",
+        "data-demo",
+        "data-motion",
+        "data-portrait",
+      ]) {
         const url = attrs[attr];
         if (url === undefined) continue;
         if (node.tagName === "a" && attr === "href" && url.startsWith("https://")) continue;

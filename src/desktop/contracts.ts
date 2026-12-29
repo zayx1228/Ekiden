@@ -1,6 +1,10 @@
+import type { ReviewItem } from "../cruise-review.js";
+import type { NoTaskReason } from "../cruise-task.js";
+import type { CruiseAnswer } from "../cruise-decision.js";
+import type { Delivery } from "../cruise-receipt.js";
 import type { Diagnostics } from "../diagnostics.js";
 import type { RuleCheck, Protection, RuleChange } from "../protections.js";
-import type { ProgressIssue } from "../run.js";
+import type { ProgressIssue, WriterMessages } from "../run.js";
 import type { buildProfiles, Feedback } from "./profiles.js";
 import type { toolSuggestion, toolHistory } from "./tool-service.js";
 import type { ToolEdit, PersonalTool, ToolRef } from "../personal-tools.js";
@@ -11,6 +15,7 @@ import type { LightTask, LightSetup, LightFile, LightRequest } from "../light-ta
 import type { TeamRef } from "../teams.js";
 import type { Suggestion } from "../next-steps.js";
 import type { CruiseLive, CruiseIntervention, TaskGuidance } from "../cruise-live.js";
+import type { FeatureMap, FeatureProgress } from "../cruise-feature-map.js";
 import type { CruiseInbox, NoteChange, CruiseNote } from "../cruise-inbox.js";
 import type { RelayPreview, Handoff, MountOption, MountSelection } from "../relay.js";
 import type { ExplorerEdit } from "./explorer-files.js";
@@ -49,6 +54,7 @@ export type { RunActivityEntry } from "../run-logs.js";
 export interface DesktopAgent {
   id: AgentId;
   label: string;
+  readOnlyPlanning?: true;
   /** Local SVG symbol for a recognized tool. Custom agents use a monogram. */
   mark?: string;
   /** Quota panel title; a pool shared with another agent is named in it. */
@@ -69,6 +75,9 @@ export interface DesktopRun {
 }
 
 export interface ConversationTurn extends DesktopRun {
+  orchestration?: Run["orchestration"];
+  /** Executor report only. Null means it finished without reporting checks. */
+  reportedChecks?: string | null;
   sampleOnly?: true;
   checksByRule?: RuleCheck[];
   primary: AgentId;
@@ -304,6 +313,7 @@ export type CruiseAssignments = Partial<
 
 export interface TeamSelection extends TeamRef {
   name: string;
+  planners?: string[];
 }
 export interface TeamSummary extends TeamSelection {
   invalidMounts?: boolean;
@@ -338,6 +348,12 @@ export type TeamChange =
   | { action: "rename"; ref: TeamRef; name: string }
   | { action: "remove"; ref: TeamRef };
 export interface CruisePreview {
+  dirty?: true;
+  head?: string;
+  suite?: { digest: string; commands: string; required: boolean };
+  /** Only returned when importing. null rejects the file without echoing it. */
+  featureMap?: { id: string; items: FeatureMap } | null;
+  recoveryCommands?: { setup?: string; evidence?: string };
   choices: CruiseChoices;
   token: string;
   cwd: string;
@@ -345,21 +361,33 @@ export interface CruisePreview {
   scope?: string;
 }
 
+export type FeatureCounts = Pick<FeatureProgress, "verified" | "total" | "blocked" | "complete">;
+
 /** The latest round, with only the additional fields used by the desktop. */
 export interface DesktopCruise extends CruiseListing {
+  /** Full details are restricted to this project's active history. */
+  features?: FeatureProgress;
   canCancel?: boolean;
   /** Present only when the open project can request a checkpoint resume. */
   resumeVersion?: number;
+  decision?: { index: number; question: string; phase: "plan" | "review" };
   live?: CruiseLive;
   locked?: true;
   inbox?: CruiseInbox & { accepting: boolean };
   /** A small projection of the latest checkpoint, never the entire run or probe. */
   stage?: {
+    features?: FeatureCounts;
     phase: Run["phase"];
+    roundExpiresAt?: number;
     branch?: string;
     objective?: string;
     task?: string;
     madRun?: boolean;
+    needsInput?: true;
+    projectName?: string;
+    lineup?: { phase: Role; agent: string; active?: true; responded?: true }[];
+    /** Display only. Live interaction stays in the owning project's history. */
+    teamActivity?: { readOnly: string } | "offline";
     waiting?: boolean;
     /** Safe retry summary from the current checkpoint; never raw errors or IDs. */
     retry?: {
@@ -373,6 +401,10 @@ export interface DesktopCruise extends CruiseListing {
     };
     preparing?: boolean;
     noWork?: boolean;
+    noTaskReason?: NoTaskReason;
+    /** Persisted skipped tasks carried by the latest round. Count only;
+     * this does not claim whether their worktrees were isolated. */
+    skipped?: number;
     failure?: Run["failureKind"];
     agent?: {
       label: string;
@@ -396,6 +428,7 @@ export interface CruiseMilestone {
   kind:
     | "start"
     | "commit"
+    | "concern"
     | "preserved"
     | "quota"
     | "quota_pending"
@@ -409,14 +442,31 @@ export interface CruiseMilestone {
     | "escalate"
     | "stop";
   round: number;
+  /** A recorded stop links to its result without copying its review or objective. */
+  runId?: string;
   at?: number | undefined;
   phase?: Run["phase"] | undefined;
   agent?: string | undefined;
   from?: string | undefined;
+  reason?: "quota" | "repair";
   objective?: string | undefined;
 }
 
 export interface CruiseResult extends DesktopCruiseRound {
+  /** The final blocked review requested evidence. A past repair is not a current blocker. */
+  needsVerification?: true;
+  /** A historical commit without a matching delivery receipt can still have review notes. */
+  unverifiedCommit?: true;
+  /** This round's own itemized review counts, kept with its expandable evidence. */
+  reviewItems?: { total: number; observed: number };
+  /** A subsequent certified commit covers this same acceptance list. */
+  reviewContinued?: true;
+  /** Latest reliably linked re-review counts for the cruise summary only. */
+  latestReviewItems?: { total: number; observed: number };
+  relay?: Pick<CruiseEvidence, "stages" | "earlierStages"> & {
+    handoff?: CruiseMilestone;
+    correction?: "verify" | "edit";
+  };
   verification: Run["verification"];
   verdict?: "PASS" | "BLOCK";
   stalled?: true;
@@ -426,15 +476,7 @@ export interface CruiseResult extends DesktopCruiseRound {
   editable: boolean;
 }
 
-export interface Delivery {
-  runId: string;
-  round: number;
-  commit: string;
-  at: number;
-  retained: boolean;
-  checks: "agent" | "passed";
-  late: boolean;
-}
+export type { Delivery };
 
 export interface DeliveryWindow {
   otherProject?: true;
@@ -442,7 +484,24 @@ export interface DeliveryWindow {
   after?: Delivery;
 }
 
+/** Tool-reported tokens for one stopped cruise after verifying its call records.
+ * Cached reads are already part of the reported total, never added again. */
+export interface CruiseUsage {
+  /** Confirmed total tokens reported by tools; omitted when no call confirmed a total. */
+  reported?: number;
+  /** Confirmed cached reads within the reported tokens; omitted when none are confirmed. */
+  cachedInput?: number;
+  /** Every actual call and round in the project reported total tokens. */
+  totalComplete: boolean;
+  /** Every actual call and round in the project reported its cached-read part. */
+  cacheComplete: boolean;
+}
+
 export interface CruiseBrief {
+  features?: FeatureCounts;
+  pendingTasks?: number;
+  decisions?: string[];
+  needsInput?: string;
   cruiseId: string;
   runId: string;
   task?: string;
@@ -456,6 +515,13 @@ export interface CruiseBrief {
   startedAt?: number;
   stoppedAt?: number;
   partial: boolean;
+  /** Settled usage for the owning project only, omitted while active or for other projects. */
+  usage?: CruiseUsage;
+  /** The saved rounds have a gap, independently of missing event timestamps. */
+  missingHistory?: true;
+  /** A standalone review or conflicting handoff has no safe commit to update. */
+  unlinkedAcceptance?: "pending" | "unknown";
+  noTaskReason?: NoTaskReason;
   events: CruiseMilestone[];
   results: CruiseResult[];
   concerns: CruiseResult[];
@@ -465,6 +531,14 @@ export interface CruiseBrief {
 }
 
 export interface CruiseEvidence {
+  /** Sanitized task text, requested only when the owning project opens a round. */
+  objective?: string;
+  messages?: WriterMessages;
+  checklist?: ReviewItem[];
+  decisions?: string[];
+  acceptance?: string;
+  correction?: string;
+  priorDelivery?: NonNullable<Run["autopilot"]>["priorDelivery"];
   receipt?: AcceptanceReceipt;
   observation?: Pick<Suggestion, "evidence" | "files" | "commit">;
   checksByRule?: RuleCheck[];
@@ -474,6 +548,8 @@ export interface CruiseEvidence {
   checks?: string;
   review?: string;
   note?: string;
+  /** Latest stop facts only when the persisted checkpoint identifies them. */
+  stop?: CruiseStop;
   stages: { phase: Role | "repair"; agent: string; replies: number }[];
   earlierStages?: true;
   instructions?: CruiseNote[];
@@ -493,6 +569,7 @@ export type CruiseRoundOutcome =
   | "committed"
   | "no-task"
   | "no-change"
+  | "needs-input"
   | "review-blocked"
   | "verification-failed"
   | "stop-unconfirmed"
@@ -500,11 +577,33 @@ export type CruiseRoundOutcome =
   | "cancelled"
   | "ended";
 
+/** Final stop facts derived only from persisted checkpoint fields. A timeout
+ * wins over leftover review, verification or correction records; a locked stop
+ * stays unconfirmed instead of claiming any cause. */
+export type CruiseStopReason =
+  | "timeout"
+  | "checks-failed"
+  | "repair-failed"
+  | "review-blocked"
+  | "review-unavailable"
+  | "review-missing-verdict"
+  | "stop-unconfirmed";
+
+export type CruiseStopPhase = Run["phase"] | "setup";
+
+export interface CruiseStop {
+  reason: CruiseStopReason;
+  /** Concrete stage when the checkpoint identifies one; never "done" as a stage. */
+  phase?: CruiseStopPhase;
+}
+
 export interface DesktopCruiseRound extends CruiseRoundListing {
   origin?: Pick<Suggestion, "agent" | "role" | "round">;
   objective?: string;
   /** Omitted only when the record cannot support even a conservative outcome. */
   outcome?: CruiseRoundOutcome;
+  /** Omitted when the saved facts do not identify a final stop reason. */
+  stop?: CruiseStop;
   /** The round checkpoint differed from its starting workspace and has no commit. */
   uncommitted?: true;
 }
@@ -552,6 +651,8 @@ export interface DesktopSnapshot {
   coordinator: AgentId | null;
   /** Registered agents, whatever registry they came from. */
   agents: DesktopAgent[];
+  /** At least one configured backup can isolate the planning tools. */
+  planningFallback?: true;
   projectRoles?: AppConfig["roles"];
   runs: ChatHead[];
   modelSettings?: ModelSettings;
@@ -762,8 +863,12 @@ export interface DesktopApi {
   loginAgent(agent: string, root: string | null): Promise<LoginResult>;
   cancelAgentLogin(agent: string): Promise<void>;
   onLoginCode(listener: (value: { agent: string; code: string }) => void): () => void;
-  prepareCruise(): Promise<CruisePreview>;
-  resumeCruise(input: { runId: string; cancelVersion: number }): Promise<string>;
+  prepareCruise(selection?: { token: string; file: Uint8Array | null }): Promise<CruisePreview>;
+  resumeCruise(input: {
+    runId: string;
+    cancelVersion: number;
+    answer?: CruiseAnswer;
+  }): Promise<string>;
   cruiseCatalog(input: { token: string; agent: number }): Promise<SelectableModel[]>;
   startCruise(
     input: {
@@ -772,6 +877,12 @@ export interface DesktopApi {
       acceptance?: string;
       madRun: boolean;
       collaboration?: boolean;
+      unattended?: boolean;
+      suiteDigest?: string;
+      featureMapId?: string;
+      requireChecks?: boolean;
+      worktree?: boolean;
+      maxRounds?: number;
       assignments?: CruiseAssignments;
       mounts?: MountSelection;
     } & ({ duration: string } | { until: number }),

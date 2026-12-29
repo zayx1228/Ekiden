@@ -170,14 +170,15 @@ export function showProtections(host: HTMLElement, api: DesktopApi, root?: strin
   const load = () => showProtections(host, api, root);
   const error = node("p");
   const actions = node("div");
-  actions.className = "inline-actions";
+  actions.className = "settings-subhead";
   actions.append(
+    node("h3", t("项目规则")),
     actionButton(t("添加验收规则"), () => protect(api, undefined, load), "button", "Plus"),
   );
   const rows = node("div");
   host.replaceChildren(
-    node("p", t("只在「{0}」生效。修改从下一次任务开始。", folderName(root))),
     actions,
+    node("p", t("仅用于「{0}」，从下一次任务起生效。", folderName(root))),
     rows,
     error,
   );
@@ -246,8 +247,6 @@ export function showProtections(host: HTMLElement, api: DesktopApi, root?: strin
         );
         rows.append(row);
       }
-      if (!settings.rules.length)
-        rows.append(node("p", t("在已完成的任务上选择「保护这次修复」，或在这里添加。")));
     })
     .catch((e) => {
       error.textContent = errorMessage(e);

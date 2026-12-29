@@ -1,24 +1,30 @@
-import { isQuotaFailure } from "./run-status.js";
+import { pendingDecision, type CruiseAnswer } from "./cruise-decision.js";
+import {
+  featureMapSchema,
+  featureProgress,
+  hasFeatureEvidence,
+  type FeatureMap,
+  type FeatureProgress,
+} from "./cruise-feature-map.js";
+import { isEmptyPlan, isNoWorkSuccess, waitingForFirstPlan } from "./cruise-receipt.js";
 import { t } from "./i18n.js";
 import { randomUUID } from "node:crypto";
 
 import type { Adapters, AgentId } from "./adapters/types.js";
 import { canReconnect } from "./autopilot-reconnect.js";
 import {
-  autopilotBranch,
-  checkHandoff,
   requireAutopilotRoles,
   reviewVerdict,
   reviewTarget,
   reviewBlockKind,
 } from "./autopilot-round.js";
+import { autopilotBranch, checkHandoff } from "./workflow-checkout.js";
 import { optionsSchema, type AppConfig, type RunOptions } from "./config.js";
 import type { Publish } from "./execution.js";
-import { hasPlanAttempt } from "./run.js";
 import { invalidateVerification } from "./plan.js";
 import { clean, CruiseCancelRequested, type Run, type RunView, type Store } from "./store.js";
 import { workflow } from "./workflow.js";
-import { snapshot } from "./workspace.js";
+import { inspectCheckout, snapshot } from "./workspace.js";
 import { isolateCheckout, verifyWorktree } from "./worktree.js";
 import { canRetrySetup } from "./worktree-setup.js";
 
@@ -37,6 +43,11 @@ export interface AutopilotOptions {
   /** The CLI supervisor allocates these once even across worker crashes. */
   cruiseId?: string;
   task?: string | undefined;
+  /** Optional user-supplied outcomes. A goal planner may also propose them. */
+  featureMap?: FeatureMap | undefined;
+  requireChecks?: boolean | undefined;
+  /** Start from committed HEAD without writing to the source checkout. */
+  worktree?: boolean | undefined;
   expected?: { root: string; branch: string; head: string } | undefined;
   onStarted?: () => void;
   deadline?: number;
@@ -55,6 +66,8 @@ export interface AutopilotOptions {
   madRun?: boolean | undefined;
   /** Explicit opt-in: extra read-only turns can consume provider quota. */
   collaboration?: boolean | undefined;
+  /** Never expose a command approval channel for this cruise. */
+  unattended?: boolean | undefined;
   cruiseModels?: RunOptions["cruiseModels"];
   mounts?: RunOptions["mounts"];
   acceptance?: string | undefined;
@@ -73,6 +86,7 @@ export interface AutopilotResumeOptions {
   acknowledge?: boolean | undefined;
   /** Recovery must never clear a user cancellation or acknowledge side effects. */
   automatic?: boolean;
+  answer?: CruiseAnswer | undefined;
   expected?: { runId: string; cancelVersion: number };
   /** Notify a manual launcher only after the worker actually claims a round. */
   onStarted?: () => void;
@@ -84,6 +98,8 @@ export interface AutopilotResult {
   /** Consecutive failures since the last commit. */
   failures: number;
   stopReason: string;
+  pendingTasks?: number;
+  features?: Pick<FeatureProgress, "total" | "verified" | "blocked">;
 }
 
 /** The part of a cruise that must survive the process and be rebuilt on resume. */
@@ -99,12 +115,13 @@ interface CruiseState {
   head: string | undefined;
   limitedPools: string[];
   failedRound?: Run;
+  features?: NonNullable<AutopilotResult["features"]>;
   skipped?: NonNullable<Run["autopilot"]>["skipped"];
   worktree?: Run["initial"]["worktree"];
 }
 
 function cruiseResult(
-  { rounds, commits, failures }: Omit<AutopilotResult, "stopReason">,
+  { rounds, commits, failures, features, pendingTasks }: Omit<AutopilotResult, "stopReason">,
   stopReason: string,
   publish?: Publish,
 ): AutopilotResult {
@@ -112,7 +129,36 @@ function cruiseResult(
     event: "autopilot",
     message: clean(`Stopped after ${rounds} rounds · ${commits} local commits (${stopReason})`),
   });
-  return { rounds, commits, failures, stopReason };
+  if (pendingTasks)
+    publish?.({ event: "autopilot", message: "User tasks still queued · " + pendingTasks });
+  return {
+    rounds,
+    commits,
+    failures,
+    stopReason,
+    ...(features && { features }),
+    ...(pendingTasks && { pendingTasks }),
+  };
+}
+
+function counts({ total, verified, blocked }: FeatureProgress) {
+  return { total, verified, blocked };
+}
+
+/** Pending priority notes have a chance to run even after the map closes.
+ * Never open another planning round just to certify an empty plan. */
+function mapEnding(run: Run, store: Store, progress?: FeatureProgress) {
+  if (!run.autopilot?.featureMap) return;
+  if (!progress) return "feature map blocked";
+  if (store.pendingNotes(run.autopilot.id!)) return;
+  if (progress.complete) return "feature map complete";
+  if (!progress.nextId) return "feature map blocked";
+}
+
+function idleEnding(run: Run, store: Store, progress?: FeatureProgress) {
+  if (run.autopilot?.featureMap) return mapEnding(run, store, progress);
+  if (store.pendingNotes(run.autopilot!.id!)) return;
+  return run.status === "unverified" ? "goal unverified" : "no work";
 }
 
 export function canResumeStage(run: RunView, store: Store) {
@@ -121,26 +167,57 @@ export function canResumeStage(run: RunView, store: Store) {
 
 /** Keep a terminal failure in history and exclude it from the next plan.
  * A missing receipt is never a PASS, even on a clean checkout. */
-function canMoveOn(run: Run): boolean {
+function canMoveOn(run: RunView, store: Store, automatic: boolean): boolean {
   const round = run.autopilot;
-  const fingerprint = run.checkpoint.fingerprint;
-  if (
-    !round?.id ||
-    !run.options.madRun ||
-    run.phase !== "done" ||
-    round.commit ||
-    run.failureKind ||
-    run.subtasks?.[0]?.implemented !== fingerprint
-  )
+  if (!round?.id || !run.options.madRun || round.commit || round.needsInput || run.locked)
     return false;
+  const task = run.subtasks?.[0];
+  // An explicit resume may still continue this stage until the cruise advances.
+  // An unattended timeout never grants a fresh timer to the same task.
+  if (run.phase === "repair" || run.phase === "review") {
+    if (
+      !automatic ||
+      !run.options.unattended ||
+      !run.initial.worktree ||
+      !needsIsolation(run) ||
+      run.status !== "blocked" ||
+      run.failureKind !== "timeout" ||
+      run.cancelRequested ||
+      !task?.objective ||
+      !task.implemented ||
+      (round.correction && reviewBlockKind(round.correction.feedback) === "human")
+    )
+      return false;
+    const last = store.attempts(run.id).findLast((attempt) => attempt.phase !== "agent");
+    if (
+      last?.phase !== run.phase ||
+      !last.agent ||
+      last.beforeTurn ||
+      last.state !== "interrupted" ||
+      last.failureKind !== "interrupted"
+    )
+      return false;
+    if (run.phase === "repair") return !!round.repairBaseline && last.subtaskId === task.id;
+    // A read-only reviewer must have stopped on the exact checked version.
+    // A changed checkout or a decision must stay available for inspection.
+    return (
+      run.review === undefined &&
+      !round.reviewedFingerprint &&
+      task.implemented === run.checkpoint.fingerprint &&
+      reviewTarget(run) === run.checkpoint.fingerprint
+    );
+  }
+  const fingerprint = run.checkpoint.fingerprint;
+  if (run.phase !== "done" || run.failureKind || task?.implemented !== fingerprint) return false;
+  const block = run.status === "blocked" ? reviewBlockKind(run.review) : undefined;
+  if (block === "human") return false;
   if (round.correction?.verificationOnly && round.correction.fingerprint !== fingerprint)
     return false;
-  // An evidence BLOCK reaches the terminal phase only when trusted checks
-  // are unavailable or the round already used its one evidence request.
+  // Preserve an unreviewed checkout. Running the same checks cannot provide
+  // missing inspection tools or another evidence request.
   if (
-    run.status === "blocked" &&
-    reviewTarget(run) === fingerprint &&
-    reviewBlockKind(run.review) === "missing-verification"
+    (block === "missing-verification" || block === "inspection-unavailable") &&
+    reviewTarget(run) === fingerprint
   )
     return true;
   if (round.correction?.verificationOnly)
@@ -165,8 +242,25 @@ function needsIsolation(failed: Run | undefined) {
 export async function runAutopilot(options: AutopilotOptions): Promise<AutopilotResult> {
   const { cwd, adapters, store, signal, publish, duration, maxRounds } = options;
   const deadline = options.deadline ?? Date.now() + duration;
-  const earlyStop = (reason: string) =>
-    cruiseResult({ rounds: 0, commits: 0, failures: 0 }, reason, publish);
+  let featureMap: FeatureMap | undefined;
+  if (options.featureMap !== undefined) {
+    if (!options.task?.trim() || !options.config.testCommands?.length)
+      throw new Error("A feature map requires a cruise task and configured testCommands.");
+    featureMap = featureMapSchema.safeParse(options.featureMap).data;
+    if (!featureMap)
+      throw new Error(
+        "Invalid feature map. Check the objectives, acceptance criteria and dependencies.",
+      );
+  }
+  // The launch contract already names this work. An expired preflight
+  // cannot erase it just because there is no first SQLite row to report.
+  const initial = {
+    rounds: 0,
+    commits: 0,
+    failures: 0,
+    ...(featureMap && { features: { total: featureMap.length, verified: 0, blocked: 0 } }),
+  };
+  const earlyStop = (reason: string) => cruiseResult(initial, reason, publish);
   if (signal.aborted) return earlyStop("cancelled");
   if (!Number.isSafeInteger(duration) || !Number.isFinite(new Date(deadline).getTime()))
     throw new Error("Invalid duration");
@@ -178,6 +272,8 @@ export async function runAutopilot(options: AutopilotOptions): Promise<Autopilot
   // after a quota stop or a mad-run transport retry limit.
   // A read-only review still gates every commit, including non-code work.
   const config = { ...options.config, routes: {}, fallback: [] };
+  if (options.requireChecks && !config.testCommands?.length)
+    throw new Error(t("请先配置 testCommands，再要求每轮通过项目检查。"));
   const standby = options.standbyReviewer ?? config.standbyReviewer;
   const runOptions = optionsSchema.parse({
     config,
@@ -187,10 +283,12 @@ export async function runAutopilot(options: AutopilotOptions): Promise<Autopilot
     ...(standby !== undefined && { standbyReviewer: standby }),
     ...(options.madRun && { madRun: true }),
     ...(options.collaboration && { collaboration: "auto" }),
+    ...(options.unattended && { unattended: true }),
     ...(options.cruiseModels && { cruiseModels: options.cruiseModels }),
     ...(options.acceptance && { acceptance: options.acceptance }),
     ...(options.mounts && { mounts: store.skills.selected(options.mounts) }),
     ...(options.task !== undefined && { cruiseTask: options.task }),
+    ...(options.requireChecks && { requireChecks: true }),
   });
 
   return runCruise({
@@ -200,14 +298,12 @@ export async function runAutopilot(options: AutopilotOptions): Promise<Autopilot
     publish,
     signal,
     options: runOptions,
-    launch: options,
+    launch: { ...options, featureMap },
     state: {
       id: options.cruiseId ?? randomUUID(),
       deadline,
       maxRounds,
-      rounds: 0,
-      commits: 0,
-      failures: 0,
+      ...initial,
       branch: undefined,
       head: undefined,
       limitedPools: [],
@@ -228,7 +324,8 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
   if (!round?.id) throw new Error("Run " + latest.id + " has no resumable cruise state.");
   const roundNumber = round.round;
   const completedCommits = (round.commits ?? 0) + (round.commit ? 1 : 0);
-  const moveOn = canMoveOn(latest);
+  const moveOn = canMoveOn(latest, store, !!options.automatic);
+  const progress = featureProgress(latest);
   const completedFailures =
     round.commit || round.noWork ? 0 : (round.failures ?? 0) + Number(moveOn);
 
@@ -238,6 +335,8 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
         rounds: roundNumber,
         commits: completedCommits,
         failures: completedFailures,
+        pendingTasks: store.pendingTasks(cruiseId),
+        ...(progress && { features: counts(progress) }),
       },
       reason,
       publish,
@@ -249,6 +348,16 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
       options.expected.cancelVersion !== (latest.cancelVersion ?? 0))
   )
     return result("cancelled");
+  const { answer } = options;
+  if (
+    answer &&
+    (options.automatic ||
+      options.acknowledge ||
+      run.id !== latest.id ||
+      pendingDecision(latest)?.index !== answer.index)
+  )
+    return result("decision changed");
+  if (!answer && round.needsInput && latest.status === "blocked") return result("needs input");
   if (options.automatic) {
     if (latest.cancelRequested || latest.status === "cancelled") return result("cancelled");
     if (latest.locked) return result("stop unconfirmed");
@@ -264,11 +373,14 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
     )
       return result("round not resumable");
   }
-  const idle = round.noWork && latest.status === "succeeded";
-  if (idle && !store.pendingNotes(cruiseId)) return result("no work");
+  const idle = isNoWorkSuccess(latest) || isEmptyPlan(latest);
+  if (idle || moveOn || round.commit) {
+    const ending = idle ? idleEnding(latest, store, progress) : mapEnding(latest, store, progress);
+    if (ending) return result(ending);
+  }
   if (moveOn && latest.locked) return result("stop unconfirmed");
   if (moveOn && completedFailures >= maxConsecutiveFailures) return result(failureLimitReason);
-  if (!idle && !moveOn && !round.commit && latest.phase === "done") {
+  if (!answer && !idle && !moveOn && !round.commit && latest.phase === "done") {
     if (latest.review !== undefined && reviewVerdict(latest.review) !== "PASS")
       return result("review blocked");
     if (latest.failureKind && !["unknown", "unavailable", "timeout"].includes(latest.failureKind))
@@ -287,6 +399,7 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
     rounds: round.round,
     commits: (round.commits ?? 0) + (completed ? 1 : 0),
     failures: completedFailures,
+    ...(progress && { features: counts(progress) }),
     branch: round.branch,
     head: round.commit ?? latest.initial.head,
     limitedPools: round.limitedPools ?? [],
@@ -322,7 +435,7 @@ export async function resumeAutopilot(options: AutopilotResumeOptions): Promise<
     state,
     pending,
     ...(options.onStarted && { launch: { onStarted: options.onStarted } }),
-    ...(!options.automatic && { manual: { acknowledge: options.acknowledge } }),
+    ...(!options.automatic && { manual: { acknowledge: options.acknowledge, answer } }),
   });
 }
 
@@ -380,9 +493,9 @@ async function runCruise(args: {
   signal: AbortSignal;
   options: RunOptions;
   state: CruiseState;
-  launch?: Pick<AutopilotOptions, "expected" | "onStarted">;
+  launch?: Pick<AutopilotOptions, "expected" | "onStarted" | "worktree" | "featureMap">;
   pending?: RunView | undefined;
-  manual?: Pick<AutopilotResumeOptions, "acknowledge">;
+  manual?: Pick<AutopilotResumeOptions, "acknowledge" | "answer">;
 }): Promise<AutopilotResult> {
   const { adapters, store, publish, signal, options, state } = args;
   let notify = args.launch?.onStarted;
@@ -398,7 +511,8 @@ async function runCruise(args: {
       throw error;
     }
   }
-  const stop = (reason: string) => cruiseResult(state, reason, publish);
+  const stop = (reason: string) =>
+    cruiseResult({ ...state, pendingTasks: store.pendingTasks(state.id) }, reason, publish);
   const { plan, implement } = options.config.roles;
   const review = options.reviewer ?? options.config.roles.review;
   const roles = requireAutopilotRoles(adapters, options);
@@ -446,6 +560,7 @@ async function runCruise(args: {
           workspace,
           Boolean(manual?.acknowledge),
           resuming.cancelVersion,
+          manual?.answer,
         );
       } catch (error) {
         if (signal.aborted || error instanceof CruiseCancelRequested) return stop("cancelled");
@@ -482,9 +597,31 @@ async function runCruise(args: {
 
     try {
       const failed = state.failedRound;
-      const isolate = needsIsolation(failed);
+      const fresh = !state.rounds && args.launch?.worktree;
+      const isolate = fresh || needsIsolation(failed);
       const check = AbortSignal.any([signal, AbortSignal.timeout(isolate ? 120_000 : 15_000)]);
-      if (failed) {
+      const expected = !state.rounds && args.launch?.expected;
+      if (fresh) {
+        const source = await inspectCheckout(cwd, check);
+        const branch = await autopilotBranch(cwd, check);
+        if (
+          expected &&
+          (source.root !== expected.root ||
+            source.head !== expected.head ||
+            branch !== expected.branch)
+        )
+          throw new Error(t("启动前工作区、分支或提交发生了变化，请重新检查。"));
+        const next = await isolateCheckout(
+          { id: state.id, root: source.root, cwd, initial: { head: source.head } },
+          store.directory,
+          check,
+        );
+        cwd = next.cwd;
+        state.worktree = next.worktree;
+        state.branch = "refs/heads/" + next.worktree.branch;
+        state.head = source.head;
+        report("Isolated checkout · " + cwd + " · " + state.branch + " · " + source.head);
+      } else if (failed) {
         await checkHandoff(failed, check);
         if (isolate) {
           const next = await isolateCheckout(failed, store.directory, check);
@@ -519,8 +656,8 @@ async function runCruise(args: {
       const workspace = await snapshot(cwd, check);
       if (state.worktree) workspace.worktree = state.worktree;
       const currentBranch = await autopilotBranch(cwd, check);
-      const expected = state.rounds === 0 && args.launch?.expected;
       if (
+        !fresh &&
         expected &&
         (workspace.root !== expected.root ||
           workspace.head !== expected.head ||
@@ -566,6 +703,10 @@ async function runCruise(args: {
           failures: state.failures,
           branch: currentBranch,
           limitedPools: state.limitedPools,
+          ...(!state.rounds &&
+            args.launch?.featureMap && {
+              featureMap: { features: args.launch.featureMap, verified: [] },
+            }),
           ...(state.skipped && { skipped: state.skipped }),
           ...(isolate &&
             options.config.autopilotWorktreeSetup?.length && { prepareWorktree: true }),
@@ -592,43 +733,50 @@ function settleRound(
   report: (message: string) => void,
 ): string | undefined {
   state.limitedPools = run.autopilot?.limitedPools ?? state.limitedPools;
+  const progress = featureProgress(run);
+  if (progress) {
+    state.features = counts(progress);
+    report(
+      `Features · ${progress.verified}/${progress.total} verified · ${progress.blocked} blocked`,
+    );
+  }
 
   if (run.autopilot?.commit) {
     state.head = run.autopilot.commit;
     state.commits++;
     state.failures = 0;
-    return undefined;
+    if (progress && (signal.aborted || store.cruiseCancelRequested(state.id))) return "cancelled";
+    return mapEnding(run, store, progress);
   }
   if (store.describe(run.id).locked) return "stop unconfirmed";
   if (signal.aborted || run.status === "cancelled") return "cancelled";
-  if (
-    run.phase === "plan" &&
-    !run.autopilot?.prepareWorktree &&
-    Date.now() >= state.deadline &&
-    !hasPlanAttempt(store.attempts(run.id)) &&
-    (run.failureKind === "interrupted" ||
-      isQuotaFailure(run.failureKind) ||
-      run.failureKind === "transport")
-  )
+  if (Date.now() >= state.deadline && waitingForFirstPlan(run, store.attempts(run.id)))
     return "deadline";
   if (canResumeStage(run, store)) {
     if (store.cruiseCancelRequested(state.id)) return "cancelled";
     return "reconnect";
   }
-  if (run.autopilot?.noWork && run.status === "succeeded") {
+  if (run.autopilot?.needsInput && run.status === "blocked") {
+    report("Decision needed: " + run.message);
+    return "needs input";
+  }
+  if (isNoWorkSuccess(run) || isEmptyPlan(run)) {
     state.failures = 0;
-    return store.pendingNotes(state.id) ? undefined : "no work";
+    if (store.cruiseCancelRequested(state.id)) return "cancelled";
+    return idleEnding(run, store, progress);
   }
   state.failures++;
   report("Round " + state.rounds + " failed: " + (run.message ?? run.status));
   // Even a timeout with a clean Git status may have left ignored dependencies half-installed.
   if (run.autopilot?.prepareWorktree) return "worktree setup failed";
-  if (canMoveOn(run)) {
+  if (canMoveOn(run, store, true)) {
     if (store.cruiseCancelRequested(state.id)) return "cancelled";
     if (state.failures >= maxConsecutiveFailures) return failureLimitReason;
     if (state.maxRounds !== undefined && state.rounds >= state.maxRounds)
-      return run.status === "blocked" ? "review blocked" : "maxRounds";
+      return run.phase === "done" && run.status === "blocked" ? "review blocked" : "maxRounds";
     if (Date.now() >= state.deadline) return "deadline";
+    const ending = mapEnding(run, store, progress);
+    if (ending) return ending;
     state.failedRound = run;
     return undefined;
   }
@@ -636,9 +784,18 @@ function settleRound(
     return run.failureKind;
   const changed = run.checkpoint.fingerprint !== run.initial.fingerprint;
   if (changed) report("Uncommitted changes preserved. Inspect the workspace before restarting.");
-  if ((run.phase === "review" || run.review !== undefined) && reviewVerdict(run.review) !== "PASS")
+  if (run.failureKind === "timeout" && (changed || run.phase === "review")) return "timeout";
+  if (
+    (run.phase === "review" || run.review !== undefined) &&
+    (reviewVerdict(run.review) !== "PASS" || !hasFeatureEvidence(run))
+  )
     return "review blocked";
   if (changed) return "workspace changed";
+  if (run.autopilot?.featureId || (run.autopilot?.featureMap && run.phase === "done"))
+    return "feature map blocked";
+  // A priority is delivered once to this snapshot. Never discard it by
+  // opening an unrelated round when its planner could not select a task.
+  if (run.autopilot?.taskNoteId && run.phase === "plan") return "priority unresolved";
   if (state.failures >= maxConsecutiveFailures) return failureLimitReason;
   return undefined;
 }

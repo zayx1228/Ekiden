@@ -29,6 +29,7 @@ afterEach(() => vi.unstubAllGlobals());
 function setup() {
   class Control {
     hidden = true;
+    title = "";
     textContent = "";
     dataset = {};
     setAttribute = vi.fn();
@@ -61,6 +62,20 @@ function setup() {
   const terminal = mountTerminal(api as unknown as DesktopApi);
   return { ...terminal, startTerminal, element, toggle: () => element("toggle-terminal").click() };
 }
+
+it.each([
+  ["/Users/dev/work/experiments/search", "…/experiments/search"],
+  ["C:\\work\\experiments\\search", "…\\experiments\\search"],
+])("keeps long launch paths discoverable in the terminal for %s", async (cwd, label) => {
+  const { toggle, setWorkspace, element } = setup();
+  setWorkspace(cwd);
+  toggle();
+  const status = element("terminal-location");
+  await vi.waitFor(() => expect(status.textContent).toBe("zsh · " + label));
+  expect(status.title).toBe(cwd);
+  setWorkspace("/another");
+  expect(status.textContent).toContain("只读");
+});
 
 it("starts at an explicit project subdirectory without interrupting an active shell", async () => {
   const { openDirectory, setWorkspace, startTerminal, element } = setup();

@@ -69,6 +69,23 @@ it("refuses a missing or repeated page instead of returning a partial chat", asy
   await expect(chatMarkdown("", { conversation: [] }, vi.fn())).rejects.toThrow("暂无可复制");
 });
 
+it("copies each mid-turn correction as its own user message, without internal handbacks", async () => {
+  const current = turn("one", "改成蓝色");
+  current.orchestration = {
+    stage: "done",
+    plan: { kind: "quick", summary: "private plan" },
+    history: [
+      { reason: "steer", steer: "保留背景", progress: "private notes" },
+      { reason: "blocked", progress: "private report", steer: "not a user" },
+      { reason: "steer", steer: "只改按钮", progress: "private notes" },
+    ],
+  };
+  current.answer = "已调整按钮。";
+  expect(await chatMarkdown("主题", { conversation: [current] }, vi.fn())).toBe(
+    "# 主题\n\n## 用户\n\n改成蓝色\n\n## 用户\n\n保留背景\n\n## 用户\n\n只改按钮\n\n## Codex\n\n已调整按钮。\n",
+  );
+});
+
 it("counts the full localized Markdown against the clipboard limit without truncation", async () => {
   const previous = locale;
   setLanguage("en", "en");

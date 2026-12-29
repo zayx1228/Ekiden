@@ -12,6 +12,31 @@ export function folderName(path: string) {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
+export function compactPath(path: string) {
+  const parts = path.split(/[\\/]/u).filter(Boolean);
+  const separator = path.includes("\\") ? "\\" : "/";
+  return parts.length > 3 ? "…" + separator + parts.slice(-2).join(separator) : path;
+}
+
+/** Use only as much of each path as needed to tell projects apart. */
+export function projectNames(projects: readonly { cwd: string }[]) {
+  const paths = projects.map(({ cwd }) => cwd.split(/[\\/]/).filter(Boolean));
+  const counts = new Map<string, number>();
+  const names = paths.map((parts) =>
+    parts.map((_, depth) => {
+      const suffix = parts.slice(-1 - depth).join("/");
+      counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
+      return suffix;
+    }),
+  );
+  return new Map(
+    projects.map(({ cwd }, index) => [
+      cwd,
+      names[index]!.find((suffix) => counts.get(suffix) === 1) ?? cwd,
+    ]),
+  );
+}
+
 export const planIntro = () => t("请根据下方方案实施，经检查和独立审查后停下。保留原有约束。");
 
 export function chatTitle(text: string) {

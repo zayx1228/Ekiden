@@ -78,12 +78,12 @@ function mountDiagnostics(api: DesktopApi) {
   };
 }
 
-export function buildLabel(build: DesktopBuild) {
+export function buildLabel(build: DesktopBuild, includePlatform = true) {
   return [
     "v" + build.version,
     build.number ? "#" + build.number : t("本地构建"),
     build.revision?.slice(0, 12),
-    build.platform,
+    includePlatform && build.platform,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -179,7 +179,9 @@ export function mountAbout(api: DesktopApi, report: (error?: unknown) => void) {
       build ??= await api.buildInfo();
       if (ticket !== generation) return;
       displayUpdate();
-      element("build-id").textContent = buildLabel(build);
+      const version = element("build-id");
+      version.textContent = buildLabel(build, false);
+      version.title = buildLabel(build);
       element("build-notes").replaceChildren(
         ...build.notes[locale].map((line) => node("li", line)),
       );

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { registered, type Unregistered } from "./helpers/agents.js";
+import { desktopChatProbe } from "./helpers/desktop-chat.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import { createGitProject } from "../src/desktop/project.js";
 import { Store } from "../src/store.js";
@@ -35,13 +36,14 @@ async function fixture(unborn = false) {
     git("commit", "-m", "base");
   }
   const worker: Unregistered = {
-    probe: async () => {
-      throw new Error("Unexpected probe");
-    },
-    run: async ({ cwd }) => {
+    probe: desktopChatProbe,
+    run: async ({ cwd, role, readOnlyPlanning }) => {
+      if (readOnlyPlanning)
+        return JSON.stringify({ kind: "quick", summary: "Edit code.ts and add new file.txt." });
+      expect(role).toBe("implement");
       set(cwd, "code.ts", "worker\n");
       set(cwd, "new file.txt", "added\n");
-      return "done";
+      return JSON.stringify({ kind: "done", answer: "done" });
     },
   };
   const open = async () => {

@@ -4,16 +4,16 @@
 
 ## Start here
 
-[Install Ekiden and send your first message →](./guide/quickstart.md)
+[Install Ekiden and start your first cruise →](./guide/quickstart.md)
 
 Check [agent compatibility](./COMPATIBILITY.md), browse [examples](../examples/README.md) or choose a starting point below.
 
 | I have… | Start with… |
 | --- | --- |
+| A goal and time for several rounds | [Autopilot](./guide/autopilot.md) to plan, implement, review and keep local commits. |
 | A project I want to understand or change | [Ask about a project](./guide/quickstart.md#ask-about-a-project) and check the files the agent cites. |
 | A plan I want to implement and review | Choose [Discuss → Implement plan](./guide/chats.md#choose-a-way-to-work). [Review the result](./guide/chats.md#review-one-task) before committing. |
 | Documents or a spreadsheet | [Quick task](./guide/quick-tasks.md) to make a sample, mark it up and check the numbers. |
-| A goal and time for several rounds | [Autopilot](./guide/autopilot.md) to plan, implement, review and keep local commits. |
 
 ## Work with a conversation
 
@@ -32,7 +32,7 @@ Check [agent compatibility](./COMPATIBILITY.md), browse [examples](../examples/R
 
 - **Documents** · [Mark up a preview](./guide/quick-tasks.md#inspect-and-mark-up-a-result) · [Trace a number](./guide/quick-tasks.md#follow-numbers-back-to-their-sources) · [Save a tool](./guide/quick-tasks.md#reuse-a-successful-task)
 - **Code** · [Files and terminal](./guide/files.md) · [Review changes and commit](./guide/git.md) · [Isolate and merge parallel edits](./guide/worktrees.md)
-- **Cruises** · [Monitor progress](./guide/autopilot.md#review-a-cruise) · [Mad Run and recovery](./guide/autopilot.md#mad-run-and-recovery) · [Export or undo work](./guide/autopilot.md#keep-or-revise-a-delivery)
+- **Cruises** · [Monitor progress](./guide/autopilot.md#review-a-cruise) · [Auto-recovery and interruptions](./guide/autopilot.md#auto-recovery-and-interruptions) · [Export or undo work](./guide/autopilot.md#keep-or-revise-a-delivery)
 - **Repeatable checks** · [Protect a result or record a desktop scenario](./guide/acceptance.md)
 
 ## Settings and reference

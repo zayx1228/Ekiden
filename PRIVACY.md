@@ -2,7 +2,7 @@
 
 [简体中文](./PRIVACY.zh-CN.md) · [User guide](./docs/DESKTOP.md) · [Report a concern](./SECURITY.md)
 
-Ekiden stores its working records on your device. Agents can use hosted models, send files to their providers, run programs and consume quota. Open **Settings → Privacy & security** to inspect the actual state folder, database size and configured account order policy. Opening that panel reads local metadata only.
+Ekiden stores its working records on your device. Agents can use hosted models, send files to their providers, run programs and consume quota. Open **Settings → Privacy** to inspect the actual state folder, database size and configured account order policy. Opening that panel reads local metadata only.
 
 ## Before sharing a task
 
@@ -33,13 +33,13 @@ The default directory is `%LOCALAPPDATA%\ekiden` on Windows and `$XDG_STATE_HOME
 ## Back up, reset or remove records
 
 1. Stop cruises and foreground tasks, including detached or recovering workers. Check for unconfirmed stops. Save unsent drafts and uncommitted work. Review [worktrees](./docs/guide/worktrees.md) before moving anything. Some live under the state directory. Removing them can lose changes.
-2. In **Settings → Privacy & security** locate the state directory. Close every Ekiden window and CLI process using it. With all writers stopped, protect a backup of the whole directory. For a restore, close all writers again, retain the current copy and restore the complete matching backup to its original path. Preserve account and worktree paths.
+2. In **Settings → Privacy → Storage location** locate the state directory. Close every Ekiden window and CLI process using it. With all writers stopped, protect a backup of the whole directory. For a restore, close all writers again, retain the current copy and restore the complete matching backup to its original path. Preserve account and worktree paths.
 3. To start empty without removing data, use a fresh `EKIDEN_STATE_DIR`. Archiving or removing a project only changes its visibility. There is no per-chat permanent erase command. Avoid editing SQLite or deleting individual journal files.
 4. For full local removal, first export anything you need. Stop login recovery if configured, sign out and revoke access at each provider, resolve worktrees and close all processes. Remove only the verified Ekiden state and application profiles you intend to discard. Review copies in other task folders, exports, the clipboard and backups separately. This cannot erase provider records, remote repositories or copies held by others.
 
 ## Share a diagnostic summary
 
-Open **Settings → Privacy & security → Preview diagnostics**. Check the text before selecting **Copy summary**. It includes software versions, platform and architecture. When available it also shows the latest task in this workspace by status, stage, verification, failure category, attempt count and unconfirmed stops. Ekiden does not upload the report. Your clipboard can keep copies.
+Open **Settings → Privacy → Preview diagnostics**. Check the text before selecting **Copy summary**. It includes software versions, platform and architecture. When available it also shows the latest task in this workspace by status, stage, verification, failure category, attempt count and unconfirmed stops. Ekiden does not upload the report. Your clipboard can keep copies.
 
 From a [built source checkout](./docs/CLI.md), run `pnpm start status --diagnostics` to preview JSON. For a specific run, replace `RUN_ID` in `pnpm start status RUN_ID --diagnostics` with the run ID. Only the listed fields can appear. Neither surface includes messages, paths, agents, accounts, commands, session IDs or credentials. **Copy version info** remains available under **About Ekiden** for a smaller report.
 

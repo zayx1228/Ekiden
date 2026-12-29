@@ -24,7 +24,11 @@ export interface CruiseDeadlineHint {
 }
 
 type CruiseDeadlineListing = Pick<CruiseListing, "status" | "deadline" | "cancelRequested">;
-type CruiseWaitingStage = { waiting?: boolean; retry?: { deadline?: number } };
+type CruiseWaitingStage = {
+  waiting?: boolean;
+  retry?: { deadline?: number };
+  roundExpiresAt?: number;
+};
 export type CruiseDeadlineSource = CruiseDeadlineListing & { stage?: CruiseWaitingStage };
 
 /** A first-plan wait stops at the cruise deadline even on an already-open page. */
@@ -111,13 +115,27 @@ export function cruiseDeadlineHint(cruise: CruiseDeadlineSource, now: number): C
     const deadline = parseCruiseDeadline(cruise.deadline);
     if (deadline === undefined || !Number.isFinite(now))
       return { kind: "unknown", text: t(CRUISE_DEADLINE_UNKNOWN_TEXT) };
+    const cutoff = cruise.stage?.roundExpiresAt;
+    const round =
+      typeof cutoff === "number" &&
+      Number.isSafeInteger(cutoff) &&
+      cutoff > 0 &&
+      Number.isFinite(new Date(cutoff).getTime()) &&
+      !cruise.stage?.waiting
+        ? cutoff > now
+          ? t("本轮约剩 {0}", formatCruiseDuration(Math.ceil((cutoff - now) / 1000) * 1000))
+          : t("本轮计时已到，等待状态更新")
+        : undefined;
     if (now >= deadline)
       return {
         kind: "closing",
         text: t(CRUISE_DEADLINE_CLOSING_TEXT),
-        detail: t(CRUISE_DEADLINE_CLOSING_DETAIL),
+        detail: round ?? t(CRUISE_DEADLINE_CLOSING_DETAIL),
       };
-    return { kind: "remaining", text: formatCruiseRemaining(deadline - now) };
+    const remaining = formatCruiseRemaining(deadline - now);
+    return round
+      ? { kind: "remaining", text: t("巡航{0}", remaining), detail: round }
+      : { kind: "remaining", text: remaining };
   }
   if (cruise.status === "blocked")
     return { kind: "blocked", text: t(CRUISE_DEADLINE_BLOCKED_TEXT) };

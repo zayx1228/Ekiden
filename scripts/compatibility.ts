@@ -100,10 +100,19 @@ export function compatibility(zh: boolean) {
         "Use Node.js 24 LTS, pnpm and Git for source builds. The desktop downloads bundle Electron. Windows ARM and Intel Mac have no dedicated release. See [installation](./guide/quickstart.md) and the [check workflow](../.github/workflows/check.yml).",
         "源码构建使用 Node.js 24 LTS、pnpm 和 Git。桌面发行包已包含 Electron。目前没有单独的 Windows ARM 或 Intel Mac 发行包。参阅[安装说明](./guide/quickstart.zh-CN.md)和[检查流程](../.github/workflows/check.yml)。",
       ),
+      t("## Read-only planning on macOS", "## macOS 只读规划实测"),
+      t(
+        "On 2026-12-29, local checks on macOS 26.5.1 arm64 with Node.js 24.24.0 exercised Codex CLI `0.180.0-alpha.5.1` and OpenCode `2.6.4` against scripted loopback providers. Both planner tool lists excluded writes and shell execution. A cross-provider chat and a two-item cruise used real file operations, project commands, review, repair and local Git commits. These checks cover protocol and tool behavior. They cannot establish model quality, live account availability or unattended endurance.",
+        "2026-12-29 在 macOS 26.5.1 arm64、Node.js 24.24.0 上运行本机 Codex CLI `0.180.0-alpha.5.1` 和 OpenCode `2.6.4`，模型响应由本地回环服务按脚本提供。两个规划者的工具列表都排除了写入和命令执行。跨工具对话与两项巡航实际读写了文件，跑过项目检查、退回复修、再审和本地 Git 提交。验证范围限于协议和工具行为，不能据此判断线上模型质量、账号可用性或长时间无人值守的稳定性。",
+      ),
+      t(
+        "In writable mode OpenCode also listed a worktree removal tool. The check never invoked it. Treat workspace edit access as significant and inspect the provider's own policy. For least privilege, use **Read-only** or an isolated checkout. A custom ACP command has no enforced planning capability in managed chat.",
+        "OpenCode 在可写模式下还列出了移除工作树的工具，实测没有调用该工具。授予工作区写入前请核对原生策略。只需查看时选择「只读讨论」，要改文件时可用独立工作树隔离。自定义 ACP 命令不能担任自动编排对话的只读规划者。",
+      ),
       t("## Tested versions and limits", "## 实测版本与限制"),
       t(
-        "In a macOS arm64 desktop check on 2026-12-28, Codex CLI 0.180.0-alpha.5.1 handled planning and review while OpenCode 2.6.4 implemented changes. The check covered [one task](./guide/chats.md#review-one-task), one-time approvals and [resuming a cruise](./guide/autopilot.md#mad-run-and-recovery). Other agents depend on the capabilities of their adapter.",
-        "2026-12-28 在 Apple 芯片 Mac 上实测了 Codex CLI 0.180.0-alpha.5.1 和 OpenCode 2.6.4 的协作。前者规划和审查，后者实施，覆盖[单项验收](./guide/chats.zh-CN.md#验收单项任务)、单次命令授权和[巡航中断恢复](./guide/autopilot.zh-CN.md#疯跑模式与恢复)。其他 Agent 的可用功能取决于适配器。",
+        "In a macOS arm64 desktop check on 2026-12-28, Codex CLI 0.180.0-alpha.5.1 handled planning and review while OpenCode 2.6.4 implemented changes. The check covered [one task](./guide/chats.md#review-one-task), one-time approvals and [resuming a cruise](./guide/autopilot.md#auto-recovery-and-interruptions). Other agents depend on the capabilities of their adapter.",
+        "2026-12-28 在 Apple 芯片 Mac 上实测了 Codex CLI 0.180.0-alpha.5.1 和 OpenCode 2.6.4 的协作。前者规划和审查，后者实施，覆盖[单项验收](./guide/chats.zh-CN.md#验收单项任务)、单次命令授权和[巡航中断恢复](./guide/autopilot.zh-CN.md#自动恢复与中断)。其他 Agent 的可用功能取决于适配器。",
       ),
       t(
         "These versions were observed on Windows by 2026-12-23. They do not indicate the minimum or latest version supported by each provider.",
@@ -159,8 +168,8 @@ export function compatibility(zh: boolean) {
         "复用会话还取决于上一轮是否成功、账号、工作区、权限、团队、技能和服务端支持。[从回复分支](./guide/branching.zh-CN.md)时会新建服务端会话。",
       ),
       t(
-        "Inline follow-ups depend on the agent following the optional output format. [Codex sampling](./guide/chats.md#use-a-suggested-follow-up) needs a CLI that supports `thread/sample` and a known, available quota. It is off by default.",
-        "随回复生成建议需要 Agent 遵循可选的输出格式。[Codex 独立采样](./guide/chats.zh-CN.md#使用下一句建议)需要 CLI 支持 `thread/sample`，且可确认有剩余额度。独立采样默认关闭。",
+        "Inline follow-ups depend on the agent following the optional output format. [Codex (extra usage)](./guide/chats.md#use-a-suggested-follow-up) needs a CLI that supports `thread/sample` and a known, available quota. It is off by default.",
+        "随回复生成建议需要 Agent 遵循可选的输出格式。[Codex 采样（额外用量）](./guide/chats.zh-CN.md#使用下一句建议)需要 CLI 支持 `thread/sample`，且可确认有剩余额度。独立采样默认关闭。",
       ),
       t("## Agent Client Protocol", "## Agent Client Protocol 接入"),
       acp,

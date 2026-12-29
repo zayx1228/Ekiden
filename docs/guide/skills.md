@@ -6,7 +6,7 @@ Attach a skill to share instructions with an agent. Use the MCP inventory to che
 
 ## Take a skill from one agent to another
 
-1. Open **Settings → Ekiden Skills**. Select a **Source agent** such as Codex. Use **Rescan** after installing a skill. Use **Import** to select a trusted `SKILL.md` from another folder.
+1. Open **Settings → Skills**. Select a **Source agent** such as Codex. Use **Rescan** after installing a skill. Use **Import** to select a trusted `SKILL.md` from another folder.
 2. Expand an entry and choose **View instructions**. Check the original directory, account or plugin. A cached plugin or shared folder shows where instructions were found. It does not prove the provider enabled them.
 3. To try it in one conversation, use the book beside the composer, choose **This chat** and switch the skill on. Send a message, then switch to OpenCode or another agent in this chat. The badge shows which skills will travel with your next request.
 4. To reuse it elsewhere, choose **This project** or **All projects**, select a recipient under **Attach to** and turn the skill on. You can choose a source from another visible project. The source filter and the recipient are independent.

@@ -128,7 +128,11 @@ export async function worktreeParent(project: string, cwd: string, state: string
 
 /** Never move, stash, reset or copy a failed checkout. A stable name lets a
  * replacement worker recognize a worktree created just before a crash. */
-export async function isolateCheckout(run: Run, state: string, signal: AbortSignal) {
+export async function isolateCheckout(
+  run: Pick<Run, "id" | "root" | "cwd"> & { initial: Pick<Run["initial"], "head" | "worktree"> },
+  state: string,
+  signal: AbortSignal,
+) {
   const project = run.initial.worktree?.project ?? run.root;
   const cwd = await realpath(run.cwd);
   const parent = await worktreeParent(run.root, cwd, state);
@@ -138,7 +142,19 @@ export async function isolateCheckout(run: Run, state: string, signal: AbortSign
   const root = join(parent, key);
   const branch = worktreeBranch(key);
   const worktree = { project, root, branch, base: run.initial.head };
-  const directory = join(root, relative(run.root, cwd));
+  const folder = relative(run.root, cwd);
+  if (
+    folder &&
+    (
+      await git(
+        run.root,
+        ["cat-file", "-t", run.initial.head + ":" + folder.split(sep).join("/")],
+        signal,
+      )
+    ).trim() !== "tree"
+  )
+    throw new Error(t("请先提交当前子目录，再创建并行会话。"));
+  const directory = join(root, folder);
   const existing = await lstat(root).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return undefined;

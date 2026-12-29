@@ -76,7 +76,7 @@ it("shows one primary for solo or pinned routing and accepts a return to automat
   expect(roles.hidden).toBe(true);
   expect(single.hidden).toBe(false);
   expect(primary.value).toBe("auto");
-  expect(primary.querySelector("option")?.textContent).toBe("自动路由");
+  expect(primary.querySelector("option")?.textContent).toBe("自动选人");
   primary.value = "local";
   primary.dispatch("change");
   update({ ...defaults, primary: "local" });

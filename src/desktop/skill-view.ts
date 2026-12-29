@@ -311,6 +311,12 @@ export function mountSkillView(api: DesktopApi, host: Host) {
   function render() {
     if (!catalog) return;
     const { entries, mcp, bindings, previous, warnings } = catalog;
+    // Keep filters available after a search with no matches. An empty
+    // catalog, in contrast, has no source or scope to select.
+    element("skill-options").hidden = !entries.length;
+    element("mcp-filters").hidden = !mcp.length;
+    source.hidden = source.options.length <= 2;
+    mcpSource.hidden = mcpSource.options.length <= 2;
     const target = current();
     if (!target.project) scope = "global";
     for (const button of scopes) {
@@ -318,13 +324,13 @@ export function mountSkillView(api: DesktopApi, host: Host) {
       button.setAttribute("aria-pressed", String(button.dataset.scope === scope));
     }
     element("skill-agent-row").hidden = scope === "chat";
-    element("skill-scope-note").textContent =
-      scope === "chat"
-        ? t("切换 Agent 时，已挂载的技能会跟随这段会话。这里的开关只影响当前会话。")
-        : (scope === "project" ? t("仅当前项目生效。") : t("所有项目生效。")) +
-          (agent.value
-            ? t("所选 Agent 使用后，技能会跟随会话接力。")
-            : t("对所有 Agent 和巡航生效。"));
+    element("skill-scope-note").textContent = !entries.length
+      ? ""
+      : scope === "chat"
+        ? t("技能随会话交接。")
+        : agent.value
+          ? t("所选 Agent 使用后，技能会跟随会话接力。")
+          : t("对所有 Agent 和巡航生效。");
     const inherited = new Set(
       resolveSkills(
         bindings.filter((b) => !b.chat),
@@ -380,7 +386,7 @@ export function mountSkillView(api: DesktopApi, host: Host) {
       list.append(
         node(
           "p",
-          entries.length ? t("没有匹配的技能。") : t("未发现技能。可以导入本地 SKILL.md 文件。"),
+          entries.length ? t("没有匹配的技能。") : t("导入本地 SKILL.md 文件即可添加技能。"),
         ),
       );
     const q = mcpSearch.value.trim().toLowerCase();
@@ -389,13 +395,18 @@ export function mountSkillView(api: DesktopApi, host: Host) {
       if (mcpSource.value && item.agent !== mcpSource.value) continue;
       if (!(item.name + " " + origin(item)).toLowerCase().includes(q)) continue;
       const row = node("article");
-      const name = node("span", item.name);
-      name.append(node("small", origin(item)), node("code", item.file));
+      const name = node("details");
+      const summary = node("summary", item.name);
+      summary.append(node("small", origin(item)));
+      name.append(summary, node("code", item.file));
       const state = node("small", item.enabled ? t("已配置") : t("已停用"));
       row.append(name, state);
       servers.append(row);
     }
-    if (!servers.childElementCount) servers.append(node("p", t("没有找到匹配的 MCP 服务。")));
+    if (!servers.childElementCount)
+      servers.append(
+        node("p", mcp.length ? t("没有找到匹配的 MCP 服务。") : t("未配置 MCP 服务。")),
+      );
     if (warnings.length)
       for (const container of [list, servers]) {
         const note = node("details");

@@ -4,16 +4,16 @@
 
 ## 第一次使用
 
-[安装 Ekiden，发送第一条消息 →](./guide/quickstart.zh-CN.md)
+[安装 Ekiden，开始第一次巡航 →](./guide/quickstart.zh-CN.md)
 
 先看 [Agent 兼容性](./COMPATIBILITY.zh-CN.md)或[案例库](../examples/README.zh-CN.md)，也可以根据手头的任务选择入口。
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
+| 设定一个目标，让 Agent 连续工作几轮 | [自主巡航](./guide/autopilot.zh-CN.md)，逐轮规划、实施、审查并在本地提交。 |
 | 了解或修改一个项目 | [第一次对话](./guide/quickstart.zh-CN.md#第一次对话)，让 Agent 介绍项目，再核对它引用的文件。 |
 | 按方案完成一个改动 | 选[先聊聊 → 按方案实施](./guide/chats.zh-CN.md#选择工作方式)，[验收成果](./guide/chats.zh-CN.md#验收单项任务)后自己决定何时提交。 |
 | 处理几份文档或一张表格 | [轻任务](./guide/quick-tasks.zh-CN.md)，先看试稿，再圈改和核对数字。 |
-| 设定一个目标，让 Agent 连续工作几轮 | [自主巡航](./guide/autopilot.zh-CN.md)，逐轮规划、实施、审查并在本地提交。 |
 
 ## 继续一段对话
 
@@ -32,7 +32,7 @@
 
 - **文档** · [预览和圈改](./guide/quick-tasks.zh-CN.md#预览和圈改) · [核对数字来源](./guide/quick-tasks.zh-CN.md#核对和更新数字) · [保存为工具](./guide/quick-tasks.zh-CN.md#复用成功的任务)
 - **代码** · [文件与终端](./guide/files.zh-CN.md) · [审查并提交](./guide/git.zh-CN.md) · [隔离与合并并行改动](./guide/worktrees.zh-CN.md)
-- **巡航** · [跟进进展](./guide/autopilot.zh-CN.md#验收巡航成果) · [疯跑模式与恢复](./guide/autopilot.zh-CN.md#疯跑模式与恢复) · [导出或撤销](./guide/autopilot.zh-CN.md#取出版本回放和撤销)
+- **巡航** · [跟进进展](./guide/autopilot.zh-CN.md#验收巡航成果) · [自动恢复与中断](./guide/autopilot.zh-CN.md#自动恢复与中断) · [导出或撤销](./guide/autopilot.zh-CN.md#取出版本回放和撤销)
 - **重复验收** · [保护一项成果或录制客户端操作](./guide/acceptance.zh-CN.md)
 
 ## 设置与参考

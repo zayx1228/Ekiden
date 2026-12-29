@@ -35,11 +35,18 @@ export interface SendFlowRuntime {
   clearDraftTimer(): void;
   waitDraft(root: string, chat: string): Promise<void>;
   finalizing: Set<string>;
-  enterConversation(key: string, finalText: string): void;
+  enterConversation(key: string, finalText: string, sameTurn: boolean): void;
   showSnapshot(next: DesktopSnapshot, options?: { preserveNotice?: boolean }): void;
   readDetail(): Promise<void>;
   errorText(error: unknown): string;
 }
+
+type SendOptions =
+  | { suiteDigest?: string | undefined; steer?: never }
+  | {
+      steer: { runId: string; attemptId: string; submit: DesktopApi["steerTask"] };
+      suiteDigest?: never;
+    };
 
 /** Production submit flow shared by the renderer and its tests. It checks the
  * originating project again after any asynchronous draft flush, refuses to
@@ -48,7 +55,7 @@ export interface SendFlowRuntime {
 export async function performSend(
   ticket: SendTicket,
   runtime: SendFlowRuntime,
-  suiteDigest?: string,
+  { suiteDigest, steer }: SendOptions = {},
 ): Promise<void> {
   const origin = ticket.session;
   runtime.settings(false);
@@ -70,25 +77,49 @@ export async function performSend(
   // send controller clears sending state without starting a task.
   await runtime.flushDraft({ rethrow: true });
   if (runtime.workspaceKey() !== ticket.workspace) return;
-  const id = await runtime.start({
-    task: draft.text,
-    ...(draft.intent && { intent: draft.intent }),
-    ...(suiteDigest && { suiteDigest }),
-    ...(draft.clips?.length && { clips: draft.clips.map(({ id, share }) => ({ id, share })) }),
-    draft: draft.text,
-    primary: draftAgent(draft),
-    collaboration: draft.intent !== "deliver" && (draft.handoff || draft.solo) ? "solo" : "auto",
-    placement: isolate ? "worktree" : "local",
-    modelSettings: models,
-    ...(parent && { followUp: parent }),
-    ...(!draft.handoff &&
-      draft.team && { team: { id: draft.team.id, revision: draft.team.revision } }),
-    ...(draft.handoff && { handoff: draft.handoff }),
-    ...(newDraft && { newDraft }),
-  });
+  let id: string;
+  if (steer) {
+    // A message bound to a running attempt must never become a new turn,
+    // pick up a handoff or follow the executor to a replacement attempt.
+    if (
+      !projectRoot ||
+      newDraft ||
+      parent !== steer.runId ||
+      runtime.parentId() !== parent ||
+      runtime.selected() !== origin ||
+      runtime.selectionVersion() !== ticket.selectionVersion ||
+      draft.intent === "deliver" ||
+      draft.clips?.length ||
+      draft.handoff
+    )
+      throw new Error(t("这次执行已结束或已换人，请核对接收者。"));
+    await steer.submit({
+      runId: steer.runId,
+      attemptId: steer.attemptId,
+      action: "steer",
+      text: draft.text.trim(),
+    });
+    id = steer.runId;
+  } else
+    id = await runtime.start({
+      task: draft.text,
+      ...(draft.intent && { intent: draft.intent }),
+      ...(suiteDigest && { suiteDigest }),
+      ...(draft.clips?.length && { clips: draft.clips.map(({ id, share }) => ({ id, share })) }),
+      draft: draft.text,
+      primary: draftAgent(draft),
+      collaboration: draft.intent !== "deliver" && (draft.handoff || draft.solo) ? "solo" : "auto",
+      placement: isolate ? "worktree" : "local",
+      modelSettings: models,
+      ...(parent && { followUp: parent }),
+      ...(!draft.handoff &&
+        draft.team && { team: { id: draft.team.id, revision: draft.team.revision } }),
+      ...(draft.handoff && { handoff: draft.handoff }),
+      ...(newDraft && { newDraft }),
+    });
   ticket.accepted = true;
   const key = submittedSessionKey(origin, parent, id);
-  ticket.destination = key;
+  if (!steer) ticket.destination = key;
   try {
     runtime.finalizing.add(origin);
     runtime.finalizing.add(key);
@@ -103,6 +134,7 @@ export async function performSend(
           projectRoot,
           origin,
           key,
+          clearSubmitted: !!steer,
           // A refreshed snapshot can already contain a different window's edit.
           // Only text actually submitted or written here is safe to replace.
           persisted: () =>
@@ -167,7 +199,7 @@ export async function performSend(
     let destinationVersion: number | undefined;
     if (followsCurrent) {
       if (runtime.selected() === origin) {
-        runtime.enterConversation(key, finalText);
+        runtime.enterConversation(key, finalText, !!steer);
         destinationVersion = runtime.selectionVersion();
       }
       if (next) {

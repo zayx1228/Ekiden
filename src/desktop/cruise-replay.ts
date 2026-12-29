@@ -3,19 +3,21 @@ import { t, locale } from "../i18n.js";
 import type { CruiseBrief, CruiseMilestone } from "./contracts.js";
 import { phaseLabel } from "./ui-text.js";
 import { cruiseNight } from "./cruise-scene.js";
+import { cruiseTitle, resultStatus } from "./cruise-records.js";
 import { actionButton, element, icon, node } from "./elements.js";
 
-const eventName = (kind: CruiseMilestone["kind"]) =>
+const eventName = ({ kind, reason }: CruiseMilestone) =>
   ({
     start: t("出发"),
     commit: t("本地提交"),
+    concern: t("待处理"),
     preserved: t("保留现场"),
     quota: t("额度用尽"),
     quota_pending: t("恢复未确认"),
     rate_limit: t("触发限流"),
     transport: t("连接中断"),
     session_missing: t("会话失效"),
-    relay: t("额度接力"),
+    relay: reason === "repair" ? t("修复接力") : t("额度接力"),
     recovered: t("恢复响应"),
     return: t("重新接手"),
     resume: t("恢复运行"),
@@ -35,19 +37,35 @@ export function endingLabel(ending: CruiseBrief["ending"]) {
   }[ending];
 }
 
+export function handoffLabel(event: CruiseMilestone) {
+  return t(
+    event.reason === "repair"
+      ? "{0} 修复未通过，{1} 已接手并返回结果。"
+      : "{0} 受限后，{1} 已接手并返回结果。",
+    event.from ?? t("原 Agent"),
+    event.agent ?? t("Agent"),
+  );
+}
+
 function explanation(event: CruiseMilestone, report: CruiseBrief) {
   const agent = event.agent ?? t("Agent");
   const phase = phaseLabel(event.phase);
   switch (event.kind) {
     case "commit":
     case "preserved":
-      return event.objective || eventName(event.kind);
+      return cruiseTitle(event.objective) || eventName(event);
+    case "concern": {
+      const row = report.concerns.find((item) => item.runId === event.runId);
+      return row
+        ? [resultStatus(row), cruiseTitle(row.objective)].filter(Boolean).join(" · ")
+        : eventName(event);
+    }
     case "start":
-      return report.task || t("开始巡航");
+      return cruiseTitle(report.task) || t("开始巡航");
     case "quota_pending":
       return t("{0} 的额度恢复尚未确认，已跳过本次{1}。", agent, phase);
     case "relay":
-      return t("{0} 受限后，{1} 已接手并返回结果。", event.from ?? t("原 Agent"), agent);
+      return handoffLabel(event);
     case "return":
       return t("{0} 已再次响应。", agent);
     case "recovered":
@@ -59,6 +77,7 @@ function explanation(event: CruiseMilestone, report: CruiseBrief) {
     case "stop":
       return [
         endingLabel(report.ending),
+        report.concerns.length && t("{0} 项待处理", report.concerns.length),
         report.deadline &&
           event.at &&
           event.at > report.deadline &&
@@ -67,7 +86,7 @@ function explanation(event: CruiseMilestone, report: CruiseBrief) {
         .filter(Boolean)
         .join(" · ");
     default:
-      return [agent, phase, eventName(event.kind)].join(" · ");
+      return [agent, phase, eventName(event)].join(" · ");
   }
 }
 
@@ -77,7 +96,8 @@ export function mountReplay(report: CruiseBrief, position?: number) {
   const play = element<HTMLButtonElement>("journey-play");
   const prev = element<HTMLButtonElement>("journey-prev");
   const next = element<HTMLButtonElement>("journey-next");
-  const scene = element("cruise-brief").querySelector<HTMLElement>(".journey")!;
+  const replay = element<HTMLDetailsElement>("brief-replay");
+  const scene = replay.querySelector<HTMLElement>(".journey")!;
   const note = element("journey-note");
   const clock = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
@@ -141,7 +161,8 @@ export function mountReplay(report: CruiseBrief, position?: number) {
       steps.replaceChildren(
         ...events.slice(first, first + count).map((item, offset) => {
           const at = first + offset;
-          const button = actionButton(eventName(item.kind), () => seek(at, true), "journey-step");
+          const button = actionButton(eventName(item), () => seek(at, true), "journey-step");
+          button.dataset.event = item.kind;
           const time = node("time", item.at ? clock.format(item.at) : t("第 {0} 轮", item.round));
           if (item.at) time.title = new Date(item.at).toLocaleString(locale);
           button.append(time);
@@ -159,7 +180,10 @@ export function mountReplay(report: CruiseBrief, position?: number) {
     next.disabled = index === events.length - 1;
     scene.dataset.event = event.kind;
     scene.dataset.finish = String(
-      event.kind === "stop" && report.ending !== "unfinished" && report.ending !== "cancelled",
+      event.kind === "stop" &&
+        !report.concerns.length &&
+        report.ending !== "unfinished" &&
+        report.ending !== "cancelled",
     );
     scene.style.setProperty("--position", ((index - first + 0.5) / count) * 100 + "%");
     scene.dataset.night = String(cruiseNight(event.at));
@@ -194,9 +218,10 @@ export function mountReplay(report: CruiseBrief, position?: number) {
     seek(at, true);
   };
   const visibility = () => {
-    if (document.hidden) paused();
+    if (document.hidden || !replay.open) paused();
   };
   document.addEventListener("visibilitychange", visibility);
+  replay.addEventListener("toggle", visibility);
   seek(index);
   return {
     position: () => index,
@@ -204,6 +229,8 @@ export function mountReplay(report: CruiseBrief, position?: number) {
     dispose() {
       paused();
       document.removeEventListener("visibilitychange", visibility);
+      replay.removeEventListener("toggle", visibility);
+      scrub.removeAttribute("aria-valuetext");
       play.onclick = next.onclick = prev.onclick = steps.onkeydown = null;
       scrub.oninput = null;
       steps.replaceChildren();

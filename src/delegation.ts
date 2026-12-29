@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
 import {
@@ -109,12 +110,14 @@ export function delegation({
   };
 
   const mail = agentMessages(control, available, notify);
+  const writerReturned = () => assigned && jobs.get("job-1")?.state === "succeeded";
+  const canLaunch = () =>
+    available() && launches < launchLimit && !(run.options.unattended && writerReturned());
   const canResume = (job: Job) =>
     !(assigned && job.input.role === "implement") &&
     job.state === "succeeded" &&
     !!job.sessionId &&
-    available() &&
-    launches < launchLimit &&
+    canLaunch() &&
     !quotas.unavailable(job.account);
 
   function workerFeatures(account: AgentId, channel: AgentChannel) {
@@ -129,7 +132,7 @@ export function delegation({
             z.strictObject({ message }),
             async ({ message }) =>
               (await channel.post?.(message))
-                ? ok("Sent.")
+                ? ok("Report submitted. Receipt by the coordinator is not confirmed.")
                 : fail("Channel closed or limit reached."),
           ),
         ],
@@ -203,7 +206,7 @@ export function delegation({
     } finally {
       close();
     }
-    if (job.pending.splice(0).length) job.result += "\nPending instructions were not delivered.";
+    if (job.deliveryIssue) job.result += "\n" + job.deliveryIssue;
     if (denied && duty === "implement") {
       // Let the adapter return the denial to its provider before stopping
       // the group. A refusal cannot be worked around with another agent.
@@ -221,11 +224,11 @@ export function delegation({
         notify();
       });
     running.add(work);
+    return work;
   }
 
   function launch(job: Job, task: string, resume = false) {
-    if (!available() || launches >= launchLimit)
-      return fail("No further dispatch is available this turn.");
+    if (!canLaunch()) return fail("No further dispatch is available this turn.");
     const write = job.input.role === "implement";
     if (
       write &&
@@ -241,6 +244,7 @@ export function delegation({
     launches++;
     jobs.set(job.id, job);
     delete job.message;
+    delete job.deliveryIssue;
     delete job.result;
     delete job.progress;
     job.state = "queued";
@@ -380,18 +384,28 @@ export function delegation({
         job.result = excerpt(implementation, 6000);
       } finally {
         port.close();
+        if (job.deliveryIssue && job.result) job.result += "\n" + job.deliveryIssue;
       }
+      if (run.options.unattended) mail.writerFinished();
     }
 
     try {
-      if (assigned) track(startWriter(assigned));
+      const writer = assigned && track(startWriter(assigned));
       await turn(request.prompt);
       while (available()) {
         await mail.settled();
         beforeStart();
-        if (!available() || (assigned && jobs.get("job-1")?.state === "succeeded")) break;
+        if (!available() || writerReturned()) break;
         const updates = mail.take();
         if (updates.length) {
+          // Some adapters post their final text just before confirming the stop.
+          // Batch a sleeping lead's reports briefly. Live steering stays immediate.
+          if (writer && run.options.unattended) {
+            await Promise.race([writer, delay(250, undefined, { ref: false })]);
+            beforeStart();
+            if (!available() || writerReturned()) break;
+            updates.push(...mail.take());
+          }
           await turn(
             [
               !currentSession() &&

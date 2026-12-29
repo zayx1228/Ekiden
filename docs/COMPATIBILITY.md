@@ -14,9 +14,15 @@ Check **Accounts and quotas** in the desktop app. In a [source checkout](../READ
 
 Use Node.js 24 LTS, pnpm and Git for source builds. The desktop downloads bundle Electron. Windows ARM and Intel Mac have no dedicated release. See [installation](./guide/quickstart.md) and the [check workflow](../.github/workflows/check.yml).
 
+## Read-only planning on macOS
+
+On 2026-12-29, local checks on macOS 26.5.1 arm64 with Node.js 24.24.0 exercised Codex CLI `0.180.0-alpha.5.1` and OpenCode `2.6.4` against scripted loopback providers. Both planner tool lists excluded writes and shell execution. A cross-provider chat and a two-item cruise used real file operations, project commands, review, repair and local Git commits. These checks cover protocol and tool behavior. They cannot establish model quality, live account availability or unattended endurance.
+
+In writable mode OpenCode also listed a worktree removal tool. The check never invoked it. Treat workspace edit access as significant and inspect the provider's own policy. For least privilege, use **Read-only** or an isolated checkout. A custom ACP command has no enforced planning capability in managed chat.
+
 ## Tested versions and limits
 
-In a macOS arm64 desktop check on 2026-12-28, Codex CLI 0.180.0-alpha.5.1 handled planning and review while OpenCode 2.6.4 implemented changes. The check covered [one task](./guide/chats.md#review-one-task), one-time approvals and [resuming a cruise](./guide/autopilot.md#mad-run-and-recovery). Other agents depend on the capabilities of their adapter.
+In a macOS arm64 desktop check on 2026-12-28, Codex CLI 0.180.0-alpha.5.1 handled planning and review while OpenCode 2.6.4 implemented changes. The check covered [one task](./guide/chats.md#review-one-task), one-time approvals and [resuming a cruise](./guide/autopilot.md#auto-recovery-and-interruptions). Other agents depend on the capabilities of their adapter.
 
 These versions were observed on Windows by 2026-12-23. They do not indicate the minimum or latest version supported by each provider.
 
@@ -41,7 +47,7 @@ An asterisk marks a pool that normally needs a known quota. OpenCode and ZCode s
 
 Session reuse also depends on the last successful turn, account, workspace, permissions, team, skills and provider. [Branching](./guide/branching.md) always starts a fresh provider session.
 
-Inline follow-ups depend on the agent following the optional output format. [Codex sampling](./guide/chats.md#use-a-suggested-follow-up) needs a CLI that supports `thread/sample` and a known, available quota. It is off by default.
+Inline follow-ups depend on the agent following the optional output format. [Codex (extra usage)](./guide/chats.md#use-a-suggested-follow-up) needs a CLI that supports `thread/sample` and a known, available quota. It is off by default.
 
 ## Agent Client Protocol
 

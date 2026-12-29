@@ -56,8 +56,9 @@ export function scenarioPictures(item: Scenario) {
 
 export function showScenarios(host: HTMLElement, api: DesktopApi) {
   if (!host || api.inScenario) return;
-  const title = node("h3", t("操作验收"));
-  const hint = node("p", t("在示例项目中演示一次。新版本首次启动时会自动复查启用的场景。"));
+  const title = node("div");
+  title.className = "settings-subhead";
+  const hint = node("p", t("在示例项目中录制。更新后首次启动时自动回放已启用的场景。"));
   const list = node("div");
   const status = node("p");
   status.role = "status";
@@ -122,7 +123,8 @@ export function showScenarios(host: HTMLElement, api: DesktopApi) {
     "button",
     "CirclePlay",
   );
-  host.replaceChildren(title, hint, record, status, list);
+  title.append(node("h3", t("客户端操作")), record);
+  host.replaceChildren(title, hint, status, list);
   async function load() {
     const items = await api.scenarios();
     status.textContent = "";

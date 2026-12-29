@@ -1,6 +1,7 @@
 import type { Adapters, AgentId } from "./adapters/types.js";
+import { chatRequest } from "./chat-orchestration.js";
 import { specOf } from "./agents/registry.js";
-import { runCommand } from "./process.js";
+import { ProcessStopped, runCommand } from "./process.js";
 import { cleanExcerpt } from "./run-logs.js";
 import type { Run } from "./run.js";
 import { skillSignature } from "./skills.js";
@@ -34,7 +35,9 @@ export function excerpt(text: string, bytes: number) {
   return buffer.toString("utf8", 0, start) + gap + buffer.toString("utf8", end);
 }
 
-async function checkout(run: Run, signal: AbortSignal) {
+// Only the short preview is safe to attach to a prompt. The complete path
+// set and index metadata stay in memory for the host's scope checks.
+export async function checkoutStatus(run: Run, signal: AbortSignal, expanded = false) {
   try {
     const status = await runCommand(
       [
@@ -47,39 +50,62 @@ async function checkout(run: Run, signal: AbortSignal) {
         "--branch",
         "-z",
         "--no-renames",
-        "--untracked-files=normal",
+        expanded ? "--untracked-files=all" : "--untracked-files=normal",
       ],
       run.cwd,
       AbortSignal.any([signal, AbortSignal.timeout(2500)]),
       undefined,
-      512 * 1024,
+      expanded ? 8 * 1024 * 1024 : 512 * 1024,
     );
     if (status.code !== 0) return;
     const entries = status.stdout.toString().split("\0").filter(Boolean);
     const header = (key: string) => entries.find((item) => item.startsWith(key))?.slice(key.length);
-    const changes = entries
-      .filter((item) => !item.startsWith("# "))
-      .flatMap((item) => {
-        const path = item.startsWith("? ")
-          ? item.slice(2)
-          : item
-              .split(" ")
-              .slice(item.startsWith("u ") ? 10 : 8)
-              .join(" ");
-        if (!path || /(?:^|\/)\.env(?:\.|$)|\.(?:pem|key|p12)$|(?:^|\/)\.ssh\//i.test(path))
-          return [];
-        return [excerpt((item.startsWith("? ") ? "??" : item.slice(2, 4)) + " " + path, 160)];
-      });
+    const files = new Map<string, { index: string; digest?: string }>();
+    const changedPaths: string[] = [];
+    let count = 0;
+    for (const item of entries) {
+      if (item.startsWith("# ")) continue;
+      const unknown = item.startsWith("? ");
+      const path = unknown
+        ? item.slice(2)
+        : item
+            .split(" ")
+            .slice(item.startsWith("u ") ? 10 : 8)
+            .join(" ");
+      if (!path) continue;
+      if (expanded) files.set(path, { index: item.slice(0, -path.length) });
+      if (privatePath(path)) continue;
+      if (++count <= 12)
+        changedPaths.push(excerpt((unknown ? "??" : item.slice(2, 4)) + " " + path, 160));
+    }
+    const branch = header("# branch.head ") ?? "";
+    const head = header("# branch.oid ");
     return {
-      branch: excerpt(header("# branch.head ") ?? "", 100),
-      head: header("# branch.oid ")?.slice(0, 12),
-      changedPaths: changes.slice(0, 12),
-      more: Math.max(0, changes.length - 12),
+      files,
+      branch,
+      head,
+      preview: {
+        branch: excerpt(branch, 100),
+        head: head?.slice(0, 12),
+        changedPaths,
+        more: Math.max(0, count - changedPaths.length),
+      },
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof ProcessStopped && !error.stopped) throw error;
     signal.throwIfAborted();
     return;
   }
+}
+
+export function privatePath(path: string) {
+  return /(?:^|\/)\.env(?:\.|$)|\.(?:pem|key|p12)$|(?:^|\/)\.(?:ssh|aws|gnupg)\/|(?:^|\/)\.(?:netrc|npmrc)$|[\r\n]/i.test(
+    path,
+  );
+}
+
+async function checkout(run: Run, signal: AbortSignal) {
+  return (await checkoutStatus(run, signal))?.preview;
 }
 
 export const directive =
@@ -89,7 +115,7 @@ export const directive =
 // window, but the query still restricts them to this chat and the unseen range.
 export function constraintTurns(previous: Run): string[] {
   const ids = previous.conversation?.constraintTurns ?? [];
-  return directive.test(previous.request) ? [...ids, previous.id].slice(-12) : ids;
+  return directive.test(chatRequest(previous)) ? [...ids, previous.id].slice(-12) : ids;
 }
 
 // Forward only user constraints visible on this branch. No transcript, prior
@@ -196,9 +222,10 @@ function historyPacket(history: Turn[], git: Awaited<ReturnType<typeof checkout>
 export function resumePoint(adapters: Adapters, store: Store, run: Run, agent: AgentId) {
   if (run.options.handoff) return;
   const last = store.lastPrimary(run, agent);
-  const sessionId = last?.sessions.agent?.[agent];
+  const sessionId = last?.sessions[run.orchestration ? "implement" : "agent"]?.[agent];
   if (
     !last ||
+    !!last.orchestration !== !!run.orchestration ||
     !sessionId ||
     last.status !== "succeeded" ||
     !!last.routing?.readOnly !== !!run.routing?.readOnly ||

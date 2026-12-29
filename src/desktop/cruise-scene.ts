@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { quotaRemaining } from "../agents/quota.js";
+import { noTaskMessage } from "../cruise-task.js";
 import { t } from "../i18n.js";
 import type { DesktopCruise } from "./contracts.js";
 import {
@@ -19,34 +20,23 @@ export function cruiseNight(at?: number) {
 }
 
 const actions = {
-  get plan() {
-    return t("在规划下一步");
-  },
-  get implement() {
-    return t("在执行任务");
-  },
-  get review() {
-    return t("在检查改动");
-  },
-  get repair() {
-    return t("在修复问题");
-  },
-  get agent() {
-    return t("在处理任务");
-  },
-  get test() {
-    return t("在运行检查");
-  },
-  get retest() {
-    return t("在重新验证");
-  },
-  get commit() {
-    return t("在保存改动");
-  },
-  get done() {
-    return t("在整理结果");
-  },
-};
+  plan: "{0} 在规划下一步",
+  implement: "{0} 在执行任务",
+  review: "{0} 在检查改动",
+  repair: "{0} 在修复问题",
+  agent: "{0} 在处理任务",
+  test: "{0} 在运行检查",
+  retest: "{0} 在重新验证",
+  commit: "{0} 在保存改动",
+  done: "{0} 在整理结果",
+} as const;
+
+const localActions = {
+  test: "正在运行检查",
+  retest: "正在重新验证",
+  commit: "正在保存改动",
+  done: "正在整理结果",
+} as const;
 
 const help = {
   get quota() {
@@ -171,6 +161,12 @@ export function cruiseScene(
         (failure === "configuration" && stage.retry?.reason === "setup"))
     )
       return waitingScene(stage, now);
+    if (stage?.needsInput)
+      return {
+        pace: "alert",
+        title: t("等待你决定"),
+        story: t("巡航已暂停。核对问题和已有改动，补充目标后再启动。"),
+      };
     if (stage?.preparing && failure === "configuration")
       return {
         pace: "alert",
@@ -186,19 +182,52 @@ export function cruiseScene(
           : t("请查看巡航历程，确认任务已停止后再决定是否恢复。"),
     };
   }
+  if (status === "unverified" && stage?.noWork && !stage.objective)
+    return {
+      pace: "alert",
+      title: t("目标尚未验证"),
+      story:
+        noTaskMessage(stage.noTaskReason) ??
+        t("没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。"),
+    };
   if (status === "unverified")
     return {
       pace: "alert",
       title: t("还差一步验证"),
       story: t("这一轮还没有通过验证，请先检查改动。"),
     };
-  if (status === "succeeded" && stage?.noWork && !commits && !stage.objective && cruise.round === 1)
-    return {
-      pace: "rest",
-      title: t("这趟没有进入实施"),
-      story: t("没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。"),
-    };
-  if (status === "succeeded")
+  if (status === "succeeded") {
+    const skipped = stage?.skipped ?? 0;
+    if (skipped > 0)
+      return {
+        pace: "alert",
+        title: t("{0} 项任务被跳过", skipped),
+        story: t("本地提交 {0} 次", commits),
+      };
+    if (stage?.features) {
+      const { complete, total, verified, blocked } = stage.features;
+      return {
+        pace: complete ? "done" : blocked ? "alert" : "rest",
+        title: complete
+          ? t("功能清单已全部验收")
+          : verified === total
+            ? t("追加改动仍需整体验收")
+            : t("已验收 {0}/{1} 项", verified, total),
+        story: complete
+          ? t("展开功能清单，核对每项的验收条件和记录。")
+          : verified === total
+            ? t("先核对最新改动是否影响已通过的项目。")
+            : t("打开功能清单，核对尚未验收的项目和依赖。"),
+      };
+    }
+    if (stage?.noWork && !commits && !stage.objective && cruise.round === 1)
+      return {
+        pace: "rest",
+        title: t("这趟没有进入实施"),
+        story:
+          noTaskMessage(stage.noTaskReason) ??
+          t("没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。"),
+      };
     return {
       pace: stage?.noWork ? "rest" : "done",
       title: stage?.noWork
@@ -210,6 +239,7 @@ export function cruiseScene(
         ? t("这趟巡航已留下 {0} 次本地提交。", commits)
         : t("这趟巡航还没有产生新的提交。"),
     };
+  }
   if (hint.kind === "cancelled")
     return {
       pace: "rest",
@@ -231,6 +261,19 @@ export function cruiseScene(
       story: t("准备完成后开始规划。"),
     };
 
+  if (!stage?.agent && stage?.teamActivity) {
+    if (stage.teamActivity !== "offline")
+      return {
+        pace: "walk",
+        title: t("{0} 仍在工作（只读）", stage.teamActivity.readOnly),
+        story: t("暂时无法确认执行者是否还在工作。"),
+      };
+    return {
+      pace: "rest",
+      title: t("协作连接已断开"),
+      story: t("当前没有可接收即时消息的成员，恢复连接前不会发送新消息。"),
+    };
+  }
   const agent = stage?.agent;
   // A slow probe can finish after the baton has already changed hands.
   const latest =
@@ -247,14 +290,18 @@ export function cruiseScene(
   }
   const tired = remaining !== undefined && remaining < LOW_QUOTA_PERCENT;
   const closing = hint.kind === "closing";
-  const activity = stage && actions[stage.phase];
-  const local = stage && ["test", "retest", "commit", "done"].includes(stage.phase);
+  const local =
+    stage && Object.hasOwn(localActions, stage.phase)
+      ? localActions[stage.phase as keyof typeof localActions]
+      : undefined;
   const title = closing
-    ? (name ? name + " " : "") + t("正在收尾")
-    : name
-      ? name + " " + (activity || t("在处理任务"))
+    ? name
+      ? t("{0} 正在收尾", name)
+      : t("正在收尾")
+    : name && stage
+      ? t(actions[stage.phase] ?? actions.agent, name)
       : local
-        ? t("正{0}", activity)
+        ? t(local)
         : t("正在准备下一棒");
   const story = closing
     ? t("已到截止时间，这一轮结束后不再开新轮。")
@@ -301,9 +348,21 @@ export function mountCruiseScene(reading: () => QuotaReading | undefined) {
     motion.ariaLabel = motion.title = paused ? t("继续小马动画") : t("暂停小马动画");
   };
 
-  function show(cruise: DesktopCruise | undefined, empty = false): CruiseDeadlineTarget[] {
-    scene.hidden = !cruise && !empty;
-    if (scene.hidden) return [];
+  function show(
+    cruise: DesktopCruise | undefined,
+    openReport?: (id: string) => void,
+  ): CruiseDeadlineTarget[] {
+    const link = element<HTMLButtonElement>("cruise-report-link");
+    if (link) {
+      const target =
+        cruise && cruise.status !== "running" && !cruise.stage?.waiting && openReport
+          ? () => openReport(cruise.cruiseId)
+          : null;
+      link.hidden = !target;
+      link.onclick = target;
+    }
+    scene.hidden = !cruise;
+    if (!cruise) return [];
     const agent =
       cruise?.status === "running" && !cruise.cancelRequested ? cruise.stage?.agent : undefined;
     const symbol = !agent ? "mark.svg#ekiden" : agent.mark ? "agent-marks.svg#" + agent.mark : "";
@@ -316,7 +375,7 @@ export function mountCruiseScene(reading: () => QuotaReading | undefined) {
     );
     setText(
       "cruise-project",
-      cruise ? (cruise.cwd ? folderName(cruise.cwd) : t("最近巡航")) : t("Ekiden 驿传"),
+      cruise.stage?.projectName ?? (cruise.cwd ? folderName(cruise.cwd) : t("最近巡航")),
     );
     setText("cruise-round", cruise?.round === undefined ? "" : t("第 {0} 轮", cruise.round));
     setText("cruise-progress", cruiseProgressLabel(cruise?.stage?.progress));
@@ -336,15 +395,6 @@ export function mountCruiseScene(reading: () => QuotaReading | undefined) {
       element("cruise-energy").hidden = !state.energy;
       setText("cruise-energy-label", state.energy ?? "");
     }
-    if (!cruise) {
-      delete scene.dataset.night;
-      render({
-        pace: "idle",
-        title: t("小马在驿站等你"),
-        story: t("选好项目和时长，准备第一趟巡航。出发后，可以在这里看 Agent 接力。"),
-      });
-      return [];
-    }
     return [
       {
         cruise,
@@ -352,7 +402,13 @@ export function mountCruiseScene(reading: () => QuotaReading | undefined) {
           const night = String(cruise.status === "running" && cruiseNight(now));
           if (scene.dataset.night !== night) scene.dataset.night = night;
           const state = cruiseScene(cruise, hint, now, reading());
-          render(state, state.time ?? (hint.kind === "remaining" ? hint.text : ""));
+          const clock =
+            hint.kind === "remaining"
+              ? [hint.text, hint.detail].filter(Boolean).join(" · ")
+              : hint.kind === "closing" && cruise.stage?.roundExpiresAt
+                ? hint.detail
+                : undefined;
+          render(state, state.time ?? clock);
         },
       },
     ];

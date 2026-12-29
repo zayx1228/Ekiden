@@ -16,10 +16,14 @@ import {
   resumeAutopilot,
   runAutopilot,
 } from "./autopilot.js";
+import { cruiseAnswer, pendingDecision, type CruiseAnswer } from "./cruise-decision.js";
 import { BRAND } from "./brand.js";
 import { registerHistory } from "./cli-history.js";
+import { readFeatureMap } from "./cli-feature-map.js";
+import { guidance } from "./cruise-live.js";
 import { adaptersFor, registerSetup } from "./cli-setup.js";
 import {
+  cruiseConsole,
   cruiseExitCode,
   recoverCruises,
   serveCruise,
@@ -27,14 +31,23 @@ import {
   superviseCruise,
   watchSupervisor,
 } from "./cruise-supervisor.js";
-import { difficultySchema, optionsSchema, readProject, taskTypeSchema } from "./config.js";
+import {
+  cruiseTask,
+  difficultySchema,
+  optionsSchema,
+  readProject,
+  taskTypeSchema,
+} from "./config.js";
+import { acceptanceText } from "./teams.js";
 import { requireInstalled, reviewerChoice } from "./routing.js";
 import { createAdapters, stateDirectory, withCruiseAccounts } from "./runtime.js";
 import { accountProject, restoreAccounts } from "./local-accounts.js";
-import { clean, Store, type Run } from "./store.js";
+import { clean, Store, type Run, type RunView } from "./store.js";
+import { formatCruiseTerminalSummary } from "./cruise-terminal.js";
+import { formatCruiseResult } from "./cli-cruise-ending.js";
 import { openDashboard } from "./tui.js";
 import { workflow } from "./workflow.js";
-import { snapshot, workspaceLocation } from "./workspace.js";
+import { snapshot, workspaceLocation, workspaceKey } from "./workspace.js";
 
 /** The bin parses argv only when it is the entry point; a test import
  * drives the exported `program` with its own argv. */
@@ -83,10 +96,35 @@ async function interruptible<T>(action: (signal: AbortSignal) => Promise<T>): Pr
   }
 }
 
-function render(event: { event: string; message: string }): void {
+function render(
+  event: { event: string; message: string },
+  current?: () => RunView | undefined,
+): void {
   if (event.event === "output" || event.event === "test-output")
     process.stdout.write(event.message);
-  else console.log("\n[" + event.event + "] " + event.message);
+  else console.log("\n[" + event.event + "] " + formatCruiseResult(event, current));
+}
+
+/** Add a localized ending after the raw events; never change raw logs or exit codes. */
+function printCruiseClosing(store: Store, cruiseId: string): void {
+  try {
+    const text = formatCruiseTerminalSummary(store, cruiseId);
+    if (text) console.log("\n" + text);
+  } catch {
+    // A closing hint is best effort and must never change the cruise exit code.
+  }
+}
+
+function printStoredCruiseClosing(directory: string, cruiseId: string): void {
+  let store: Store | undefined;
+  try {
+    store = Store.openReadOnly(directory);
+    if (store) printCruiseClosing(store, cruiseId);
+  } catch {
+    // Missing or unreadable legacy state simply omits the closing hint.
+  } finally {
+    store?.close();
+  }
 }
 
 function report(run: Run): void {
@@ -101,7 +139,16 @@ function report(run: Run): void {
   }
   if (run.implementation) console.log(cliText("\nImplementation\n") + run.implementation);
   if (run.tests)
-    console.log(cliText("\nVerification ") + cliText(run.verification) + "\n" + run.tests);
+    console.log(
+      cliText("\nVerification ") +
+        cliText(
+          run.orchestration && run.verification === "agent"
+            ? "reported by the executor"
+            : run.verification,
+        ) +
+        "\n" +
+        run.tests,
+    );
   if (run.review) console.log(cliText("\nReview\n") + run.review);
   console.log(
     cliText("\nRun ") +
@@ -136,7 +183,7 @@ registerSetup(program, interruptible);
 
 program
   .command("run")
-  .description(cliText("Send a message to the coding agent, with optional cross-agent delegation"))
+  .description(cliText("Ask a question or give a task. Chat starts with a read-only planner"))
   .argument("<task>", cliText("Message to the agent"))
   .option("--cwd <path>", cliText("Project location"), process.cwd())
   .option("--config <path>", cliText("Read explicit project configuration JSON"))
@@ -146,7 +193,7 @@ program
   .option("--review <when>", cliText("auto, always or never"), "auto")
   .option("--agent <agent>", cliText("auto (default) or a registered agent id (doctor lists them)"))
   .option("--reviewer <id>", cliText("Reviewer for this run only (doctor lists registered ids)"))
-  .option("--solo", cliText("No workers or fallback in chat"))
+  .option("--solo", cliText("Use a direct session without automatic planning, workers or fallback"))
   .option("--continue <id>", cliText("Continue the latest turn in a conversation"))
   .option(
     "--fork <id>",
@@ -240,17 +287,42 @@ program
   .command("autopilot")
   .description(
     cliText(
-      "Plan and implement changes in a clean Git project, with agent-directed checks, review and local commits",
+      "Let agents plan, implement, check and review one change per round, then commit locally",
     ),
   )
   .option("--cwd <path>", cliText("Project location"), process.cwd())
   .requiredOption("--for <duration>", cliText("Time to start new rounds, e.g. 5h, 24h, 90m or 60s"))
+  .option(
+    "--task <goal>",
+    cliText("Goal and constraints for this cruise, shared across all rounds"),
+  )
+  .option("--acceptance <text>", cliText("Acceptance criteria shared by every role"))
+  .option(
+    "--feature-map <file>",
+    cliText("Load a feature map from JSON (requires --task and testCommands)"),
+  )
+  .option(
+    "--worktree",
+    cliText(
+      "Run in a separate worktree at committed HEAD and leave the original checkout untouched",
+    ),
+  )
+  .option(
+    "--require-checks",
+    cliText("Require configured testCommands to pass before every local commit"),
+  )
   .option("--max-rounds <n>", cliText("Stop after this many rounds"))
   .option("--config <path>", cliText("Read explicit project configuration JSON"))
   .option("--reviewer <id>", cliText("Reviewer for this cruise only (doctor lists registered ids)"))
   .option(
     "--standby-reviewer <id>",
     cliText("Standby reviewer if the review stops on quota or rate limiting"),
+  )
+  .option(
+    "--unattended",
+    cliText(
+      "Condense progress and disable interactive command approvals. Keep permissions and checks unchanged",
+    ),
   )
   .option(
     "--collaborate",
@@ -267,20 +339,37 @@ program
       cwd: string;
       for: string;
       maxRounds?: string;
+      task?: string;
+      featureMap?: string;
+      acceptance?: string;
+      requireChecks?: boolean;
+      worktree?: boolean;
       config?: string;
       reviewer?: string;
       standbyReviewer?: string;
       madRun?: boolean;
       collaborate?: boolean;
+      unattended?: boolean;
     }) =>
       interruptible(async (signal) => {
         const duration = parseDuration(opts.for);
+        const task = cruiseTask.optional().safeParse(opts.task);
+        const acceptance = acceptanceText.min(1).optional().safeParse(opts.acceptance);
+        if (!task.success) throw new Error(cliText("--task needs a goal of 1 to 4000 characters"));
+        const featureMap =
+          opts.featureMap === undefined ? undefined : readFeatureMap(resolve(opts.featureMap));
+        if (featureMap && !task.data)
+          throw new Error(cliText("--feature-map requires --task and configured testCommands"));
+        if (!acceptance.success)
+          throw new Error(cliText("--acceptance needs 1 to 800 characters without secrets"));
         if (opts.maxRounds !== undefined && !/^\d+$/.test(opts.maxRounds)) {
           throw new Error(cliText("--max-rounds must be a positive integer"));
         }
         const maxRounds = opts.maxRounds === undefined ? undefined : Number(opts.maxRounds);
         const cwd = resolve(opts.cwd);
         const { config, adapters: base } = await loadProject(cwd, opts.config);
+        if (featureMap && !config.testCommands?.length)
+          throw new Error(cliText("--feature-map requires --task and configured testCommands"));
         const adapters = withCruiseAccounts(base, config);
         const reviewer = reviewerChoice(adapters, opts.reviewer);
         const standbyReviewer = reviewerChoice(adapters, opts.standbyReviewer);
@@ -292,25 +381,79 @@ program
           standbyReviewer,
           madRun: opts.madRun,
           collaboration: opts.collaborate,
+          unattended: opts.unattended,
+          task: task.data,
+          featureMap,
+          acceptance: acceptance.data,
+          requireChecks: opts.requireChecks,
+          worktree: opts.worktree,
         };
+        const cruiseId = randomUUID();
         if (invokedDirectly) {
           const directory = statePath();
           process.exitCode = await superviseCruise(
             fileURLToPath(import.meta.url),
             {
               directory,
-              id: randomUUID(),
+              id: cruiseId,
               start: { ...start, deadline: Date.now() + duration },
             },
             signal,
           );
+          printStoredCruiseClosing(directory, cruiseId);
           return;
         }
-        const result = await withStore((store) =>
-          runAutopilot({ ...start, adapters, store, duration, publish: render, signal }),
-        );
+        const result = await withStore(async (store) => {
+          const result = await runAutopilot({
+            ...start,
+            cruiseId,
+            adapters,
+            store,
+            duration,
+            publish: cruiseConsole(render, () => store.latestCruiseRun(cruiseId), opts.unattended),
+            signal,
+          });
+          printCruiseClosing(store, cruiseId);
+          return result;
+        });
         process.exitCode = cruiseExitCode(result);
       }),
+  );
+
+program
+  .command("steer <id> <message>")
+  .description(cliText("Stop the addressed chat attempt and replan with a new user message"))
+  .requiredOption("--attempt <id>", cliText("Current attempt ID from status --json"))
+  .option("--cwd <path>", cliText("Project location"), process.cwd())
+  .action((id: string, message: string, opts: { attempt: string; cwd: string }) =>
+    interruptible(async (signal) => {
+      const input = guidance.safeParse({
+        action: "steer",
+        runId: id,
+        attemptId: opts.attempt,
+        text: message,
+      });
+      if (!input.success)
+        throw new Error(
+          cliText("Check the run ID, attempt ID and message. Do not include credentials."),
+        );
+      const workspace = await workspaceLocation(
+        resolve(opts.cwd),
+        AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      );
+      await withStore((store) => {
+        const run = store.describe(id);
+        const root = workspace.root && workspaceKey(workspace.root);
+        if (
+          !run.orchestration ||
+          !root ||
+          (run.root !== root && run.initial.worktree?.project !== root)
+        )
+          throw new Error(cliText("Select the project of the active orchestrated chat."));
+        store.steerTask(run.initial.worktree?.project ?? run.root, input.data);
+        console.log(cliText("Message queued. Replanning waits for a confirmed stop."));
+      });
+    }),
   );
 
 program
@@ -375,10 +518,38 @@ program
     "--acknowledge-unknown",
     cliText("Confirm you inspected side effects and stopped leftover processes"),
   )
-  .action((id: string, opts: { acknowledgeUnknown?: boolean }) =>
+  .option(
+    "--answer <number=text>",
+    cliText("Answer the pending cruise question shown by status and continue the same round"),
+  )
+  .action((id: string, opts: { acknowledgeUnknown?: boolean; answer?: string }) =>
     interruptible((signal) =>
       withStore(async (store) => {
         const previous = store.get(id);
+        let answer: CruiseAnswer | undefined;
+        if (opts.answer !== undefined) {
+          const match = /^([1-9][0-9]*)=(.+)$/u.exec(opts.answer);
+          const decision = pendingDecision(store.describe(id));
+          if (
+            !match ||
+            !decision ||
+            opts.acknowledgeUnknown ||
+            Number(match[1]) !== decision.index + 1 ||
+            !previous.autopilot?.id ||
+            store.latestCruiseRun(previous.autopilot.id)?.id !== id
+          )
+            throw new Error(
+              cliText(
+                "Check status for the current run and its question number before using --answer",
+              ),
+            );
+          const parsed = cruiseAnswer.safeParse({ index: decision.index, text: match[2] });
+          if (!parsed.success)
+            throw new Error(
+              cliText("Use one decision of 1 to 400 characters without sensitive content"),
+            );
+          answer = parsed.data;
+        }
         if (previous.options.mode === "agent") {
           if (!opts.acknowledgeUnknown)
             throw new Error(cliText("Continue with run --continue ") + id);
@@ -392,10 +563,16 @@ program
           previous.options.config,
         );
         if (previous.autopilot?.id) {
+          const cruiseId = previous.autopilot.id;
           if (invokedDirectly) {
-            const cruiseId = previous.autopilot.id;
             const latest = store.latestCruiseRun(cruiseId);
             if (!latest) throw new Error(cliText("Cruise checkpoint not found"));
+            if (answer && latest.id !== id)
+              throw new Error(
+                cliText(
+                  "Check status for the current run and its question number before using --answer",
+                ),
+              );
             process.exitCode = await superviseCruise(
               fileURLToPath(import.meta.url),
               {
@@ -405,20 +582,28 @@ program
                   runId: latest.id,
                   cancelVersion: latest.cancelVersion ?? 0,
                   acknowledge: Boolean(opts.acknowledgeUnknown),
+                  ...(answer && { answer }),
                 },
               },
               signal,
             );
+            printCruiseClosing(store, cruiseId);
             return;
           }
           const result = await resumeAutopilot({
             run: previous,
             adapters,
             store,
-            publish: render,
+            publish: cruiseConsole(
+              render,
+              () => store.latestCruiseRun(cruiseId),
+              previous.options.unattended,
+            ),
             signal,
             acknowledge: Boolean(opts.acknowledgeUnknown),
+            answer,
           });
+          printCruiseClosing(store, cruiseId);
           process.exitCode = cruiseExitCode(result);
           return;
         }

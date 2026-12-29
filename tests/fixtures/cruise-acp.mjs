@@ -70,7 +70,16 @@ for await (const line of createInterface({ input: process.stdin })) {
         ],
       }),
       worker: "RUN_CHECKS\nAdded a line to n.txt",
+      "feature-planner": JSON.stringify({ feature_id: existsSync("n.txt") ? "append" : "initial" }),
+      "feature-reviewer":
+        "PASS\n[A1] n.txt now contains the tested number of lines." +
+        (params.prompt?.[0]?.text.includes("integrationCheck")
+          ? "\n[I1] initial n.txt still contains the first done line."
+          : ""),
       reviewer: "PASS\nReviewed the change.",
+      "ask-reviewer": params.prompt?.[0]?.text.includes("Keep the keyboard shortcut.")
+        ? "PASS\nApproved with the decision."
+        : "BLOCK\nNEEDS_INPUT\nShould the keyboard shortcut stay?",
     }[role];
     if (role === "worker") writeFileSync(isolated ? "other.txt" : "n.txt", "done\n", { flag: "a" });
     send({

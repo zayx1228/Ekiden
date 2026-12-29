@@ -1,10 +1,11 @@
 import { AgentFailure, type Adapters, type ConfirmCommand } from "./adapters/types.js";
 import { canReconnect } from "./autopilot-reconnect.js";
+import { checkFeatureCheckpoint } from "./cruise-feature-map.js";
 import { commitRound, evaluationPrompt } from "./autopilot-round.js";
 import { workflowExecution, type Publish } from "./execution.js";
 import { readDiscovery } from "./next-steps.js";
 import { currentSubtask, ensureSubtasks } from "./plan.js";
-import { assessProtections } from "./protections.js";
+import { assessProtections, confirmFiles } from "./protections.js";
 import { ProcessStopped } from "./process.js";
 import { clean } from "./run-logs.js";
 import type { Run } from "./run.js";
@@ -21,7 +22,7 @@ import {
   prepareReview,
   retryChangedReview,
 } from "./workflow-state.js";
-import { snapshot } from "./workspace.js";
+import { workflowSnapshot } from "./workflow-checkout.js";
 
 export async function workflow(
   run: Run,
@@ -37,8 +38,9 @@ export async function workflow(
   let retestedAfterReviewChange = false;
   try {
     beforeStart();
+    checkFeatureCheckpoint(run);
     ensureSubtasks(run);
-    const beginning = await snapshot(run.cwd, stageSignal);
+    const beginning = await workflowSnapshot(run, stageSignal);
     if (beginning.fingerprint !== run.checkpoint.fingerprint) {
       throw new AgentFailure(
         "permission",
@@ -65,6 +67,9 @@ export async function workflow(
           : undefined;
         const result = await executeAgent("plan", prompt);
         await updateWorkspace();
+        // An ordinary plan is a resumable checkpoint. A cruise planner
+        // can end a round, so a late reply cannot decide its outcome.
+        if (run.autopilot) beforeStart();
         applyPlan(run, result.answer, log, completed);
         settle("succeeded");
         continue;
@@ -89,6 +94,7 @@ export async function workflow(
         const reviewedFingerprint = run.checkpoint.fingerprint;
         const result = await executeAgent("review");
         await updateWorkspace();
+        beforeStart();
         if (run.checkpoint.fingerprint !== reviewedFingerprint) {
           if (!retryChangedReview(run, retestedAfterReviewChange, log)) {
             settle("failed");
@@ -96,8 +102,18 @@ export async function workflow(
           }
           retestedAfterReviewChange = true;
         } else {
+          if (
+            run.autopilot?.featureMap &&
+            reviewedFingerprint === run.initial.fingerprint &&
+            !(await confirmFiles(run, stageSignal))
+          )
+            throw new AgentFailure(
+              "permission",
+              "A protected file changed during feature verification.",
+            );
+          beforeStart();
           const answer = readDiscovery(run, "review", adapters[result.agent]!.spec, result.answer);
-          const invalidVerdict = applyReview(run, answer, log, retryRepair);
+          const invalidVerdict = applyReview(run, answer, log, retryRepair, result.inspected);
           if (invalidVerdict) {
             settle("failed", invalidVerdict, "unknown");
             break;
@@ -109,6 +125,7 @@ export async function workflow(
 
       if (phase === "test" || phase === "retest") {
         await runChecks(execution);
+        beforeStart();
         settle(afterChecks(run, log, retryRepair));
         continue;
       }
@@ -138,6 +155,8 @@ export async function workflow(
       run.executor = result.agent;
       task.result = run.implementation;
       await assessProtections(run, stageSignal);
+      // Preserve a returned writer result for resume. The next stage
+      // checks cancellation before any other command, review or commit.
       settle(afterEdit(run, task, beforeEdit, log, retryRepair));
     }
   } catch (error) {

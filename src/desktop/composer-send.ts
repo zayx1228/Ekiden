@@ -87,6 +87,8 @@ export interface ComposerSendOptions {
   getWorkspace(): string;
   getSelectionVersion(): number;
   canSubmit(): boolean;
+  /** Return true when this draft needs a local preview instead of a send. */
+  preview?(): boolean;
   requireModifier?(): boolean;
   onChange(): void;
   perform(ticket: SendTicket): Promise<void> | void;
@@ -158,6 +160,7 @@ export class ComposerSendController {
     if (this.composing || !this.options.canSubmit()) return false;
     const context = this.context();
     if (!context.session || this.active.has(context.session)) return false;
+    if (this.options.preview?.()) return true;
     const ticket: SendTicket = { ...context, token: ++this.generation };
     this.active.set(context.session, ticket);
     this.options.onChange();

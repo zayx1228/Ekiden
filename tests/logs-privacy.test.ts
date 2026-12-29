@@ -44,4 +44,19 @@ it("redacts before clipping while retaining ordinary source identifiers and proj
   expect(previewModel("ghp_demo")).toBe("已隐藏");
   const token = "ghp" + "_" + "fictional".repeat(10);
   expect(excerpt("See " + token, 24)).toBe("See [redacted]");
+  expect(cleanExcerpt("https://demo:fictional-pass@example.invalid/path")).toBe(
+    "https://[redacted]@example.invalid/path",
+  );
+  expect(cleanExcerpt("https://test:pre@SYNTHMARK@example.invalid/doc")).toBe(
+    "https://[redacted]@example.invalid/doc",
+  );
+  expect(cleanExcerpt("https://SYNTHMARK@example.invalid/doc")).toBe(
+    "https://[redacted]@example.invalid/doc",
+  );
+  expect(cleanExcerpt("https://example.invalid:8443/path")).toBe(
+    "https://example.invalid:8443/path",
+  );
+  expect(cleanExcerpt("https://example.invalid/path?email=a@b")).toBe(
+    "https://example.invalid/path?email=a@b",
+  );
 });

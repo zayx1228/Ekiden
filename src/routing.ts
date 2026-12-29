@@ -131,7 +131,7 @@ const greeting =
   /^(?:(?:你好[呀啊]?|您好|嗨|在吗|谢谢你?|多谢|早上好|晚上好|hi|hello|hey|thanks|thank you)[\s!！,，。.?？~～]*)+$/iu;
 // Exclude prohibitions from the local classification only. The actual message
 // (including every restriction) is always sent unchanged.
-function requestedActions(text: string) {
+export function requestedActions(text: string) {
   return text.replace(
     /(?:(?:不要|不用|禁止|无需|暂不|别|不必|请勿|不得)\s*(?:运行|执行|跑|启动|重跑|合并|推送|测试|构建|暂存|`?git\b|[\u4e00-\u9fff]{0,6}提交)|\b(?:do not|don't|never|skip|without)\s+(?:run(?:ning)?|rerun(?:ning)?|execut(?:e|ing)|commit(?:ting)?|push(?:ing)?|tests?|`?git|stag(?:e|ing)|(?:make|create) (?:an? )?(?:first|initial) commit)\b)[^，。；,;.\n]{0,64}/gi,
     "",
@@ -219,7 +219,7 @@ export function classify(request: string, hints: TurnHints = {}): Task {
     greeting.test(text) ||
     /错别字|拼写|小改动|改个|简单|\b(?:typo|trivial|small)\b/i.test(text);
   const complex =
-    /跨模块|跨项目|多文件|并发|竞态|架构|全链路|事务|安全漏洞|数据迁移|根因|\b(?:architecture|concurrency|race condition|migration|root cause)\b/i.test(
+    /跨模块|跨项目|多文件|并发|竞态|架构|全链路|事务|安全漏洞|重构|数据迁移|根因|\b(?:refactor|architecture|concurrency|race condition|migration|root cause)\b/i.test(
       text,
     ) ||
     (!simple && /权限|鉴权|兼容性|\b(?:security|authentication)\b/i.test(text)) ||
@@ -241,10 +241,8 @@ export function workerAccount(
   return accountQueue(config, provider).find((id) => specOf(adapters, id) && !unavailable?.(id));
 }
 
-export function planRoute(adapters: Adapters, run: Run, previous?: Run, canApprove = false) {
-  const { config, agent, difficulty, taskType, collaboration } = run.options;
-  // An edited packet authorizes just the selected provider for this turn.
-  const solo = collaboration === "solo" || !!run.options.handoff;
+export function chatRestrictions(run: Run, previous?: Run) {
+  const { taskType } = run.options;
   const noDelegation =
     /(?:不要|不用|禁止|无需|别|请勿)\s*(?:委派|分派)|\b(?:do not|don't|never) delegate\b/i.test(
       run.request,
@@ -260,6 +258,14 @@ export function planRoute(adapters: Adapters, run: Run, previous?: Run, canAppro
         run.request.trim(),
       ));
   const shell = run.options.intent !== "discuss" && needsShell(run.request, readOnly);
+  return { noDelegation, quick, readOnly, shell };
+}
+
+export function planRoute(adapters: Adapters, run: Run, previous?: Run, canApprove = false) {
+  const { config, agent, difficulty, taskType, collaboration } = run.options;
+  // An edited packet authorizes just the selected provider for this turn.
+  const solo = collaboration === "solo" || !!run.options.handoff;
+  const { noDelegation, quick, readOnly, shell } = chatRestrictions(run, previous);
   const approval = canApprove && !readOnly;
   const role: Role =
     taskType === "review" ? "review" : taskType === "planning" || readOnly ? "plan" : "implement";

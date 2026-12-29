@@ -5,7 +5,7 @@ import type { ToolBinding } from "../personal-tools.js";
 import type { DesktopApi, TeamSummary } from "./contracts.js";
 import { element, iconButton, node, icon } from "./elements.js";
 import { openTools, describeBinding, type ToolOption } from "./tool-view.js";
-import { errorMessage } from "./ui-text.js";
+import { compactPath, errorMessage } from "./ui-text.js";
 
 function teamLabel(team: TeamSummary) {
   return team.name + " · " + t("团队") + (team.invalidMounts ? t(" · 不可用") : "");
@@ -197,7 +197,7 @@ export function mountLight(
             ? t("请添加要重命名的文件")
             : files.length
               ? t("已选 {0} 个文件", files.length)
-              : t("资料可选");
+              : "";
     start.textContent = trial.checked ? t("开始试做") : t("开始制作");
     start.disabled =
       busy ||
@@ -262,9 +262,7 @@ export function mountLight(
   }
   function location(value: string) {
     path.title = value;
-    const parts = value.split(/[\\/]/u).filter(Boolean);
-    const separator = value.includes("\\") ? "\\" : "/";
-    path.textContent = parts.length > 3 ? "…" + separator + parts.slice(-2).join(separator) : value;
+    path.textContent = compactPath(value);
   }
   async function open() {
     if (dialog.open || document.querySelector("dialog[open]")) return;

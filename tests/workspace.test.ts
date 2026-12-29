@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
-import { autopilotBranch } from "../src/autopilot-round.js";
+import { autopilotBranch } from "../src/workflow-checkout.js";
 import * as commands from "../src/process.js";
 import { snapshot, workspaceKey, workspaceLocation } from "../src/workspace.js";
 import { reuseCruiseProbes } from "./helpers/cruise-probes.js";

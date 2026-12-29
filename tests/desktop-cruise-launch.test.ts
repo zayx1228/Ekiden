@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { credentialProbes, plainCandidates, plainLabel } from "./helpers/cruise-role-fixtures.js";
 import { add } from "./helpers/cruise-history.js";
-import { cruiseRepository } from "./helpers/cruise-repository.js";
+import { cruiseRepository, testRepository } from "./helpers/cruise-repository.js";
 import { snapshot } from "../src/workspace.js";
 import { applyPlan } from "../src/workflow-state.js";
 import { CodexAdapter } from "../src/adapters/codex.js";
@@ -41,6 +41,92 @@ vi.mock("node:child_process", async (importOriginal) => {
       });
     }),
   };
+});
+
+it("binds only a validated map to the inspected suite, without accepting paths or old results", async () => {
+  const fixture = fileURLToPath(new URL("./fixtures/cruise-acp.mjs", import.meta.url));
+  const config = {
+    agents: { local: { command: [process.execPath, fixture, "done"] } },
+    roles: { plan: "local", implement: "local", review: "local" },
+    fallback: [],
+    testCommands: [[process.execPath, "--version"]],
+  };
+  const repo = testRepository({ "ekiden.json": JSON.stringify(config) });
+  const store = new Store(join(repo.root, "state"));
+  const ui = new DesktopController(store, {}, { cwd: repo.cwd, root: repo.cwd });
+  const item = {
+    id: "first",
+    objective: "Keep the query",
+    acceptanceCriteria: ["Check the arrow keys"],
+  };
+  const bytes = (data: unknown) => new TextEncoder().encode(JSON.stringify(data));
+  try {
+    const first = await ui.prepareCruise();
+    const token = first.token;
+    const payload = { token, file: bytes([item]) };
+    const submission = {
+      token,
+      task: "Update search",
+      duration: "1m",
+      madRun: false,
+      suiteDigest: first.suite!.digest,
+      requireChecks: true,
+    };
+    await expect(ui.prepareCruise({ ...payload, path: "private sample" })).rejects.toThrow("检查");
+    const exact = new TextEncoder().encode(JSON.stringify([item]).padEnd(65536));
+    const selected = await ui.prepareCruise({ token, file: exact });
+    expect(selected.token).toBe(token);
+    expect(selected.featureMap?.items).toEqual([{ ...item, dependencies: [] }]);
+    const mapId = selected.featureMap!.id;
+    for (const file of [
+      bytes({ feature_map: [item], testCommands: ["private sample"] }),
+      bytes([{ ...item, path: "private sample" }]),
+      bytes([{ ...item, verified: true }]),
+      bytes([{ ...item, dependencies: ["first"] }]),
+      bytes([item, item]),
+      new Uint8Array([0xff]),
+      new Uint8Array(65537),
+    ]) {
+      const rejected = await ui.prepareCruise({ token, file });
+      expect(rejected.featureMap).toBeNull();
+      expect(JSON.stringify(rejected)).not.toContain("private sample");
+    }
+    await expect(ui.startCruise(submission)).rejects.toThrow("功能清单");
+    const after = await ui.prepareCruise();
+    await expect(ui.prepareCruise(payload)).rejects.toThrow("检查");
+    const current = await ui.prepareCruise({
+      token: after.token,
+      file: bytes({ feature_map: [item] }),
+    });
+    expect(current.featureMap?.id).not.toBe(mapId);
+    await expect(
+      ui.startCruise({ ...submission, token: after.token, featureMapId: mapId }),
+    ).rejects.toThrow("功能清单");
+    const plan = await ui.prepareCruise();
+    const map = await ui.prepareCruise({ ...payload, token: plan.token });
+    await expect(
+      ui.startCruise({
+        ...submission,
+        token: plan.token,
+        featureMapId: map.featureMap!.id,
+        requireChecks: false,
+      }),
+    ).rejects.toThrow("功能清单");
+    const fresh = await ui.prepareCruise();
+    const before = await ui.prepareCruise({ ...payload, token: fresh.token });
+    const clear = await ui.prepareCruise({ token: fresh.token, file: null });
+    expect(clear.featureMap).toBeUndefined();
+    await expect(
+      ui.startCruise({ ...submission, token: fresh.token, featureMapId: before.featureMap!.id }),
+    ).rejects.toThrow("功能清单");
+    repo.write("ekiden.json", JSON.stringify({ ...config, testCommands: [] }));
+    const without = await ui.prepareCruise();
+    expect(without.suite).toBeUndefined();
+    await expect(ui.prepareCruise({ ...payload, token: without.token })).rejects.toThrow("检查");
+    expect(store.cruises()).toEqual([]);
+  } finally {
+    await ui.close();
+  }
 });
 
 it("starts a scoped background cruise only once on the inspected checkout", async () => {
@@ -80,15 +166,32 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
     git("config", "core.hooksPath", join(root, "no-hooks"));
     git("config", "commit.gpgsign", "false");
     writeFileSync(path, config);
+    await desktop.select(cwd);
+    await expect(desktop.prepareCruise()).rejects.toThrow("首次提交");
+    expect(store.cruises()).toEqual([]);
     git("add", ".");
     git("commit", "--quiet", "-m", "Fixture");
     await desktop.select(cwd);
     const untracked = join(cwd, "work.txt");
     writeFileSync(untracked, "user draft");
-    await expect(desktop.prepareCruise()).rejects.toThrow("未提交");
+    const dirty = await desktop.prepareCruise();
+    expect(dirty.dirty).toBe(true);
+    await expect(
+      desktop.startCruise({ ...input, token: dirty.token, suiteDigest: dirty.suite!.digest }),
+    ).rejects.toThrow("未提交");
+    expect(
+      git("worktree", "list", "--porcelain")
+        .toString()
+        .match(/^worktree /gm),
+    ).toHaveLength(1);
     expect(readFileSync(untracked, "utf8")).toBe("user draft");
     rmSync(untracked);
     const first = await desktop.prepareCruise();
+    expect(first.suite).toMatchObject({
+      required: false,
+      digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      commands: expect.stringContaining('["git","diff","--check"]'),
+    });
     expect(first.choices.agents[first.choices.primary.plan]?.queues).toEqual({
       plan: [
         { label: "Local", model: "deepseek-v4.1-flash", effort: "xhigh" },
@@ -103,11 +206,22 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
     ).rejects.toThrow();
     const ambiguous = await desktop.prepareCruise();
     await expect(
-      desktop.startCruise({ ...input, token: ambiguous.token, until: Date.now() + 120_000 }),
+      desktop.startCruise({
+        ...input,
+        token: ambiguous.token,
+        suiteDigest: ambiguous.suite!.digest,
+        until: Date.now() + 120_000,
+      }),
     ).rejects.toThrow();
     const beforeSwitch = await desktop.prepareCruise();
     git("switch", "-c", "other");
-    await expect(desktop.startCruise({ ...input, token: beforeSwitch.token })).rejects.toThrow();
+    await expect(
+      desktop.startCruise({
+        ...input,
+        token: beforeSwitch.token,
+        suiteDigest: beforeSwitch.suite!.digest,
+      }),
+    ).rejects.toThrow();
     expect(store.cruises()).toEqual([]);
     const invalid = await desktop.prepareCruise();
     const agent = invalid.choices.primary.plan;
@@ -116,12 +230,39 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
       desktop.startCruise({
         ...input,
         token: invalid.token,
+        suiteDigest: invalid.suite!.digest,
         assignments: {
           review: { agent, model: "not-advertised" },
         },
       }),
     ).rejects.toThrow("模型选项");
-    const { token } = await desktop.prepareCruise();
+    const beforeEdit = await desktop.prepareCruise();
+    writeFileSync(path, config.replace("--check", "--stat"));
+    await expect(
+      desktop.startCruise({
+        ...input,
+        token: beforeEdit.token,
+        suiteDigest: beforeEdit.suite!.digest,
+        requireChecks: true,
+      }),
+    ).rejects.toThrow(/检查命令/);
+    writeFileSync(path, config);
+    for (const suiteDigest of [undefined, "f".repeat(64)]) {
+      const { token } = await desktop.prepareCruise();
+      await expect(
+        desktop.startCruise({ ...input, token, suiteDigest, requireChecks: true }),
+      ).rejects.toThrow(/检查命令/);
+    }
+    const invalidLimit = await desktop.prepareCruise();
+    await expect(
+      desktop.startCruise({
+        ...input,
+        token: invalidLimit.token,
+        maxRounds: 0,
+        suiteDigest: invalidLimit.suite!.digest,
+      }),
+    ).rejects.toThrow();
+    const { token, suite } = await desktop.prepareCruise();
     const catalog = await desktop.cruiseCatalog({ token, agent });
     expect(catalog.map((entry) => entry.id)).toEqual(["deepseek-v4.1-flash", "reasoner-v2"]);
     expect(catalog[1]?.efforts).toContain("xhigh");
@@ -130,14 +271,14 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
       implement: { agent, model: "deepseek-v4.1-flash" },
       review: { agent, model: "" },
     };
-    const acceptance = "Cite the local sources";
+    const acceptance = "Cite the local sources\nPreserve citations";
     const team = desktop.editTeam({
       action: "save",
       token,
       name: "Night shift",
       assignments,
       madRun: true,
-      acceptance,
+      acceptance: acceptance.replace("\n", "\r\n"),
       mounts: [],
     })!;
     const reusable = desktop.teamCatalog({ token }).presets[0]!;
@@ -180,9 +321,13 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
     const starting = desktop.startCruise({
       task,
       collaboration: true,
+      unattended: true,
       madRun: true,
       token,
       assignments: reusable.assignments,
+      maxRounds: 2,
+      requireChecks: true,
+      suiteDigest: suite!.digest,
       mounts: reusable.mounts,
       acceptance: reusable.acceptance,
       until,
@@ -191,8 +336,10 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
     const id = await starting;
     expect(store.latestCruiseRun(id)?.options).toMatchObject({
       collaboration: "auto",
+      unattended: true,
       madRun: true,
       cruiseTask: task,
+      requireChecks: true,
       acceptance,
       mounts: [],
       cruiseModels: {
@@ -201,10 +348,11 @@ it("starts a scoped background cruise only once on the inspected checkout", asyn
         review: {},
       },
     });
-    await vi.waitFor(() => expect(store.latestCruiseRun(id)?.status).toBe("succeeded"), {
+    await vi.waitFor(() => expect(store.latestCruiseRun(id)?.status).toBe("unverified"), {
       timeout: 20000,
     });
-    expect(store.latestCruiseRun(id)?.autopilot?.noWork).toBe(true);
+    expect(store.latestCruiseRun(id)?.verification).toBe("unverified");
+    expect(store.latestCruiseRun(id)?.autopilot).toMatchObject({ noWork: true, maxRounds: 2 });
     expect(store.latestCruiseRun(id)?.autopilot?.deadline).toBe(until);
     const settings = desktop.prepareTeam();
     expect(

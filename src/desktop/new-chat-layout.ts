@@ -9,6 +9,16 @@ export interface ChatPanelIdentity {
   detail: boolean;
 }
 
+// The existing draft ID travels with the text through SQLite. A saved goal
+// must reopen at setup, even if other drafts were opened more recently.
+const goalPrefix = "draft:cruise:";
+export function newDraftId(goal = false) {
+  return (goal ? goalPrefix : "draft:") + crypto.randomUUID();
+}
+export function isGoalDraft(id: string) {
+  return id.startsWith(goalPrefix);
+}
+
 export function isNewChatDraftKey(key: string): boolean {
   return key.startsWith("draft:");
 }
@@ -27,7 +37,6 @@ export function chatPanelLayout({
   return "loading";
 }
 
-export const START_TITLE = "开始新会话";
 export const UNAVAILABLE_BRANCH = "未检测到分支";
 
 export interface BranchLabel {
@@ -47,17 +56,4 @@ export function sessionBranch(
   worktree: { branch?: string | undefined } | undefined,
 ): BranchLabel {
   return branchLabel(worktree ? worktree.branch : workspaceBranch);
-}
-
-export interface StarterContext {
-  title: string;
-  projectName: string;
-  branch: BranchLabel;
-}
-
-export function starterContext(
-  projectName: string,
-  branch: string | undefined | null,
-): StarterContext {
-  return { title: t(START_TITLE), projectName, branch: branchLabel(branch) };
 }

@@ -114,6 +114,51 @@ it("keeps interim decisions, withholds discarded or private details and redacts 
 
 const emptyTools = { skills: [], missing: 0, fromWorktree: false };
 
+it("keeps each user requirement and acceptance item even when the order or byte length changes", () => {
+  const limits = [
+    "禁止新增依赖。",
+    "必须兼容旧接口。",
+    "保留方向键选择。",
+    "保留回车选中。",
+    "禁止改动样式。",
+    "只改搜索模块。",
+  ];
+  const criteria = Array.from(
+    { length: 10 },
+    (_, i) => "验证第" + i + "个筛选器的" + "长文本".repeat(12) + "。",
+  );
+  for (const first of limits) {
+    const list = [first, ...limits.filter((line) => line !== first)];
+    const preview = {
+      ...emptyTools,
+      ...outline(
+        ["修复搜索清空后旧结果回填。" + list.join("") + "先给方案，不改文件。"],
+        "方案必须重新核实。",
+        criteria,
+        true,
+      ),
+    };
+    expect(preview.constraints.split("\n")).toEqual(list);
+    expect(preview.acceptance.split("\n")).toEqual(criteria);
+    expect(composeImplementation(preview)).toContain(first);
+  }
+});
+
+it.each([
+  ["搜索框每打一个字，页面就卡一下。", "先帮我找原因，别改代码。"],
+  ["Search freezes every time I type. ", "Find out why before changing any code."],
+])("distinguishes a read-only diagnosis in the quickstart from the goal %s", (goal, note) => {
+  const preview = {
+    ...emptyTools,
+    ...outline([goal + note], "Try cancelling stale requests.", [], true),
+  };
+  expect(preview.discussion).toEqual([note]);
+  const draft = composeImplementation(preview);
+  expect(draft.split("上轮讨论请求")[0]).not.toContain(note);
+  expect(draft).toContain(goal.trim());
+  expect(draft).toContain(note);
+});
+
 it("uses the actual task as the goal and keeps tool restrictions out of acceptance", () => {
   const discussion = "先只读讨论，不改文件。";
   const goal =

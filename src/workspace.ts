@@ -182,11 +182,7 @@ async function readPair(first: Promise<Buffer>, second: Promise<Buffer>) {
   return [left.value, right.value] as const;
 }
 
-export async function snapshot(
-  cwd: string,
-  signal: AbortSignal,
-  reference = "HEAD",
-): Promise<Workspace> {
+async function checkoutStatus(cwd: string, signal: AbortSignal, reference: string) {
   async function git(args: string[], directory = cwd): Promise<Buffer> {
     const result = await runCommand(
       ["git", "--no-optional-locks", ...args],
@@ -206,6 +202,22 @@ export async function snapshot(
   );
   const { directory, revision: head } = parseGitRevision(revision);
   const root = await realpath(directory);
+  return { head, root, status, git };
+}
+
+/** Preflight reads Git status only. Uncommitted files are outside the scope
+ * of a cruise started from HEAD in a separate worktree. */
+export async function inspectCheckout(cwd: string, signal: AbortSignal) {
+  const { head, root, status } = await checkoutStatus(cwd, signal, "HEAD");
+  return { head, root: workspaceKey(root), dirty: status.length > 0 };
+}
+
+export async function snapshot(
+  cwd: string,
+  signal: AbortSignal,
+  reference = "HEAD",
+): Promise<Workspace> {
+  const { head, root, status, git } = await checkoutStatus(cwd, signal, reference);
   const paths = status.toString().split("\0").filter(Boolean);
   const hash = createHash("sha256").update(head).update(status);
   // Porcelain compares the index and worktree against HEAD. With no tracked

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { specOf } from "../src/agents/registry.js";
-import { agentTurn, createAgentTurn } from "../src/agent.js";
+import { agentTurn } from "../src/agent.js";
+import { createNativeTurn } from "./helpers/native-turn.js";
 import { resolveModel, type Adapters, type AgentStatus } from "../src/adapters/types.js";
 import { configSchema, optionsSchema, readProject } from "../src/config.js";
 import { DesktopController } from "../src/desktop/controller.js";
@@ -109,7 +110,7 @@ describe("a role whose agent is not installed", () => {
     const f = await project();
     const log: string[] = [];
     const adapters = registry(log, "codex");
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       adapters,
       f.store,
       f.location,
@@ -131,7 +132,7 @@ describe("a role whose agent is not installed", () => {
     const f = await project();
     const log: string[] = [];
     const adapters = registry(log, "codex", "opencode", "antigravity");
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       adapters,
       f.store,
       f.location,
@@ -149,7 +150,7 @@ describe("a role whose agent is not installed", () => {
     const f = await project();
     const log: string[] = [];
     const adapters = registry(log, "codex");
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       adapters,
       f.store,
       f.location,
@@ -171,7 +172,7 @@ describe("a role whose agent is not installed", () => {
       codex: { ...fake(log, "codex"), probe: async () => unreadable },
     });
     const turn = (config: object) =>
-      createAgentTurn(
+      createNativeTurn(
         adapters,
         f.store,
         f.location,
@@ -209,7 +210,7 @@ describe("a role whose agent is not installed", () => {
     const f = await project();
     const log: string[] = [];
     const adapters = registry(log, "claude", "gemini");
-    const run = createAgentTurn(
+    const run = createNativeTurn(
       adapters,
       f.store,
       f.location,
@@ -230,13 +231,13 @@ describe("a role whose agent is not installed", () => {
     const adapters = registry([], "codex");
     const config = configSchema.parse({});
     expect(() =>
-      createAgentTurn(adapters, f.store, f.location, "实现一个新的辅助函数", config, "opencode"),
+      createNativeTurn(adapters, f.store, f.location, "实现一个新的辅助函数", config, "opencode"),
     ).toThrow(/opencode 未安装/);
     // Nothing was started and no other agent took the turn.
     expect(f.store.recent()).toEqual([]);
     // A package-runner agent names the declaration it is waiting for.
     expect(() =>
-      createAgentTurn(
+      createNativeTurn(
         adapters,
         f.store,
         f.location,

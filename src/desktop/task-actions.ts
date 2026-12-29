@@ -94,11 +94,11 @@ export function mountAssignment() {
     const key = JSON.stringify([locale, members]);
     if (previous === key) return;
     previous = key;
-    host.hidden = !members.length || members.some((agent) => !agent);
+    host.hidden = new Set(ids).size < 2 || members.some((agent) => !agent);
     host.replaceChildren();
     if (host.hidden) return;
     host.append(node("small", t("首选分工")));
-    const labels = [t("规划"), t("实施"), t("审查")];
+    const labels = [t("规划"), t("执行"), t("审查")];
     members.forEach((agent, i) => {
       if (!agent) return;
       const role = node("span");
@@ -125,12 +125,7 @@ export function mountTaskModes(change: (intent: TaskIntent) => void, cruise: () 
       button.disabled = disabled || handoff;
       button.ariaPressed = String(button.dataset.intent === (intent ?? ""));
     }
-    note.hidden = hidden || !intent || handoff;
-    note.textContent =
-      intent === "discuss"
-        ? t("只读讨论，不修改文件。")
-        : intent === "deliver"
-          ? t("仅发送当前草稿，独立审查后停下，不提交。")
-          : "";
+    note.hidden = hidden || intent !== "deliver" || handoff;
+    note.textContent = note.hidden ? "" : t("仅发送当前草稿，独立审查后停下，不提交。");
   };
 }

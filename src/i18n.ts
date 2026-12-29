@@ -8,6 +8,7 @@ const chinese: Partial<Record<Message, string>> = {
   关闭推理: "关闭",
 };
 const singular: Partial<Record<Message, string>> = {
+  "功能清单仍有 {0} 项未验收": "1 feature still needs verification",
   "结束时有 {0} 项未提交改动": "1 uncommitted change at completion",
   "额度受限 {0} 次": "1 limit reached",
   "断线 {0} 次": "1 disconnect",
@@ -15,9 +16,12 @@ const singular: Partial<Record<Message, string>> = {
   "从检查点恢复 {0} 次": "1 restart from a checkpoint",
   "共 {0} 轮": "1 round",
   "本地提交 {0} 次": "1 local commit",
-  "有 {0} 项需要你查看": "1 item to review",
-  "巡航交付了 {0} 项成果": "1 objective completed",
-  "接力成功 {0} 次": "1 handoff",
+  "{0} 项待处理": "1 item needs attention",
+  "{0} 项待核对": "1 open check",
+  "其余 {0} 项成果": "1 more result",
+  "{0} 项任务被跳过": "1 task skipped",
+  "巡航交付了 {0} 项成果": "1 result delivered locally",
+  "接手方已回复 {0} 次": "1 handoff with a reply",
   "恢复响应 {0} 次": "1 recovery",
   "还有 {0} 条未进入下一轮": "1 note left in the queue",
   "接手方已配置 {0} 个服务，实际可用性取决于当前账号。":
@@ -49,8 +53,12 @@ export function setLanguage(preference: Preferences["language"], system: string)
 }
 
 export function t(key: Message, ...values: unknown[]): string {
+  return translate(locale, key, ...values);
+}
+
+export function translate(language: Language, key: Message, ...values: unknown[]): string {
   const message =
-    locale === "en" ? (values[0] === 1 && singular[key]) || english[key] : (chinese[key] ?? key);
+    language === "en" ? (values[0] === 1 && singular[key]) || english[key] : (chinese[key] ?? key);
   return values.length
     ? message.replace(/\{(\d+)\}/gu, (_, index: string) => String(values[Number(index)]))
     : message;

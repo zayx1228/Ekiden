@@ -24,8 +24,10 @@ export function mountTeams(
     add(t("规划"), team.members.plan);
     add(t("执行"), team.members.implement);
     add(t("审查"), team.members.review);
-    add(t("技能"), team.skills.join(t("、")));
-    add(t("验收习惯"), team.acceptance);
+    const more = node("details");
+    more.append(node("summary", t("技能和验收条件")));
+    if (team.skills.length) more.append(node("p", team.skills.join(t("、"))));
+    if (team.acceptance) more.append(node("p", team.acceptance));
     const rename = node("form");
     rename.hidden = true;
     const input = node("input");
@@ -34,17 +36,22 @@ export function mountTeams(
     input.ariaLabel = t("团队名称");
     const save = actionButton(t("保存"), () => {}, "button");
     save.type = "submit";
+    input.oninput = () => {
+      save.disabled = !input.value.trim() || input.value.trim() === team.name;
+    };
     const cancel = actionButton(
       t("取消"),
       () => {
         rename.hidden = true;
         title.hidden = false;
+        begin.focus();
       },
       "button",
     );
     rename.append(input, save, cancel);
     const begin = iconButton(t("重命名"), "Pencil", () => {
       input.value = team.name;
+      save.disabled = true;
       rename.hidden = false;
       title.hidden = true;
       input.focus();
@@ -52,11 +59,11 @@ export function mountTeams(
     });
     rename.onsubmit = (event) => {
       event.preventDefault();
-      void change({ action: "rename", name: input.value.trim(), ref });
+      if (!save.disabled) void change({ action: "rename", name: input.value.trim(), ref });
     };
     title.append(name);
     if (team.invalidMounts) title.append(node("small", t("技能已变化")));
-    if (team.madRun) title.append(node("small", t("疯跑模式")));
+    if (team.madRun) title.append(node("small", t("自动恢复")));
     const remove = iconButton(t("删除团队"), "Trash2", async () => {
       if (
         await confirmAction(
@@ -74,6 +81,7 @@ export function mountTeams(
       remove,
     );
     item.append(title, rename, details);
+    if (team.skills.length || team.acceptance) item.append(more);
     return item;
   }
   async function load() {
@@ -82,8 +90,7 @@ export function mountTeams(
       const teams = await api.listTeams();
       if (version !== request) return;
       host.replaceChildren(...teams.map(row));
-      if (!teams.length)
-        host.append(node("p", t("还没有团队。新建一个团队，或从巡航的分工中保存。")));
+      if (!teams.length) host.append(node("p", t("团队保存在本机，可在不同项目中复用。")));
     } catch (e) {
       if (request === version) report(e);
     }

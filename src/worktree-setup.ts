@@ -3,7 +3,7 @@ import { dirname, isAbsolute, win32 } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 import { AgentFailure } from "./adapters/types.js";
-import { checkHandoff } from "./autopilot-round.js";
+import { checkHandoff } from "./workflow-checkout.js";
 import type { WorkflowExecution } from "./execution.js";
 import { ProcessStopped, runCommand } from "./process.js";
 import { clean } from "./run-logs.js";
@@ -15,6 +15,11 @@ const backoff = [1000, 3000];
 const temporary =
   /\b(?:EBUSY|EAGAIN|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ERR_SOCKET_TIMEOUT|ERR_PNPM_FETCH_50[234])\b/;
 const setupReason = "prepare isolated worktree";
+
+/** Setup shares the command runner's persisted phase, but verifies no change. */
+export function isWorktreeSetup(attempt: Attempt): boolean {
+  return attempt.phase === "test" && !attempt.agent && attempt.reason === setupReason;
+}
 
 /** A worker may die between persisting a stopped setup attempt and notifying
  * its supervisor. Only the durable, matching checkpoint permits a retry. */

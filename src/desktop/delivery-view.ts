@@ -21,7 +21,7 @@ export function mountDelivery(
     const row = node("div");
     const copy = node("div");
     const status = node("small");
-    const title = node("strong", item.late ? t("截止后交付") : t("截止前交付"));
+    const title = node("strong", item.late ? t("截止后版本") : t("截止前版本"));
     title.title = item.commit;
     copy.append(
       title,
@@ -67,7 +67,15 @@ export function mountDelivery(
   }
   function update(current: DesktopCruise | undefined, root: string | undefined, force = false) {
     if (!current || !root) return clear();
-    const next = JSON.stringify([current.cruiseId, root, current.commits, current.status, locale]);
+    const finished = current.status !== "running" && !current.stage?.waiting;
+    const next = JSON.stringify([
+      current.cruiseId,
+      root,
+      current.commits,
+      current.status,
+      finished,
+      locale,
+    ]);
     if (next === key && !force) return;
     clear();
     key = next;
@@ -78,19 +86,11 @@ export function mountDelivery(
         if (ticket !== version) return;
         if (otherProject)
           host.append(node("small", t("切回这次巡航所在的项目，即可查看和取出交付版本。")));
-        const finished = current.status !== "running" && !current.stage?.waiting;
         if (onTime) host.append(action(onTime, finished));
-        else if (!otherProject && !after && (current.canCancel || current.commits)) {
-          const explain = node(
-            "small",
-            current.status === "running"
-              ? t("完成审查并提交后会自动保留一份。到点后，本轮仍可收尾。")
-              : t("没有可确认的保底版本。需在截止前通过审查，并核对实际提交。"),
-          );
-          host.append(explain);
-        }
+        else if (!otherProject && !after && current.commits)
+          host.append(node("small", t("未确认可取出的版本，请核对提交和审查记录。")));
         if (after) host.append(action(after, finished));
-        host.hidden = !host.childElementCount;
+        host.hidden = !host.hasChildNodes();
       })
       .catch(() => {
         if (ticket === version) clear();

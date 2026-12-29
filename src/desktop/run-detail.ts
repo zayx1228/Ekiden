@@ -5,6 +5,7 @@ import { modelSettings } from "../config.js";
 import { reportedTokens, type Run, type RunView, type Attempt } from "../run.js";
 import { reviewVerdict } from "../run-status.js";
 import type { Store } from "../store.js";
+import { teamSelection } from "../teams.js";
 import { safePrediction } from "../predictions.js";
 import { presentable } from "./storyboard.js";
 import type { ConversationPage, RunDetail, RunOutputSnapshot } from "./contracts.js";
@@ -79,13 +80,20 @@ function readPage(
           : [];
       return {
         ...summarize(turn, adapters),
+        ...(turn.orchestration && { orchestration: turn.orchestration }),
+        ...(turn.orchestration?.executor &&
+          turn.status === "succeeded" &&
+          (turn.verification === "agent" || turn.verification === "unverified") && {
+            reportedChecks: turn.verification === "agent" && turn.tests ? turn.tests : null,
+          }),
         ...(turn.ruleChecks && { checksByRule: turn.ruleChecks }),
         ...(turn.options.light?.trial && { sampleOnly: true as const }),
         routing: turn.routing,
         transfer: turn.transfer,
         tokens: reportedTokens(turn, seen),
         cachedInput: seen.reduce((sum, item) => sum + (item.usage?.cachedInput ?? 0), 0),
-        model: seen.findLast((item) => item.phase === "agent")?.model,
+        model: seen.findLast((item) => (turn.orchestration ? !!item.agent : item.phase === "agent"))
+          ?.model,
         workers: shown(seen.filter((item) => item.phase !== "agent")),
         answer: turn.answer,
         implementation: turn.implementation,
@@ -168,13 +176,7 @@ export function runDetail(
     ...summarize(run, adapters),
     // Keep the selected revision, including after a rename or removal. Submitting
     // a stale selection must ask for a new choice, never silently change agents.
-    ...(run.options.team && {
-      team: {
-        id: run.options.team.id,
-        revision: run.options.team.revision,
-        name: run.options.team.name,
-      },
-    }),
+    ...(run.options.team && { team: teamSelection(run.options.team) }),
     ...(run.options.light && {
       light: run.options.light,
       trialReadOnly: !!run.routing?.readOnly || !!run.options.handoff?.readOnly,

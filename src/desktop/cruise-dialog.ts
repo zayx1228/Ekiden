@@ -183,6 +183,7 @@ export class CruiseDialogController {
     // The list never needs a pending command or private intervention text.
     const summary = { ...latest };
     delete summary.live;
+    delete summary.features;
     this.cruises = this.cruises.map((item) => (item.cruiseId === latest.cruiseId ? summary : item));
   }
 

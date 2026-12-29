@@ -1,8 +1,18 @@
+import { invalidReviewMessage, invalidReviewReason } from "./run-status.js";
+import { t } from "./i18n.js";
+import { reviewQuestion } from "./cruise-decision.js";
+import {
+  featureProgress,
+  hasFeatureEvidence,
+  missingFeatureEvidence,
+  missingFeatureEvidenceMessage,
+  missingFeatureInspection,
+} from "./cruise-feature-map.js";
 import { protectionFailure } from "./protections.js";
 import { AgentFailure } from "./adapters/types.js";
 import {
-  invalidReviewReason,
   requestCorrection,
+  requiresProjectChecks,
   reviewTarget,
   reviewVerdict,
   selectImprovement,
@@ -113,11 +123,32 @@ export function applyPlan(
     if (run.checkpoint.fingerprint !== run.initial.fingerprint)
       throw new AgentFailure("permission", "Workspace changed during read-only evaluation.");
     if (!selectImprovement(run, answer, completed)) {
-      run.autopilot.noWork = true;
       run.phase = "done";
-      run.status = "succeeded";
-      run.message = "No independently verifiable improvement was found.";
       delete run.activeAgent;
+      if (run.autopilot.needsInput) {
+        run.status = "blocked";
+        return;
+      }
+      // The inbox receipt means that a request reached this planner. Only
+      // a selected task can address it, even after the last feature passed.
+      if (run.autopilot.taskNoteId) {
+        run.autopilot.needsInput = true;
+        run.status = "blocked";
+        run.message = t("追加任务还没有可执行的步骤。请补充复现方式或验收条件，继续本轮。");
+        return;
+      }
+      const features = featureProgress(run);
+      if (features && !features.complete && !features.nextId) {
+        run.status = "blocked";
+        run.message = "No unblocked feature is ready. Inspect the unfinished dependencies.";
+        return;
+      }
+      run.autopilot.noWork = true;
+      const outstanding =
+        !!(run.options.cruiseTask || run.options.acceptance) && !completed?.length;
+      run.status = outstanding ? "unverified" : "succeeded";
+      if (outstanding) run.verification = "unverified";
+      run.message = "No independently verifiable improvement was found.";
       return;
     }
   } else {
@@ -176,12 +207,20 @@ export function applyReview(
   answer: string,
   log: Log,
   retryRepair?: RetryRepair,
+  inspected?: boolean,
 ): string | undefined {
   run.review = answer.slice(0, 16_000);
   const verdict = reviewVerdict(run.review);
+  if (verdict === "PASS" && (inspected === false || !hasFeatureEvidence(run))) {
+    const reason = inspected === false ? missingFeatureInspection : missingFeatureEvidence;
+    if (inspected === false) delete run.review;
+    run.status = "blocked";
+    run.message = missingFeatureEvidenceMessage(run.id, reason);
+    return reason;
+  }
   if (!verdict) {
     run.status = "blocked";
-    run.message = invalidReviewReason + ". Run resume " + run.id + " to retry review.";
+    run.message = invalidReviewMessage(run.id);
     return invalidReviewReason;
   }
   const followUp = verdict === "BLOCK" ? requestCorrection(run, retryRepair) : undefined;
@@ -198,7 +237,9 @@ export function applyReview(
   } else {
     run.phase = "done";
     run.status = "blocked";
-    run.message = "Review reported a blocking issue";
+    const question = run.autopilot && reviewQuestion(run.review);
+    if (run.autopilot && question) run.autopilot.needsInput = true;
+    run.message = question ?? "Review reported a blocking issue";
   }
   delete run.activeAgent;
 }
@@ -338,7 +379,7 @@ export function afterEdit(
         .implementation!.trimStart()
         .replace(/^RUN_CHECKS\s*/, "");
     }
-    if (!run.autopilot.projectChecks) {
+    if (!requiresProjectChecks(run)) {
       task.verification = run.verification = "agent";
       delete task.tests;
       delete run.tests;

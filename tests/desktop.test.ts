@@ -5,8 +5,9 @@ import { basename, dirname, join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
-import { AgentFailure, type AgentAdapter, type AgentId } from "../src/adapters/types.js";
+import { AgentFailure, type AgentId } from "../src/adapters/types.js";
 import { registered, type Unregistered } from "./helpers/agents.js";
+import { desktopChatProbe } from "./helpers/desktop-chat.js";
 import { optionsSchema } from "../src/config.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import { createGitProject } from "../src/desktop/project.js";
@@ -25,9 +26,17 @@ it("applies a local team to a chat without changing project settings or retainin
       models: ["sample"],
       quota: { status: "ok", windows: [] },
     }),
-    run: async ({ prompt, model }) => {
+    run: async ({ cwd, prompt, model, readOnlyPlanning }) => {
       calls.push({ name, prompt, model });
-      return "done";
+      if (readOnlyPlanning)
+        return prompt.includes("Review the changes")
+          ? JSON.stringify({ kind: "answer", answer: "Reviewed" })
+          : JSON.stringify({ kind: "quick", summary: "Implement the missing filter." });
+      writeFileSync(
+        join(cwd, "filter.ts"),
+        "export const visible = (value: string) => value.trim();\n",
+      );
+      return JSON.stringify({ kind: "done", answer: "done" });
     },
   });
   const store = new Store(join(fixture, "state"));
@@ -66,16 +75,19 @@ it("applies a local team to a chat without changing project settings or retainin
     await vi.waitFor(() => expect(controller.detail(second).status).toBe("succeeded"), {
       timeout: 5000,
     });
-    expect(calls.map((item) => item.name)).toEqual(["opencode", "codex"]);
+    expect(calls.map((item) => item.name)).toEqual(["codex", "opencode", "codex"]);
+    expect(readFileSync(join(cwd, "filter.ts"), "utf8")).toContain("value.trim()");
     expect(calls.every((call) => call.prompt.includes("Use a short checklist"))).toBe(true);
     expect(store.modelDefaults(workspaceKey(cwd))).toBeUndefined();
-    expect(controller.detail(second).team).toEqual({ ...ref, name: "Project team" });
+    const selection = { ...ref, name: "Project team", planners: ["codex"] };
+    expect(controller.listTeams()[0]).toMatchObject(selection);
+    expect(controller.detail(second).team).toEqual(selection);
     controller.editTeam({ action: "remove", ref });
-    expect(controller.detail(second).team).toEqual({ ...ref, name: "Project team" });
+    expect(controller.detail(second).team).toEqual(selection);
     await expect(controller.start({ team: ref, task: "hello", followUp: second })).rejects.toThrow(
       "团队已更改",
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   } finally {
     await controller.close();
     rmSync(fixture, { recursive: true, force: true, maxRetries: 4 });
@@ -102,7 +114,7 @@ it("moves a local chat into one worktree without reusing its original session or
   try {
     const cwd = await createGitProject(fixture, "empty", AbortSignal.timeout(15000));
     await controller.select(cwd);
-    const draft = { task: "original request", primary: "codex" };
+    const draft = { task: "original request", primary: "codex", collaboration: "solo" };
     const first = await controller.start(draft);
     await vi.waitFor(() => expect(controller.detail(first).status).toBe("succeeded"));
     const follow = { ...draft, task: "new request", followUp: first, placement: "worktree" };
@@ -146,8 +158,10 @@ it("keeps a branch at its chosen reply across restarts, with a separate draft, h
       models: [],
       quota: { status: "ok", windows: [] },
     }),
-    run: async ({ prompt, sessionId, cwd }, emit) => {
+    run: async ({ prompt, sessionId, cwd, readOnlyPlanning }, emit) => {
       calls.push({ prompt, session: sessionId, cwd });
+      if (readOnlyPlanning)
+        return JSON.stringify({ kind: "answer", answer: "answer " + calls.length });
       emit({ type: "session", id: "native-" + calls.length });
       return "answer " + calls.length;
     },
@@ -288,10 +302,8 @@ it("persists chat settings independently of the prompt and protects archived cha
   const fixture = mkdtempSync(join(base, "ekiden-chats-"));
   const state = join(fixture, "state");
   const worker: Unregistered = {
-    probe: async () => {
-      throw new Error("Unexpected probe");
-    },
-    run: async ({ prompt }) => prompt,
+    probe: desktopChatProbe,
+    run: async ({ prompt }) => JSON.stringify({ kind: "answer", answer: prompt }),
   };
   const adapters = registered({ codex: worker, opencode: worker, zcode: worker });
   let controller = new DesktopController(new Store(state), adapters);
@@ -390,7 +402,7 @@ it("isolates concurrent chats, cancellation, file tools and follow-ups across re
       "base",
     );
     await controller.select(cwd);
-    const draft = { primary: "codex" };
+    const draft = { primary: "codex", collaboration: "solo" };
     const a = await controller.start({ ...draft, task: "A" });
     const b = await controller.start({ ...draft, task: "B" });
     expect(controller.view().runs.filter((item) => item.status === "running")).toHaveLength(2);
@@ -544,7 +556,7 @@ it("acknowledges an unconfirmed workflow stop without replaying it or touching f
   }
 }, 30000);
 
-it("replies to a greeting with one native turn and follows up with only requested delegation", async () => {
+it("answers a greeting with a single read-only planner and hands only the requested change to the writer", async () => {
   const fixture = mkdtempSync(join(base, "ekiden-desktop-"));
   const cwd = join(fixture, "project");
   const store = new Store(join(fixture, "state"));
@@ -560,50 +572,29 @@ it("replies to a greeting with one native turn and follows up with only requeste
         quota: { status: "ok", windows: [] },
       };
     },
-    run: async ({ role, prompt, instructions, sessionId, tools }, emit) => {
+    run: async ({ role, prompt, readOnlyPlanning, sessionId, tools, confirmCommand }, emit) => {
       calls.push(id + "/" + role);
       if (id === "opencode") {
         expect(role).toBe("implement");
         expect(prompt).toContain("Update the value");
-        writeFileSync(join(cwd, "value.txt"), "updated");
-        return "Updated the file";
-      }
-      if (id === "zcode") {
-        expect(role).toBe("review");
-        return "The value is updated";
-      }
-      expect(instructions).toContain("Reply directly to greetings");
-      emit({ type: "session", id: "native-codex-thread" });
-      if (prompt === "你好") {
-        emit({ type: "output", text: "你好！" });
-        await pending.promise;
-        expect(sessionId).toBeUndefined();
-        return "你好！";
-      }
-      expect(role).toBe("plan");
-      if (!sessionId) {
-        // A greeting has no dynamic tools. A new coordination thread
-        // receives the history instead of reusing its restricted schema.
         expect(prompt).toContain("你好！");
-        expect(prompt).toContain("请用 OpenCode 修改，再用 ZCode 核对");
-        const assigned = await tools?.[0]?.invoke({
-          agent: "opencode",
-          role: "implement",
-          task: "Update the value",
-        });
-        expect(assigned?.success).toBe(true);
-        return "已交给执行者。";
+        writeFileSync(join(cwd, "value.txt"), "updated");
+        return JSON.stringify({ kind: "done", answer: "Updated the file" });
       }
-      expect(sessionId).toBe("native-codex-thread");
-      if (prompt.includes("Updated the file")) {
-        expect(readFileSync(join(cwd, "value.txt"), "utf8")).toBe("updated");
-        expect(
-          await tools?.[0]?.invoke({ agent: "zcode", role: "review", task: "Confirm the value" }),
-        ).toMatchObject({ success: true });
-        return "正在核对。";
+      expect(id).toBe("codex");
+      expect(role).toBe("plan");
+      expect(readOnlyPlanning).toBe(true);
+      expect(sessionId).toBeUndefined();
+      expect(tools).toBeUndefined();
+      expect(confirmCommand).toBeUndefined();
+      if (prompt.startsWith("你好")) {
+        emit({ type: "output", text: '{"kind":"answer"' });
+        await pending.promise;
+        return JSON.stringify({ kind: "answer", answer: "你好！" });
       }
-      expect(prompt).toContain("The value is updated");
-      return "已修改并核对。";
+      expect(prompt).toContain("你好！");
+      expect(prompt).toContain("修改 value.txt");
+      return JSON.stringify({ kind: "quick", summary: "Update the value in value.txt." });
     },
   });
   const events: string[] = [];
@@ -626,8 +617,9 @@ it("replies to a greeting with one native turn and follows up with only requeste
     const before = await controller.preview("value.txt");
     if (before.kind !== "text" || !before.revision) throw new Error("Expected editable text");
     const id = await controller.start({ task: "你好", primary: "codex" });
-    expect(calls).toEqual(["codex/implement"]);
-    expect(events).toContain("output");
+    await vi.waitFor(() => expect(calls).toEqual(["probe:codex", "codex/plan"]));
+    expect(events).not.toContain("output");
+    expect(controller.detail(id).output?.text).toBe("");
     await expect(
       controller.saveFile({
         root: cwd,
@@ -638,14 +630,15 @@ it("replies to a greeting with one native turn and follows up with only requeste
     ).rejects.toThrow(/任务正在运行/);
     pending.resolve();
     await vi.waitFor(() => expect(controller.detail(id).status).toBe("succeeded"));
-    expect(calls).toEqual(["codex/implement"]);
+    expect(calls).toEqual(["probe:codex", "codex/plan"]);
+    expect(events).toContain("output");
     expect(controller.detail(id).conversation[0]?.answer).toBe("你好！");
-    expect(controller.detail(id).attempts.map((attempt) => attempt.phase)).toEqual(["agent"]);
+    expect(controller.detail(id).attempts.map((attempt) => attempt.phase)).toEqual(["plan"]);
     expect(readFileSync(join(cwd, "value.txt"), "utf8")).toBe("original");
 
     const follow = {
-      task: "请用 OpenCode 修改，再用 ZCode 核对",
-      primary: "codex",
+      task: "请修改 value.txt 的内容为 updated",
+      primary: "auto",
       followUp: id,
     };
     const next = await controller.start(follow);
@@ -653,33 +646,30 @@ it("replies to a greeting with one native turn and follows up with only requeste
       timeout: 5000,
     });
     expect(calls).toEqual([
-      "codex/implement",
+      "probe:codex",
+      "codex/plan",
+      "probe:codex",
       "codex/plan",
       "probe:opencode",
       "opencode/implement",
-      "codex/plan",
-      "probe:zcode",
-      "zcode/review",
-      "codex/plan",
     ]);
     expect(controller.detail(next).attempts.map((attempt) => attempt.phase)).toEqual([
-      "agent",
+      "plan",
       "implement",
-      "agent",
-      "review",
-      "agent",
     ]);
     expect(controller.detail(next).conversation.map((turn) => turn.answer)).toEqual([
       "你好！",
-      "已修改并核对。",
+      "Updated the file",
     ]);
+    expect(readFileSync(join(cwd, "value.txt"), "utf8")).toBe("updated");
+    expect(controller.detail(next).verification).toBe("unverified");
     expect(controller.view().runs.map((run) => run.id)).toEqual([next]);
     expect(
       controller
         .detail(next)
         .conversation.at(-1)
         ?.workers.map((item) => item.agent),
-    ).toEqual(["opencode", "zcode"]);
+    ).toEqual(["codex", "opencode"]);
     await expect(controller.start(follow)).rejects.toThrow(/最新回合/);
   } finally {
     pending.resolve();
@@ -695,33 +685,27 @@ it("fails over only before dispatch and refuses to replay an admitted turn", asy
   const cwd = join(fixture, "project");
   const store = new Store(join(fixture, "state"));
   const calls: AgentId[] = [];
-  const probe: AgentAdapter["probe"] = async () => {
-    throw new Error("Unexpected preflight");
-  };
   const controller = new DesktopController(
     store,
     registered({
       codex: {
-        probe,
+        probe: desktopChatProbe,
         run: async ({ prompt }) => {
           calls.push("codex");
-          throw new AgentFailure("unavailable", "Test failure", true, prompt === "before");
+          throw new AgentFailure("unavailable", "Test failure", true, prompt.startsWith("before"));
         },
       },
       opencode: {
-        probe: async () => ({
-          authenticated: true,
-          version: "fixture",
-          models: ["opencode-go/deepseek-v4.1-flash"],
-          quota: { status: "ok", windows: [{ name: "weekly", usedPercent: 20 }] },
-        }),
+        probe: desktopChatProbe,
         run: async () => {
           calls.push("opencode");
-          return "Fallback answer";
+          return JSON.stringify({ kind: "answer", answer: "Fallback answer" });
         },
       },
       zcode: {
-        probe,
+        probe: async () => {
+          throw new Error("Unexpected preflight");
+        },
         run: async () => {
           throw new Error("Unexpected worker");
         },

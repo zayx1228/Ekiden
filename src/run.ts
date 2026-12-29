@@ -2,10 +2,14 @@ import type { PersonalTool } from "./personal-tools.js";
 import type { Protection, RuleCheck } from "./protections.js";
 import type { AgentId, AgentStatus, FailureKind, Role, Usage } from "./adapters/types.js";
 import type { Discovery, Suggestion } from "./next-steps.js";
+import type { Delivery } from "./cruise-receipt.js";
+import type { FeatureCheckpoint } from "./cruise-feature-map.js";
+import type { NoTaskReason } from "./cruise-task.js";
 import type { CruiseNote } from "./cruise-inbox.js";
 import type { RunOptions } from "./config.js";
 import type { SkillRef } from "./skills.js";
 import type { Transfer } from "./context.js";
+import type { ChatOrchestration } from "./chat-orchestration.js";
 import type { RoutingDecision } from "./routing.js";
 import type { QuotaFailureKind, Status } from "./run-status.js";
 
@@ -83,6 +87,7 @@ export interface Run {
     historyAfter?: string;
   };
   routing?: RoutingDecision;
+  orchestration?: ChatOrchestration;
   transfer?: Transfer;
   /** Digests and assignment provenance only. Never copy skill bodies to run history. */
   skills?: SkillRef[];
@@ -116,6 +121,9 @@ export interface Run {
     round: number;
     /** Absolute deadline from the first round; resume never extends it. */
     deadline: number;
+    /** Display only. Captured from the live execution clock at dispatch.
+     * Recovery and quota waits manage their own remaining budget. */
+    roundExpiresAt?: number;
     /** The cruise's round cap, when one was set. */
     maxRounds?: number | undefined;
     /** Completed rounds before this one. */
@@ -130,9 +138,23 @@ export interface Run {
     delivery?: { at: number; retained: boolean };
     /** Checkout accepted by the read-only reviewer, even without a command suite. */
     reviewedFingerprint?: string;
+    /** The fixed, testable outcomes and earlier receipts at the start of this round. */
+    featureMap?: FeatureCheckpoint;
+    /** Selected by the host only after dependencies clear. */
+    featureId?: string;
     /** Once requested, recheck the same suite after a repair. */
     projectChecks?: true;
     noWork?: true;
+    noTaskReason?: NoTaskReason;
+    /** Terminal decision. No automatic replay while waiting for the user. */
+    needsInput?: true;
+    decisions?: string[];
+    priorDelivery?: Pick<Delivery, "round" | "commit" | "checks"> & {
+      objective?: string;
+      /** One-based indices into the unchanged user criteria. No review prose. */
+      manualChecks?: number[];
+      missingEvidence?: number[];
+    };
     /** Only structured facts are retained. Provider output belongs to the run, not the replay. */
     journey?: CruiseJourney;
     instructions?: CruiseNote[];
@@ -226,8 +248,14 @@ export interface Run {
 export type AutopilotRunSeed = NonNullable<Run["autopilot"]>;
 
 export type CruiseIncident = QuotaFailureKind | "session_missing" | "transport";
+export interface WriterMessages {
+  toWriter: number;
+  fromWriter: number;
+}
 export interface CruiseJourney {
   startedAt: number;
+  /** Mailbox receipts across attempts. No content, instructions or approvals. */
+  messages?: WriterMessages;
   stoppedAt?: number;
   truncated?: true;
   events: {
@@ -257,6 +285,24 @@ export interface Attempt {
   usage?: Usage;
   /** Bounded, user-visible worker reply. Never a tool transcript or a native session ID. */
   observation?: string;
+}
+
+/** Never infer a live timer from round start, especially after a resume
+ * or quota wait. A previously completed attempt has no time left to show. */
+export function activeRoundExpiry(run: RunView, active: Attempt | undefined) {
+  const at = run.autopilot?.roundExpiresAt;
+  if (
+    run.status === "running" &&
+    !run.locked &&
+    !run.cancelRequested &&
+    active?.state === "running" &&
+    !active.beforeTurn &&
+    typeof at === "number" &&
+    Number.isSafeInteger(at) &&
+    at > 0 &&
+    Number.isFinite(new Date(at).getTime())
+  )
+    return at;
 }
 
 /** Setup and undispatched probes do not start a round's first task. */

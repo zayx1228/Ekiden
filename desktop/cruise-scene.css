@@ -97,6 +97,23 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+#cruise-report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  margin-top: 6px;
+  color: var(--sky-ink);
+  font-size: var(--body);
+  font-weight: var(--medium);
+}
+#cruise-report-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#cruise-report-link svg {
+  width: 15px;
+}
 .cruise-facts {
   gap: 8px 17px;
   flex-wrap: wrap;
@@ -162,7 +179,7 @@
 }
 #cruise-scene[data-night="true"] {
   color-scheme: dark;
-  --sky: linear-gradient(160deg, #152037, #233959 70%, #435a78);
+  --sky: #1e304c;
   --warn: #ffd5a0;
 }
 #cruise-scene[data-night="true"] .pony-sun {
@@ -471,6 +488,9 @@
   #cruise-dialog #cruise-title {
     margin-top: 5px;
     font-size: 21px;
+  }
+  #cruise-report-link {
+    min-height: 44px;
   }
   .cruise-country {
     width: min(100%, 400px);

@@ -54,16 +54,18 @@ function setup(missing = false) {
 }
 it("shows the configured lineup without opening the model catalog and updates it on changes", async () => {
   const { editor, api, lineup, choose } = setup();
-  expect(lineup.textContent).toMatch(/规划 One.*执行 Two.*审查 One/);
+  const stages = () =>
+    lineup.children.map((step) => step.children.map((label) => label.textContent).join(" "));
+  expect(stages()).toEqual(["规划 One", "执行 Two", "审查 One"]);
   expect(api.cruiseCatalog).not.toHaveBeenCalled();
   choose("review", 0, "1");
   await flush();
-  expect(lineup.textContent).toMatch(/审查 Two/);
+  expect(stages()[2]).toBe("审查 Two");
   choose("plan", 1, "large");
   expect(lineup.title).toContain("large");
   setLanguage("en", "en");
   editor.languageChanged();
-  expect(lineup.textContent).toMatch(/Planning One.*Execution Two.*Review Two/);
+  expect(stages()).toEqual(["Planning One", "Execution Two", "Review Two"]);
 });
 it("requires a replacement for a missing agent without probing a placeholder", async () => {
   const { editor, api, get, choose } = setup(true);

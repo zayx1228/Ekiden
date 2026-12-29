@@ -49,6 +49,12 @@ pnpm start run --config examples/agent.json --cwd ../my-project --agent local-cu
 
 指定 `--agent` 并加上 `--solo`，可限定单个 Agent 执行，关闭委派与接力。测试接力时新建普通对话，切换 Agent，核对目标和约束是否保留。服务商的会话 ID 只属于原服务商。从早先回合分支时，确认分支点之后的消息没有传入。启用重试前还要测试拒绝和断线，确认原执行者已停止。
 
+项目对话的规划者必须在首次请求模型前落实 `readOnlyPlanning`。只有实现了工具隔离的原生适配器才能声明这项能力，ACP 配置不能授予。启动进程前调用 `assertPlanningRequest`，探测和正式回合都要隔离，发送输入前核验实际工具范围。禁止复用原生会话、附带审批通道、委派或扩展工具。CLI 无法确认隔离时立即停止。仅指定规划角色不起保护作用。
+
+只在隔离的项目检查成功且与当前请求匹配时发送 `{ type: "progress", text: "…", inspection: true }`。不要附带文件内容或路径。失败、取消、不相干或重复的回执都不能算成功。参见[适配器测试](../tests/planning-adapters.test.ts)。
+
+原生握手和额度检查后，若存在提交前回调，请调用 `assertSubmission(request.beforeSubmit, signal)`。用户改口或工作区发生变化时，宿主可以在发送前撤回这次调用。区分原生追加消息和取消操作。自动编排会停止当前尝试，确认退出后才重新规划。
+
 原生适配器能够提供调用方传入的工具时，才声明 `delegate`。能够把追加消息送入指定回合且不会另起任务时，才声明 `steer`。核对回合 ID 后再调用 `request.channel?.connect`，确认送达后返回，退出时解除连接。用 `post` 发送明确的汇报或提问，日志、工具输出和命令授权单独处理。没有实时通道的适配器仍可正常返回最终结果。参见[消息测试](../tests/delegation.test.ts)和[审批测试](../tests/delegated-approval.test.ts)。
 
 ## 4. 判断是否需要改动仓库

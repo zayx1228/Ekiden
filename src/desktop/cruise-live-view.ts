@@ -16,7 +16,10 @@ type Member = CruiseLive["members"][number];
 
 function roleLabel(member: Member, task: boolean) {
   if (member.approval) return t("待授权");
+  if (member.inputLimit === "unsupported") return t("不支持即时消息");
+  if (member.inputLimit === "paused") return t("暂停接收消息");
   if (member.pending) return t("发送中");
+  if (!member.canSteer) return t("未连接");
   return {
     lead: task ? t("主 Agent") : t("协调中"),
     implement: t("执行中"),
@@ -232,7 +235,10 @@ export function mountCruiseLive(
     text.placeholder = text.ariaLabel = target
       ? t("发给 {0}，仅本次执行有效", target.label)
       : t("选择正在工作的 Agent，发送即时消息");
-    share.disabled = text.disabled = !target?.canSteer || !!target.pending || !!sending;
+    text.disabled = !target?.canSteer || !!target.pending || !!sending;
+    share.disabled = text.disabled || !!target?.sharingFull;
+    title.textContent = target?.sharingFull ? t("本次审查附言已满") : t("附给本轮审查");
+    if (target?.sharingFull) share.checked = false;
     const draft = text.value.trim();
     const overLimit = draft.length > CHANNEL_MESSAGE_LIMIT;
     if (overLimit) status.textContent = t("请将消息缩短至 {0} 个字符以内。", CHANNEL_MESSAGE_LIMIT);
@@ -240,10 +246,10 @@ export function mountCruiseLive(
     text.ariaInvalid = String(overLimit);
     send.disabled = text.disabled || overLimit || !draft;
     send.textContent =
-      target && !target.canSteer
-        ? t("暂停发送")
-        : target?.pending || sending
-          ? t("发送中")
+      target?.pending || sending
+        ? t("发送中")
+        : target && !target.canSteer
+          ? t("暂停发送")
           : t("发送");
     for (const button of people.querySelectorAll("button"))
       button.ariaPressed = String(button.value === target?.attemptId);
@@ -303,7 +309,6 @@ export function mountCruiseLive(
     heading.hidden = !members.length && !recent.length;
     people.hidden = !members.length;
     heading.textContent = steerTask ? t("补充要求") : t("本轮协作");
-    title.textContent = t("附给本轮审查");
     hint.textContent = t("送达后记入本轮，供审查者核对，可能跨服务商。不会授权命令。");
     // Waiting for approval can temporarily pause a connected member.
     const available = members.filter((m) => m.canSteer);

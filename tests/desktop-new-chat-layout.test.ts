@@ -6,15 +6,16 @@ import { basename, dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { registered, type Unregistered } from "./helpers/agents.js";
+import { desktopChatProbe } from "./helpers/desktop-chat.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import {
-  START_TITLE,
   UNAVAILABLE_BRANCH,
   branchLabel,
   chatPanelLayout,
   isNewChatDraftKey,
+  isGoalDraft,
+  newDraftId,
   sessionBranch,
-  starterContext,
 } from "../src/desktop/new-chat-layout.js";
 import { createGitProject } from "../src/desktop/project.js";
 import { projectReminders } from "../src/desktop/task-actions.js";
@@ -54,10 +55,9 @@ it("shows the real branch and reports unavailable branches without inventing a n
     text: UNAVAILABLE_BRANCH,
     available: false,
   });
-  expect(starterContext("真实项目", "feature/新会话")).toEqual({
-    title: START_TITLE,
-    projectName: "真实项目",
-    branch: { text: "feature/新会话", available: true },
+  expect(sessionBranch("feature/新会话", undefined)).toEqual({
+    text: "feature/新会话",
+    available: true,
   });
 });
 
@@ -66,7 +66,7 @@ it("keeps the starter hidden on welcome and within split pane bounds", () => {
   const css = readFileSync(new URL("../desktop/styles.css", import.meta.url), "utf8");
   expect(html).toMatch(/id="chat-panel"[^>]*data-layout="welcome"/);
   expect(html).toMatch(/id="start-header"[^>]*hidden/);
-  expect(html).toMatch(/id="start-title"/);
+  expect(html).toMatch(/id="start-title">自主巡航<\/h2>/);
   expect(html).toMatch(/id="workspace-branch"/);
   expect(css).toContain('#chat-panel[data-layout="start"]');
   expect(css).toContain('#chat-panel[data-layout="start"] #chat-scroll');
@@ -99,6 +99,10 @@ it("restores a non-empty new-chat draft as the centered starter without starting
     const root = workspaceKey(cwd);
     await controller.select(cwd);
     const draft = "第一行\n第二行 with spaces\n中文输入";
+    const goalId = newDraftId(true);
+    expect(isGoalDraft(newDraftId())).toBe(false);
+    expect(isGoalDraft("draft:restored")).toBe(false);
+    controller.changeChat({ root, chat: goalId, change: { draft: "Preserve every constraint" } });
     controller.changeChat({ root, chat: "draft:restored", change: { draft } });
     const view = controller.view();
     const restored = view.projects.find((item) => item.current)?.drafts.at(-1);
@@ -116,7 +120,11 @@ it("restores a non-empty new-chat draft as the centered starter without starting
     controller = new DesktopController(new Store(state), adapters);
     await controller.select(cwd);
     const reopened = controller.view();
-    expect(reopened.projects.find((item) => item.current)?.drafts).toEqual([
+    const saved = reopened.projects.find((item) => item.current)?.drafts;
+    expect(isGoalDraft(saved![0]!.id)).toBe(true);
+    expect(isGoalDraft(saved![1]!.id)).toBe(false);
+    expect(saved).toEqual([
+      { id: goalId, draft: "Preserve every constraint" },
       { id: "draft:restored", draft },
     ]);
     expect(
@@ -140,12 +148,10 @@ it("keeps the draft and starter after a rejected first send, then exits once a r
   const state = join(fixture, "state");
   const turns: string[] = [];
   const worker: Unregistered = {
-    probe: async () => {
-      throw new Error("Unexpected probe");
-    },
+    probe: desktopChatProbe,
     run: async ({ prompt }) => {
       turns.push(prompt);
-      return "收到：" + prompt;
+      return JSON.stringify({ kind: "answer", answer: "收到" });
     },
   };
   const adapters = registered({ codex: worker, opencode: worker, zcode: worker });
@@ -200,7 +206,10 @@ it("keeps the draft and starter after a rejected first send, then exits once a r
     expect(
       chatPanelLayout({ workspace: !!view.workspace, selected: conversation, detail: true }),
     ).toBe("thread");
-    expect(turns).toEqual([text]);
+    expect(turns).toEqual([expect.stringContaining(text)]);
+    expect(controller.detail(conversation).attempts.map((attempt) => attempt.phase)).toEqual([
+      "plan",
+    ]);
   } finally {
     await controller.close();
     if (dirname(fixture) === base && basename(fixture).startsWith("ekiden-starter-send-"))
@@ -214,12 +223,10 @@ it("keeps real conversations out of the starter while history loads or a draft i
   const state = join(fixture, "state");
   const turns: string[] = [];
   const worker: Unregistered = {
-    probe: async () => {
-      throw new Error("Unexpected probe");
-    },
+    probe: desktopChatProbe,
     run: async ({ prompt }) => {
       turns.push(prompt);
-      return "回答：" + prompt;
+      return JSON.stringify({ kind: "answer", answer: "收到" });
     },
   };
   const adapters = registered({ codex: worker, opencode: worker, zcode: worker });
@@ -321,10 +328,10 @@ it("restores the starter and project context when switching projects and drafts"
     expect(view.projects.find((project) => project.current)?.drafts).toEqual([
       { id: "draft:first", draft: "甲项目草稿" },
     ]);
-    expect(starterContext(basename(first), view.workspace?.branch)).toEqual({
-      title: START_TITLE,
-      projectName: "中文项目 A",
-      branch: { text: "main", available: true },
+    expect(basename(view.workspace!.cwd)).toBe("中文项目 A");
+    expect(sessionBranch(view.workspace?.branch, undefined)).toEqual({
+      text: "main",
+      available: true,
     });
     expect(
       chatPanelLayout({ workspace: !!view.workspace, selected: "draft:first", detail: false }),
@@ -341,7 +348,7 @@ it("restores the starter and project context when switching projects and drafts"
     expect(
       chatPanelLayout({ workspace: !!view.workspace, selected: "draft:second", detail: false }),
     ).toBe("start");
-    expect(starterContext(basename(second), view.workspace?.branch).branch).toEqual({
+    expect(sessionBranch(view.workspace?.branch, undefined)).toEqual({
       text: "feature-b",
       available: true,
     });

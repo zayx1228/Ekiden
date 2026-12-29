@@ -11,8 +11,10 @@ import { executable, ProcessStopped, runCommand } from "../process.js";
 import { BRAND } from "../brand.js";
 import { AGENTS } from "../agents/registry.js";
 import { clean } from "../run-logs.js";
+import { assertSubmission } from "./submission.js";
 import {
   AgentFailure,
+  assertPlanningRequest,
   failureKind,
   quotaReadFailed,
   quotaUnavailable,
@@ -141,6 +143,7 @@ export class ZCodeAdapter implements AgentAdapter {
     emit: (event: AgentEvent) => void,
     signal: AbortSignal,
   ): Promise<string> {
+    assertPlanningRequest(request);
     let cli: Cli;
     try {
       cli = resolveZCode(this.binary, request.cwd);
@@ -224,6 +227,7 @@ export class ZCodeAdapter implements AgentAdapter {
         "--",
       );
     }
+    if (request.beforeSubmit) await assertSubmission(request.beforeSubmit, signal);
     const temporary = writeProviderCopy(provider, model);
     let result: Awaited<ReturnType<typeof runCommand>>;
     try {

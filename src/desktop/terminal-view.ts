@@ -7,7 +7,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import type { DesktopApi, TerminalEvent } from "./contracts.js";
 import { element } from "./elements.js";
-import { errorMessage } from "./ui-text.js";
+import { compactPath, errorMessage } from "./ui-text.js";
 
 export function mountTerminal(api: DesktopApi) {
   const panel = element("terminal-panel");
@@ -102,6 +102,7 @@ export function mountTerminal(api: DesktopApi) {
     sessionRoot = workspace;
     controls();
     target.removeAttribute("data-ready");
+    status.title = "";
     status.textContent = t("正在启动…");
     shell.reset();
     try {
@@ -115,7 +116,7 @@ export function mountTerminal(api: DesktopApi) {
         ...(directory === undefined ? [] : [directory]),
       );
       session = opened.id;
-      location = opened.shell + " · " + opened.cwd;
+      location = opened.shell + " · " + compactPath(opened.cwd);
       status.title = opened.cwd;
       target.dataset.ready = "true";
     } catch (error) {

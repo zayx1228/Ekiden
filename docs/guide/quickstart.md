@@ -1,8 +1,8 @@
-# Install Ekiden and send a first message
+# Install Ekiden and start your first cruise
 
 [User guide](../DESKTOP.md) · [简体中文](./quickstart.zh-CN.md)
 
-For a first try, ask an agent to explain a project or give it a copy of a document. You need Git and one signed-in agent for either path.
+Try the [local relay example](../../examples/README.md#run-an-example-offline) without a provider account. Real tasks need Git and at least one signed-in agent.
 
 ## Installation
 
@@ -42,18 +42,26 @@ For a source build, follow [the install commands](../../README.md#installation) 
 | A new idea | Select **New project** to create a folder and initialize Git. |
 | Files for a presentation, spreadsheet or report | Open [Quick task](./quick-tasks.md) and select the files. Ekiden sets up the workspace. |
 
+## Run your first cruise
+
+1. Open a Git project with at least one commit. Type “Fix stale results after I clear search” on the landing page and choose **Set up cruise**. From an existing chat or draft, use **Autopilot → New cruise**.
+2. Enter two acceptance criteria, one per line. Use “Test a late response after clearing search” and “Keep keyboard navigation.” Check the roles, worktree and commands. Consider limiting your first run to one round.
+3. Choose **Start cruise** and confirm project commands when prompted. Open the [cruise report](./autopilot.md#review-a-cruise) to check handoffs, verification, review and local commits. If the planner or reviewer needs a decision, choose **Answer and resume** in the report while the original deadline and workspace still allow it.
+
+For an empty repository, use **Switch to chat** to plan the first step. A cruise needs an initial commit.
+
 ## Ask about a project
 
 The shortcuts below are for Windows. See [Mac shortcuts](./shortcuts.md) for the equivalent keys.
 
 1. Create a new project by entering a name and selecting a parent directory. Ekiden creates the folder and initializes Git. Use `Ctrl+O` to open an existing Git checkout or choose a recent project. Each project has its own window, tabs and terminal.
 2. Select **+** next to the project or press `Ctrl+N`. If no project is open, select one when prompted. The starter actions fill an empty draft so you can edit it before sending.
-3. Leave **Auto** selected or pick an installed agent. Type `@` or use **+** in the composer to insert a project path. In an existing codebase, try “Find the entry point, explain how settings load and cite the files you read. Leave the files unchanged.” In an empty folder, try “Plan a personal notes app. Ask me two questions before writing files.”
+3. Leave **Auto-select** selected or pick an installed agent. Type `@` or use **+** in the composer to insert a project path. In an existing codebase, try “Find the entry point, explain how settings load and cite the files you read. Leave the files unchanged.” In an empty folder, try “Plan a personal notes app. Ask me two questions before writing files.”
 4. Press `Enter` to send or `Shift+Enter` for a new line. Open a cited file in **Project files** and compare it with the reply. Expand **Tools and activity** for commands and output. Check **Source control → Changes** before asking for edits.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/workspace-dark.png" />
-  <img src="../assets/workspace-light.png" width="100%" alt="Codex investigating a broken link to an empty Markdown heading" />
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/workspace-dark-en.png" />
+  <img src="../assets/workspace-light-en.png" width="100%" alt="A sample chat where Codex explains why results reappear after Escape" />
 </picture>
 
 ### Try one change
@@ -64,6 +72,6 @@ In a Git project with at least one commit, choose **Discuss** and ask “Why do 
 
 ## Find your way around
 
-The sidebar holds projects and conversations. Use the top bar for navigation, files, Git, terminal, Autopilot and account quotas. Hover over a tool or use `Tab` to see its name and shortcut. `Esc` dismisses the hint. By default the app follows the system language, color scheme and accessibility preferences.
+Use the sidebar for Autopilot, new chats, search and quick tasks. The two icons beside **Projects** open or create a project. Use the top bar for files, Git, terminal and account quotas. The cruise flag also appears there when the sidebar is collapsed, a cruise is running or a report is unread. Hover over a tool or use `Tab` to see its name and shortcut. `Esc` dismisses the hint. By default the app follows the system language, color scheme and accessibility preferences.
 
 **Next** · [Switch agents or manage chats](./chats.md) · [Branch from a reply](./branching.md) · [Solve a setup issue](./troubleshooting.md)

@@ -11,14 +11,28 @@ In a source checkout with Node.js 24, pnpm and Git, install the locked dependenc
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm example:relay
+pnpm example:teamwork
 ```
 
-The last command sends six messages through the real CLI to two local echo agents. They return exactly what they received. It checks the handoff, branches before a later instruction and checks that both conversations stay separate when switching back. It removes its temporary project and history when done. No provider sign-in or quota is needed.
+After the build, this example runs offline without signing in. Four scripted ACP agents work in a temporary Git project. Ekiden runs its CLI, supervisor, SQLite checkpoints, project tests and local commits. The original checkout contains an uncommitted note.
+
+1. Pacer proposes a feature map during planning. The late-response fix depends on Escape handling, so Builder implements Escape first. Scout verifies it with the keyboard test.
+2. During the second review, a simulated disconnect interrupts Scout. The supervisor resumes that review without repeating the edit or the initial checks. Existing tests pass. Scout returns `BLOCK` because the late response has no regression test.
+3. Builder hits a simulated rate limit. Relief takes the handoff and adds the test. Ekiden reruns the suite. Scout checks both features together on the final version.
+
+Expect `2/2 verified · 2 rounds`. The script runs the same final suite against both commits. The regression test fails on the first and passes on the second. Resuming the completed cruise dispatches no further work. The script checks the original note and removes the temporary project.
+
+This exercises orchestration and recovery with scripted replies and faults. Real model judgment, provider quotas and overnight reliability need a separate trial. For a real project, adapt [feature-map.json](./feature-map.json) and follow [the CLI guide](../docs/cli/autopilot.md#use-a-feature-map). The offline example generates its own map.
+
+For review with a manual check, run `pnpm example:cruise`. It produces `2 rounds · 1 relay · 1 local commit`. The output lists the regression test under `Reviewer reported` and keyboard navigation under `Manual check`.
+
+For one project chat, run `pnpm example:chat`. A scripted local Codex protocol server reads a temporary TypeScript file. A second CLI process interrupts the executor with a correction. Ekiden replans, edits the comment and answers a question without starting another writer. A short follow-up reuses the compatible execution session. The script checks the file and runs `node --check sample.ts` independently. No installed agent or sign-in is needed.
+
+For conversation branching, run `pnpm example:relay`. Two scripted agents exchange six messages to check that instructions in the two branches stay separate.
 
 ## First conversation
 
-Open a project. Choose one agent and **Solo**. Send this in a new chat.
+Open a project and start a new chat with an agent that supports read-only planning. Send the following request.
 
 > Explain where this project starts. Show the first three files I should read and why. Leave the files unchanged.
 
@@ -44,11 +58,11 @@ Check the divider and use **Open source chat**. Only the source should contain t
 
 Use two independent subscriptions you are authorized to use. In **Accounts and quotas**, put A above B, enable automatic handoff and add a fallback reviewer in a team. Check the order in the next eligible cruise stage when A naturally reaches a limit. Do not drain an account for this test.
 
-Expect B before the fallback reviewer. An unknown reading alone is insufficient. Inspect the actual reply and account in the timeline. Mad Run gives a recovered A priority at a later eligible stage. [Account rules](../docs/guide/accounts.md)
+Expect B before the fallback reviewer. An unknown reading alone is insufficient. Inspect the actual reply and account in the timeline. Auto-recovery gives a recovered A priority at a later eligible stage. [Account rules](../docs/guide/accounts.md)
 
 ## Overnight Autopilot
 
-First test a short window on a clean branch with one small goal. Use **Autopilot → New cruise**. Assign a planner, executor and reviewer. Choose a duration and check permissions before extending it overnight.
+First test a short window on a clean branch with one small goal. Use **Autopilot → New cruise**. Check the planner, executor, reviewer and project tests. Choose a duration and review permissions before extending it overnight.
 
 > Find a broken link in the user guide. Fix one verified link per round. Keep product code unchanged. Check the target and heading. Stop when there is no broken link left.
 

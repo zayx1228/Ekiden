@@ -19,7 +19,7 @@ vi.mock("../src/process.js", async (original) => ({
   ...(await original<typeof Processes>()),
   runCommand: vi.fn(),
 }));
-vi.mock("../src/autopilot-round.js", () => ({
+vi.mock("../src/workflow-checkout.js", () => ({
   checkHandoff: vi.fn(async () => {}),
 }));
 

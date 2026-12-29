@@ -5,12 +5,7 @@ import type { Handoff } from "../relay.js";
 import type { DesktopApi, DesktopSnapshot, RunDetail, TeamSelection } from "./contracts.js";
 import { formatCruiseDeadline } from "./cruise-deadline.js";
 import { element } from "./elements.js";
-import {
-  composeImplementation,
-  composeRelay,
-  cruiseIntent,
-  type CruiseSeed,
-} from "./relay-compose.js";
+import { composeImplementation, cruiseIntent, type CruiseSeed } from "./relay-compose.js";
 import { mountRelay } from "./relay-view.js";
 import { planIntro } from "./ui-text.js";
 
@@ -147,7 +142,7 @@ export function mountComposeContext(
       )
     )
       throw new Error(t("技能已变化，请重新选择后再发送。"));
-    const body = revised?.body ?? (preview ? composeRelay(preview) : "");
+    const body = revised?.body ?? (preview ? composeImplementation(preview) : "");
     const selected = preview?.skills.map((skill) => ({
       ...skill,
       selected: revised

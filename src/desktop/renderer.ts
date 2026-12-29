@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { setLanguage, t } from "../i18n.js";
+import { CHANNEL_MESSAGE_LIMIT } from "../cruise-task.js";
 import { confirmAction } from "./sheet.js";
 import { presentDecision } from "./decision.js";
 import { bindShell } from "./language.js";
@@ -29,6 +30,7 @@ import { resultActions } from "./result-actions.js";
 import { runScenario } from "./scenario-steps.js";
 import { mountCruiseLive } from "./cruise-live-view.js";
 import { mountTranscript } from "./transcript.js";
+import { currentChatPlan, plannerNotice, steerTarget } from "./chat-plan.js";
 import type { ModelSettings } from "../config.js";
 import {
   ChatReadingTracker,
@@ -43,7 +45,7 @@ import { DraftWriteQueue } from "./draft-lifecycle.js";
 import { ComposerSendController, applySendFeedback, sendFailureMessage } from "./composer-send.js";
 import { flushComposerDraft, type DraftFlushOptions } from "./draft-flush.js";
 import { performSend, sendWorkspaceKey, type SendFlowRuntime } from "./send-flow.js";
-import { chatPanelLayout, sessionBranch, START_TITLE } from "./new-chat-layout.js";
+import { chatPanelLayout, isGoalDraft, newDraftId, sessionBranch } from "./new-chat-layout.js";
 import { placePopover, popoverWidth } from "./popover-placement.js";
 import { previewChatCopy } from "./chat-copy.js";
 import { createChatMenu, createSidebar, mountRailTooltips } from "./sidebar.js";
@@ -211,12 +213,27 @@ function updateReportBadge() {
   button.ariaLabel = unreadCruise ? t("新的巡航报告") : t("自主巡航");
 }
 const cruiseDialog = mountCruises(api, {
+  openProject: () => choose(),
   workspace: () => desktop.workspace,
   projects: () => desktop.projects,
   draft: cruiseDraft,
   onRead: markReportRead,
-  onOpen: () => cruisePanels.open(element("view-cruises"), currentProjectRoot(), selected),
-  onClose: () => restorePanelContext(cruisePanels.close()),
+  onOpen: () => {
+    const rail = element("rail-cruise");
+    const status = element("view-cruises");
+    const trigger =
+      status.getClientRects().length && document.activeElement !== rail ? status : rail;
+    cruisePanels.open(trigger, currentProjectRoot(), selected);
+  },
+  onClose: () => {
+    const context = cruisePanels.close();
+    restorePanelContext(context);
+    if (
+      context?.trigger === element("view-cruises") &&
+      !element("view-cruises").getClientRects().length
+    )
+      element("rail-cruise").focus({ preventScroll: true });
+  },
 });
 const openCruises = () =>
   cruiseDialog(
@@ -224,15 +241,19 @@ const openCruises = () =>
   );
 const reminders = mountReminders(openTask);
 const assignment = mountAssignment();
-const taskModes = mountTaskModes(setIntent, () => {
+function openCruiseFromDraft() {
   if (workbench.hasUnsavedFiles()) return notice(t("请先保存工作区中的文件再交给巡航。"));
   if (drafts.get(selected)?.clips?.length) return notice(t("请先移除选区，再把草稿交给巡航。"));
   if (drafts.get(selected)?.handoff && detail) return composeContext.fromReply(detail.id);
   cruiseDialog.create(cruiseDraft());
-});
+}
+const taskModes = mountTaskModes(setIntent, openCruiseFromDraft);
 element("review-changes").onclick = () => openReviews(desktop, selected);
 element("removed-new").onclick = () => newChat();
-element("view-cruises").onclick = openCruises;
+element("view-cruises").onclick = element("rail-cruise").onclick = openCruises;
+const startCruise = element<HTMLButtonElement>("start-cruise");
+startCruise.onclick = openCruiseFromDraft;
+element("draft-chat").onclick = useChat;
 
 const input = element<HTMLTextAreaElement>("task");
 const taskLimit = input.maxLength;
@@ -395,7 +416,10 @@ let draftTimer: number | undefined;
 const streams = new ChatStreams();
 const reading = new ChatReadingTracker();
 const detailLoads = new DetailLoadGuard();
-let selected = newDraftId();
+let selected = newDraftId(true);
+function goalDraft() {
+  return isGoalDraft(selected) && !drafts.get(selected)?.useChat;
+}
 let selectionVersion = 0;
 let detail: RunDetail | undefined;
 let historyExpanded = false;
@@ -433,9 +457,11 @@ const sendRuntime: SendFlowRuntime = {
   clearDraftTimer,
   waitDraft: (root, chat) => draftWrites.wait(root, chat),
   finalizing,
-  enterConversation: (key, finalText) => {
-    selectConversation(key);
-    composerFocus.setForSelection(true);
+  enterConversation: (key, finalText, sameTurn) => {
+    if (!sameTurn) {
+      selectConversation(key);
+      composerFocus.setForSelection(true);
+    }
     const projectRoot = currentProjectRoot();
     if (projectRoot) reading.clear(readingKey(projectRoot, key));
     primary.value = normalizePrimary(drafts.get(key)?.primary, desktop.agents);
@@ -455,11 +481,22 @@ const composerSend = new ComposerSendController({
   getSession: () => selected,
   getWorkspace: () => sendWorkspaceKey(desktop.workspace),
   getSelectionVersion: () => selectionVersion,
-  canSubmit: () => !pending && !send.disabled,
+  canSubmit: () => !pending && !(startCruise.hidden ? send : startCruise).disabled,
+  preview() {
+    if (startCruise.hidden) return false;
+    openCruiseFromDraft();
+    return true;
+  },
   requireModifier: () => preferences.sendWith === "modifier",
   onChange: () => updateComposer(),
   async perform(ticket): Promise<void> {
     const original = input.value;
+    if (detail?.status === "running") {
+      const target = steerTarget(detail);
+      if (target)
+        await performSend(ticket, sendRuntime, { steer: { ...target, submit: api.steerTask } });
+      return;
+    }
     if (
       detail?.intent === "deliver" &&
       detail.phase !== "done" &&
@@ -496,7 +533,7 @@ const composerSend = new ComposerSendController({
       input.value === original &&
       drafts.get(selected)?.intent === "deliver"
     )
-      await performSend(ticket, sendRuntime, suite?.digest);
+      await performSend(ticket, sendRuntime, { suiteDigest: suite?.digest });
   },
   onFailure: (ticket, error, current) => {
     if (!current) return;
@@ -509,7 +546,7 @@ const composerSend = new ComposerSendController({
   onSettled: (ticket) => {
     if (sendWorkspaceKey(desktop.workspace) !== ticket.workspace) return;
     if (selected !== (ticket.destination ?? ticket.session)) return;
-    if (ticket.accepted) {
+    if (ticket.destination) {
       if (selectionVersion !== ticket.selectionVersion + 1) return;
     } else if (selectionVersion !== ticket.selectionVersion) {
       return;
@@ -632,9 +669,6 @@ function navigation() {
 function resizeInput() {
   input.style.height = "auto";
   input.style.height = Math.min(input.scrollHeight, 188) + "px";
-}
-function newDraftId() {
-  return "draft:" + crypto.randomUUID();
 }
 function hydrateNewDrafts(snapshot: DesktopSnapshot) {
   const project = snapshot.projects.find((item) => item.current);
@@ -829,13 +863,9 @@ function updateSession() {
       : t("新会话");
   element("task-title").title = element("task-title").textContent ?? "";
   element("chat-panel").dataset.layout = layout;
-  element("start-header").hidden = layout !== "start";
   element("compose").hidden = layout !== "welcome";
   element("detail").hidden = layout !== "thread";
   element("pick-workspace").hidden = !!desktop.workspace;
-  element("greeting").textContent = desktop.workspace
-    ? t("在 {0} 中开始", name)
-    : t("今天想完成什么？");
   element("light-project").hidden = !desktop.workspace;
   element("view-cruises").classList.toggle(
     "cruising",
@@ -855,6 +885,8 @@ function updateComposer() {
   const settling = finalizing.has(selected);
   const starting = submitting || settling;
   const running = detail?.status === "running";
+  const activePlan = running && !!currentChatPlan(detail);
+  const steer = steerTarget(detail);
   const loading = currentLayout() === "loading";
   const wrongFolder = !!detail && !tree && detail.cwd !== desktop.workspace?.cwd;
   // An unfinished agent turn has no answer to continue from, even without a pending attempt.
@@ -868,6 +900,15 @@ function updateComposer() {
   const discussing = intent === "discuss";
   const curated = drafts.get(selected)?.handoff;
   const team = curated ? undefined : drafts.get(selected)?.team;
+  const kickoff =
+    goalDraft() &&
+    currentLayout() === "start" &&
+    !intent &&
+    !curated &&
+    !team &&
+    !drafts.get(selected)?.clips?.length &&
+    !detail?.light;
+  const projectChat = !kickoff && !delivery && !curated && !detail?.light;
   const toolbar = composerToolbarView({
     agents: desktop.agents,
     coordinator: desktop.coordinator,
@@ -894,21 +935,25 @@ function updateComposer() {
     pending || settling || loading || readOnly || !desktop.workspace || (starting && !!reference);
   taskModes(
     curated?.readOnly ? "discuss" : intent,
-    readOnly || !!detail?.light || running || loading || !desktop.workspace,
+    kickoff || readOnly || !!detail?.light || running || loading || !desktop.workspace,
     input.disabled || starting || locked || wrongFolder,
     !!curated,
   );
   element("routing-choices").hidden = delivery;
   element("route-flexible").textContent = discussing
     ? t("允许候补")
-    : toolbar.primary === "auto"
-      ? t("自动分工")
-      : t("允许委派");
+    : projectChat
+      ? t("先规划")
+      : toolbar.primary === "auto"
+        ? t("自动分工")
+        : t("允许委派");
   element("route-single").textContent = discussing
     ? t("不换人")
-    : toolbar.primary === "auto"
-      ? t("自动选一位")
-      : t("只用这一位");
+    : projectChat
+      ? t("单人执行")
+      : toolbar.primary === "auto"
+        ? t("自动选一位")
+        : t("只用这一位");
   element("routing-primary-label").textContent = delivery ? t("实施者") : t("主 Agent");
   const cruiseButton = element<HTMLButtonElement>("task-cruise");
   cruiseButton.hidden = !head?.cruiseId;
@@ -916,10 +961,10 @@ function updateComposer() {
     if (head?.cruiseId) cruiseDialog(head.cruiseId);
   };
   if (primary.value !== toolbar.primary) primary.value = toolbar.primary;
-  primary.disabled = toolbar.primaryDisabled || !!team;
+  primary.disabled = toolbar.primaryDisabled || !!team || activePlan;
   modelButton.disabled = toolbar.modelDisabled || !!team;
   placement.disabled = toolbar.primaryDisabled || running || readOnly;
-  routingButton.disabled = !!curated || toolbar.routingDisabled;
+  routingButton.disabled = !!curated || toolbar.routingDisabled || activePlan;
   if (routingOpen && (routingButton.disabled || readOnly)) settings(false);
   draftClips(drafts.get(selected)?.clips, starting, (id) => {
     const draft = drafts.get(selected);
@@ -954,16 +999,48 @@ function updateComposer() {
   element("task-form").hidden = readOnly;
   stop.hidden = !running;
   stop.disabled = toolbar.stopDisabled;
-  send.hidden = running;
-  send.disabled =
-    toolbar.sendDisabled || needsConfirmation || (!!reference && !reference.body.trim());
+  const planning = projectChat && (discussing || toolbar.collaboration === "auto");
+  const planner =
+    planning && !running && !input.disabled && !toolbar.hint
+      ? plannerNotice(
+          desktop,
+          team ? "auto" : toolbar.primary,
+          discussing,
+          toolbar.collaboration === "solo",
+          team?.planners,
+        )
+      : undefined;
+  const longMessage = !!steer && input.value.trim().length > CHANNEL_MESSAGE_LIMIT;
+  const clips = !!drafts.get(selected)?.clips?.length;
+  send.hidden = (running && !steer) || kickoff;
+  send.disabled = running
+    ? !steer ||
+      !projectChat ||
+      clips ||
+      longMessage ||
+      !input.value.trim() ||
+      input.disabled ||
+      starting ||
+      wrongFolder ||
+      locked ||
+      needsConfirmation
+    : toolbar.sendDisabled ||
+      !!planner?.blocked ||
+      needsConfirmation ||
+      (!!reference && !reference.body.trim());
+  const title = steer ? t("发送并重新规划 · Enter") : toolbar.sendTitle;
   const sendTitle =
     preferences.sendWith === "modifier"
-      ? toolbar.sendTitle.replace("Enter", api.isMac ? "⌘ + Enter" : "Ctrl + Enter")
-      : toolbar.sendTitle;
-  applySendFeedback({ send, status: sendStatus }, starting && !running, sendTitle);
+      ? title.replace("Enter", api.isMac ? "⌘ + Enter" : "Ctrl + Enter")
+      : title;
+  applySendFeedback({ send, status: sendStatus }, starting && (!running || activePlan), sendTitle);
+  if (!starting && steer) send.ariaLabel = t("发送并重新规划");
   if (!starting && delivery) send.title = send.ariaLabel = t("开始单项任务");
-  if (running && detail?.live) input.placeholder = t("起草下一条消息，当前任务结束后可发送");
+  input.ariaLabel = kickoff ? t("巡航目标") : steer ? t("补充要求") : t("发送消息");
+  if (kickoff) input.placeholder = t("设定目标，逐轮执行、审查并提交到本地");
+  else if (steer) input.placeholder = t("补充要求，让规划者调整方案");
+  else if (activePlan) input.placeholder = t("正在切换步骤，可以先起草要求");
+  else if (running && detail?.live) input.placeholder = t("起草下一条消息，当前任务结束后可发送");
   else
     input.placeholder = reference
       ? reference.kind === "revision"
@@ -973,65 +1050,79 @@ function updateComposer() {
         ? t("描述要交付的改动与验收条件")
         : intent === "discuss"
           ? t("想先讨论什么？")
-          : t("提问、描述改动，或用 @ 引用项目文件");
-  agentHint.hidden = !toolbar.hint || readOnly;
-  element("agent-hint-text").textContent = toolbar.hint;
+          : planning && !detail
+            ? t("提问只读，改动先规划。@ 引用文件")
+            : t("提问或描述改动，@ 引用文件");
+  const problem =
+    toolbar.hint ||
+    (planner?.blocked
+      ? planner.message
+      : longMessage
+        ? t("请将消息缩短至 {0} 个字符以内。", CHANNEL_MESSAGE_LIMIT)
+        : steer && clips
+          ? t("当前步骤仅接收文字。请移除选区，或等本轮结束后再发送。")
+          : "");
+  agentHint.hidden = !problem || readOnly;
+  element("agent-hint-text").textContent = problem;
   element("agent-help").hidden = !toolbar.noAgents || wrongFolder || locked;
-  summary.dataset.source = toolbar.executor.source;
-  summary.textContent =
-    toolbar.executor.source === "actual"
-      ? (running ? t("正在执行 · ") : t("上轮执行 · ")) + toolbar.executor.label
-      : toolbar.summary;
-  summary.hidden = delivery || discussing || !!detail?.outcome;
+  const plannerHint = !planner?.blocked && planner?.message;
+  summary.dataset.source = steer || plannerHint ? "actual" : toolbar.executor.source;
+  summary.textContent = steer
+    ? t("发送后将停止当前步骤，重新规划。")
+    : plannerHint ||
+      (toolbar.executor.source === "actual"
+        ? (running ? t("正在执行 · ") : t("上轮执行 · ")) + toolbar.executor.label
+        : toolbar.summary);
+  summary.hidden = steer
+    ? !input.value.trim()
+    : !plannerHint && (activePlan || delivery || discussing || !!detail?.outcome);
   const roles = effectiveRoles(models, desktop.projectRoles);
   assignment(
     delivery && !running && !readOnly && !loading && !team ? roles : undefined,
     toolbar.primary,
     desktop.agents,
   );
-  element("start-header").classList.toggle(
-    "at-relay",
-    delivery ||
-      !!desktop.cruiseApproval ||
-      desktop.runs.some((h) => h.cruising || h.awaitingAcceptance || h.awaitingApproval),
-  );
-  element("start-title").textContent = delivery ? t("今天想完成什么？") : t(START_TITLE);
+  element("draft-chat").hidden = startCruise.hidden = !kickoff;
+  startCruise.disabled = element<HTMLButtonElement>("mode-cruise").disabled;
+  element("task-form").classList.toggle("cruise-draft", kickoff);
+  element("task-form").classList.toggle("steering", activePlan);
+  element("starter-actions").hidden = !!intent || !!curated || !!team;
+  element("start-header").hidden = !kickoff;
   const solo = toolbar.collaboration === "solo";
   const automatic = toolbar.primary === "auto";
-  const modeTitle = delivery ? t("分工与模型") : discussing ? t("只读讨论") : undefined;
-  const routeName =
-    modeTitle ??
-    (automatic
-      ? solo
-        ? t("自动选一位")
-        : t("自动分工")
-      : solo
-        ? t("只用 {0}", toolbar.primaryLabel)
-        : t("{0} 牵头", toolbar.primaryLabel));
+  const modeTitle = delivery
+    ? t("分工与模型")
+    : discussing
+      ? t("只读讨论")
+      : projectChat
+        ? solo
+          ? t("单人执行")
+          : t("先规划")
+        : undefined;
   const automaticChoice = primary.options[0];
-  const autoName = delivery
-    ? t("自动选择实施者")
-    : discussing || solo
-      ? t("自动选一位")
-      : t("自动分工");
+  const autoName = delivery || projectChat ? t("自动选人") : solo ? t("自动选一位") : t("自动分工");
   if (automaticChoice && automaticChoice.text !== autoName) automaticChoice.text = autoName;
-  element("routing-text").textContent =
-    team?.name ?? modeTitle ?? (automatic ? t("协作设置") : solo ? t("仅主 Agent") : t("允许委派"));
+  const routeName =
+    team?.name ??
+    (discussing ? (solo ? t("不换人") : t("允许候补")) : modeTitle) ??
+    (automatic ? t("协作设置") : solo ? t("仅主 Agent") : t("允许委派"));
+  element("routing-text").textContent = routeName;
   modelButton.hidden = delivery || !!team || automatic;
   primary.parentElement!.hidden = !!team;
-  routingButton.ariaLabel = routeName + " · " + t("路由与协作");
-  routingButton.title = modeTitle ?? routeName + " · " + t("路由与协作");
+  routingButton.ariaLabel = delivery && !team ? routeName : routeName + " · " + t("分工与模型");
+  routingButton.title = routingButton.ariaLabel;
   element("primary-agent").ariaLabel = delivery ? t("实施者") : t("主 Agent");
-  if (team) routingButton.title = team.name + " · " + routeName;
   element("routing-info").textContent = delivery
-    ? t("本次按角色分工。指定的 Agent 只负责实施，审查保持独立。")
+    ? t("指定的 Agent 负责实施，另行独立审查。")
     : discussing
-      ? t("由一位 Agent 只读分析，不委派。允许候补时，首选不可用可由其他 Agent 接手。")
-      : team
-        ? toolbar.collaboration === "solo"
-          ? t("每轮只选一位团队成员，不委派、不换人。")
-          : t("对话按任务选择团队成员，单项任务和巡航按角色分工。")
-        : toolbar.routingNote;
+      ? t("只读分析，不委派。允许候补时，其他 Agent 可在首选不可用时接手。")
+      : planning
+        ? t("只读规划。提问直接回答，改动交给执行者，遇阻时重新规划。")
+        : team
+          ? toolbar.collaboration === "solo"
+            ? t("每轮只选一位团队成员，不委派、不换人。")
+            : t("对话按任务选择团队成员，单项任务和巡航按角色分工。")
+          : toolbar.routingNote;
   element("routing-info").title = team || modeTitle ? "" : toolbar.routingInfo;
   updateRoutingFields({
     agents: desktop.agents,
@@ -1047,15 +1138,15 @@ function updateComposer() {
   element("routing-model-name").textContent =
     toolbar.primary === "auto" ? t("按 Agent 配置") : toolbar.modelSummary;
   element("model-option-text").textContent = team ? t("团队模型") : toolbar.modelSummary;
-  modelButton.title = team ? t("在路由与协作中更换团队") : toolbar.modelTitle;
+  modelButton.title = toolbar.modelTitle;
   modelButton.setAttribute("aria-label", t("模型设置 · ") + toolbar.modelSummary);
   const configured = toolbar.primary !== "auto" ? models.models[toolbar.primary] : undefined;
   primary.title =
     toolbar.primary === "auto"
-      ? t("主 Agent 偏好：自动路由（发送时确定）")
+      ? t("发送时自动选择 Agent")
       : t("主 Agent：") + toolbar.primaryLabel + (configured ? " · " + configured : "");
   if (delivery) primary.title = t("实施者") + " · " + (automatic ? autoName : toolbar.primaryLabel);
-  const parallel = localBusy();
+  const parallel = !kickoff && localBusy();
   element("auto-placement").textContent = parallel ? t("自动并行") : t("本机");
   element("placement-label").hidden = !!detail?.light || !!tree || readOnly;
   element("copy-worktree").hidden = !tree;
@@ -1234,7 +1325,7 @@ async function readDetail() {
     conversationId: view.conversationId,
     status: view.status,
     cancelRequested: view.cancelRequested,
-    live: view.live,
+    live: currentChatPlan(view) ? undefined : view.live,
   });
   if (first) {
     if (composerFocus.consume() && !input.disabled && !element("chat-panel").hidden)
@@ -1275,9 +1366,11 @@ async function revealMessage() {
     if (version !== selectionVersion || ticket !== jumpSequence) return;
   }
   const index = detail?.conversation.findIndex((turn) => turn.id === target.turn) ?? -1;
-  const turn = scroll
-    .querySelectorAll<HTMLElement>(".turn")
-    [index]?.querySelector<HTMLElement>('[data-message="' + target.field + '"]');
+  const pair = scroll.querySelectorAll<HTMLElement>(".turn")[index];
+  const turn =
+    target.steerIndex === undefined
+      ? pair?.querySelector<HTMLElement>('[data-message="' + target.field + '"]')
+      : pair?.querySelectorAll<HTMLElement>('[data-message="steer"]')[target.steerIndex];
   if (!turn) return notice(t("未能定位消息，请重新搜索。"));
   scroll.querySelector("[data-match]")?.removeAttribute("data-match");
   const collapsed = turn.closest("details");
@@ -1398,17 +1491,29 @@ function forkChat(from: string) {
   });
 }
 
+function useChat() {
+  if (goalDraft()) {
+    if (!draftText()) {
+      selectChat(newDraftId(), false);
+      history[historyIndex] = selected;
+      return;
+    }
+    // A typed goal may be used as a chat in this window. If the app quits
+    // before sending, fall back to the non-dispatching preview on reopen.
+    saveDraft();
+    drafts.get(selected)!.useChat = true;
+    updateComposer();
+  }
+  workbench.chat();
+  input.focus();
+}
 function newChat(event?: Event) {
   if (search.isOpen()) search.close(false);
   if (!desktop.workspace) {
     choose(event);
     return;
   }
-  if (selected.startsWith("draft:") && !draftText()) {
-    workbench.chat();
-    input.focus();
-    return;
-  }
+  if (selected.startsWith("draft:") && !draftText()) return useChat();
   selectChat(newDraftId());
 }
 function currentProjectRoot() {
@@ -1470,7 +1575,7 @@ function showSnapshot(next: DesktopSnapshot, options: { preserveNotice?: boolean
     savedDrafts.clear();
     hydrateNewDrafts(next);
     const restored = next.projects.find((project) => project.current)?.drafts.at(-1);
-    selectConversation(restored?.id ?? newDraftId());
+    selectConversation(restored?.id ?? newDraftId(true));
     composerFocus.setForSelection(true);
     history = [selected];
     historyIndex = 0;
@@ -1500,7 +1605,7 @@ function syncPrimaryOptions() {
   primaryIds = ids;
   const value = normalizePrimary(primary.value, desktop.agents);
   primary.replaceChildren(
-    new Option(t("自动路由"), "auto"),
+    new Option(t("自动选人"), "auto"),
     ...desktop.agents.map((agent) => new Option(agent.label, agent.id)),
   );
   primary.value = value;
@@ -1590,7 +1695,7 @@ function deliveryDraft(text: string, kind: "plan" | "revision" | "resume") {
   const existing = drafts.get(selected)?.reference;
   if (existing) {
     if (existing.kind !== kind || existing.body !== text)
-      return notice(t("「只做这一件」里还有一份引用。请先核对或移除它。"));
+      return notice(t("请先核对或移除单项任务中的引用。"));
     return setIntent("deliver");
   }
   setIntent("deliver", taskNote(input.value, text), { kind, body: text });
@@ -1642,8 +1747,9 @@ function cruiseDraft(): CruiseSeed {
     ...cruiseIntent(task),
     ...(team && { teamId: team.id, teamRevision: team.revision }),
     ...(shared && {
-      fromChat: !!task,
-      fromWorktree: !!activeHead()?.worktree || placement.value === "worktree",
+      fromChat: !!task && !goalDraft(),
+      fromWorktree: !!activeHead()?.worktree,
+      preferWorktree: !detail && placement.value === "worktree",
     }),
     ...(shared &&
       !activeReference() && {
@@ -1811,6 +1917,7 @@ document.addEventListener("keydown", (event) => {
 });
 input.addEventListener("keydown", (event) => {
   if (
+    startCruise.hidden &&
     event.key === "@" &&
     !event.isComposing &&
     !event.ctrlKey &&

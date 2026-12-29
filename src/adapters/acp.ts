@@ -22,8 +22,10 @@ import {
 import { Child, executable } from "../process.js";
 import { BRAND } from "../brand.js";
 import { clean } from "../run-logs.js";
+import { assertSubmission } from "./submission.js";
 import {
   AgentFailure,
+  assertPlanningRequest,
   approvalText,
   commandApprovalSignal,
   failureKind,
@@ -249,6 +251,8 @@ export class AcpAdapter implements AgentAdapter {
     emit: (event: AgentEvent) => void,
     signal: AbortSignal,
   ): Promise<string> {
+    // ACP servers own their tools and need not ask us before using them.
+    assertPlanningRequest(request);
     const label = this.spec.label;
     return this.withAgent(request.cwd, request, signal, async (ctx, updates) => {
       let sessionId: string | undefined;
@@ -305,7 +309,6 @@ export class AcpAdapter implements AgentAdapter {
           sessionId = created.sessionId;
           configOptions = created.configOptions ?? [];
         }
-        emit({ type: "session", id: sessionId });
         if (request.model) {
           const model = findSelect(configOptions, "model");
           if (!model || !selectValues(model).some(({ value }) => value === request.model))
@@ -321,7 +324,6 @@ export class AcpAdapter implements AgentAdapter {
             sendOptions(signal),
           );
           configOptions = changed.configOptions;
-          emit({ type: "model", id: request.model });
         }
         if (request.effort) {
           const thought = findSelect(configOptions, "thought_level");
@@ -338,6 +340,9 @@ export class AcpAdapter implements AgentAdapter {
             sendOptions(signal),
           );
         }
+        if (request.beforeSubmit) await assertSubmission(request.beforeSubmit, signal);
+        emit({ type: "session", id: sessionId });
+        if (request.model) emit({ type: "model", id: request.model });
         const message = request.instructions
           ? request.instructions + "\n\nUser message:\n" + request.prompt
           : request.prompt;
@@ -357,15 +362,16 @@ export class AcpAdapter implements AgentAdapter {
           );
         return turn.text;
       } catch (error) {
+        if (!submitted && error instanceof AgentFailure && error.beforeTurn) throw error;
         if (signal.aborted) {
-          if (sessionId) {
+          if (submitted && sessionId) {
             try {
               await ctx.notify("session/cancel", { sessionId });
             } catch {
               /* The process tree is torn down next regardless. */
             }
           }
-          throw new AgentFailure("interrupted", label + t(" 会话已取消"), true);
+          throw new AgentFailure("interrupted", label + t(" 会话已取消"), true, !submitted);
         }
         const failure = acpFailure(error, label);
         if (!submitted && isQuotaFailure(failure.kind))

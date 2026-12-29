@@ -15,6 +15,7 @@ import {
   type AutopilotOptions,
 } from "../src/autopilot.js";
 import { prepareProtection } from "../src/protections.js";
+import { cruiseBrief } from "../src/desktop/cruise-report.js";
 import { certified, deliveryWindow, exportDelivery } from "../src/desktop/delivery.js";
 import {
   evaluationPrompt,
@@ -27,7 +28,10 @@ import { optionsSchema } from "../src/config.js";
 import { controlRun } from "../src/execution.js";
 import type { Suggestion } from "../src/next-steps.js";
 import * as commands from "../src/process.js";
-import { formatRunDetail } from "../src/report.js";
+import { program } from "../src/cli.js";
+import { formatCruiseClosing, formatRunDetail } from "../src/report.js";
+import { formatCruiseTerminalSummary } from "../src/cruise-terminal.js";
+import { configureCliLanguage } from "../src/cli-language.js";
 import { Store } from "../src/store.js";
 import { workflow } from "../src/workflow.js";
 import { afterChecks, afterEdit } from "../src/workflow-state.js";
@@ -86,6 +90,611 @@ function session(root = cruiseDirectory(), cwd = root) {
     });
   return { cwd, store, run, planner, worker, reviewer };
 }
+
+describe("a durable multi-agent relay", () => {
+  it("passes the prior reviewed revision and check quality to every new role without private replies", async () => {
+    const f = project();
+    const prompts: string[] = [];
+    let step = 0;
+    f.planner.run = async ({ prompt }) => {
+      prompts.push(prompt);
+      return plan(++step === 1 ? "Repair input" : "Check shortcuts");
+    };
+    f.worker.run = async ({ prompt }) => {
+      prompts.push(prompt);
+      f.write("edit-" + step, "edit");
+      return "Private writer log";
+    };
+    f.reviewer.run = async ({ prompt }) => {
+      prompts.push(prompt);
+      return "PASS\nPrivate review log\n[A1] first change checked\n[A2?] Private detail about shortcuts";
+    };
+    await f.run({
+      task: "Repair search",
+      acceptance: "Fix stale input\n\nKeep shortcuts\nTest focus",
+      maxRounds: 2,
+    });
+    const [next, prior] = f.store.recent();
+    const delivery = {
+      round: 1,
+      commit: prior!.autopilot!.commit,
+      checks: "passed",
+      objective: "Repair input",
+      manualChecks: [2],
+      missingEvidence: [3],
+    };
+    expect(next!.autopilot?.priorDelivery).toEqual(delivery);
+    expect(prior!.autopilot?.priorDelivery).toBeUndefined();
+    expect(prompts).toHaveLength(6);
+    for (const prompt of prompts.slice(3)) {
+      expect(prompt).toContain(delivery.commit);
+      expect(prompt).toContain("Repair input");
+      expect(prompt).toContain('"passed"');
+      expect(prompt).not.toContain("Private review log");
+      expect(prompt).not.toContain("Private detail about shortcuts");
+      expect(prompt).toMatch(/"manualChecks":\s*\[\s*2\s*\]/);
+      expect(prompt).toMatch(/"missingEvidence":\s*\[\s*3\s*\]/);
+    }
+    expect(prompts[3]).not.toContain("Private writer log");
+    expect(prompts[4]).not.toContain("Private writer log");
+  });
+  it("shows last-round pending criteria by original number, category and prior commit", async () => {
+    const f = project();
+    let plans = 0;
+    f.planner.run = async () => {
+      plans += 1;
+      if (plans === 1) return plan("Repair stale input", ["stale input fixed"]);
+      return JSON.stringify({ subtasks: [] });
+    };
+    f.worker.run = async () => {
+      f.write("note.txt", "autopilot\n");
+      return "Private writer log";
+    };
+    f.reviewer.run = async () =>
+      "PASS\nPrivate review detail\n[A1] stale input covered by test\n[A2?] Private detail about shortcuts";
+    const result = await f.run({
+      task: "Repair search",
+      acceptance: "Fix stale input\n\nKeep shortcuts\nTest focus",
+      maxRounds: 3,
+    });
+    expect(result).toMatchObject({ rounds: 2, commits: 1, failures: 0, stopReason: "no work" });
+    const [last, first] = f.store.recent();
+    const commit = first!.autopilot!.commit!;
+    expect(last!.autopilot?.priorDelivery).toEqual({
+      round: 1,
+      commit,
+      checks: "passed",
+      objective: "Repair stale input",
+      manualChecks: [2],
+      missingEvidence: [3],
+    });
+    const detail = formatRunDetail(f.store.describe(last!.id), f.store.attempts(last!.id));
+    expect(detail).toContain(
+      "Acceptance: still pending · execution succeeded · user acceptance not confirmed",
+    );
+    expect(detail).toContain("Previous delivery: " + commit + " · passed");
+    expect(detail).toContain(
+      "Previous open criteria (numbers follow nonempty lines of your acceptance):",
+    );
+    expect(detail).toContain(`[2] manual check · commit ${commit} · Keep shortcuts`);
+    expect(detail).toContain(`[3] missing evidence · commit ${commit} · Test focus`);
+    expect(detail).not.toContain("Previous manual checks:");
+    expect(detail).not.toContain("Previous criteria without notes:");
+    for (const privateText of [
+      "Private review detail",
+      "Private detail about shortcuts",
+      "Private writer log",
+    ])
+      expect(detail).not.toContain(privateText);
+  });
+  it.each([1, 2])("links %i read-only review(s) in last-round CLI status", async (rechecks) => {
+    const f = project();
+    const cruiseId = "review-status-chain-" + rechecks;
+    const projectKey = workspaceKey(f.cwd);
+    const enqueue = (text: string, kind: "task" | "constraint") =>
+      f.store.changeCruiseNote(projectKey, {
+        cruiseId,
+        version: f.store.inbox(cruiseId).version,
+        action: "add",
+        kind,
+        text,
+      });
+    let plans = 0;
+    let work = 0;
+    let reviews = 0;
+    f.planner.run = async () => {
+      plans += 1;
+      if (plans === 1) return plan("Repair stale input", ["stale input fixed"]);
+      if (plans <= rechecks + 1)
+        return plan("Recheck acceptance " + plans, ["note.txt contains a note"]);
+      return JSON.stringify({ subtasks: [] });
+    };
+    f.worker.run = async () => {
+      if (++work === 1) {
+        f.write("note.txt", "autopilot\n");
+        return "Private writer log\nWrote note.txt";
+      }
+      return "Checked without changing files";
+    };
+    f.reviewer.run = async () => {
+      reviews += 1;
+      if (reviews === 1)
+        return (
+          "PASS\nPrivate review one\n" +
+          "[A1] stale input covered by test\n" +
+          "[A2] shortcuts checked\n" +
+          "[A3] focus checked"
+        );
+      const stage = reviews - 1;
+      // The final planning pass has no task to perform. A new constraint
+      // requests reassessment without silently abandoning a user task.
+      if (stage === rechecks) enqueue("Preserve the current shortcuts", "constraint");
+      else enqueue("Next check " + stage, "task");
+      if (stage === 1)
+        return (
+          "PASS\nPrivate review two\n" +
+          "[A1] stale input covered by test\n" +
+          "[A2?] Private shortcut manual check"
+        );
+      return (
+        "PASS\nPrivate review three\n" +
+        "[A1] stale input covered by test\n" +
+        "[A2] shortcuts observed again"
+      );
+    };
+    const result = await f.run({
+      cruiseId,
+      task: "Repair search",
+      acceptance: "Fix stale input\n\nKeep shortcuts\nTest focus",
+      maxRounds: 5,
+    });
+    const totalRounds = rechecks + 2;
+    expect(result).toMatchObject({
+      rounds: totalRounds,
+      commits: 1,
+      failures: 0,
+      stopReason: "no work",
+    });
+    const runs = Array.from(
+      f.store.cruiseRuns(undefined, undefined, undefined, { cruiseId, chronological: true }),
+    );
+    expect(runs).toHaveLength(totalRounds);
+    const commitRound = runs[0]!;
+    const last = runs.at(-1)!;
+    const commit = commitRound.autopilot!.commit!;
+    expect(commitRound.autopilot!.round).toBe(1);
+    for (const [index, round] of runs.slice(1, -1).entries()) {
+      expect(round.autopilot).toMatchObject({ round: index + 2, noWork: true });
+      expect(round.autopilot!.commit).toBeUndefined();
+    }
+    expect(last.autopilot).toMatchObject({ round: totalRounds, noWork: true });
+    expect(last.autopilot!.priorDelivery).toBeUndefined();
+    expect(f.store.attempts(last.id).map((attempt) => attempt.phase)).toEqual(["plan"]);
+    expect(f.git("rev-list", "--count", "HEAD")).toBe("2");
+
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await program.parseAsync([
+        "node",
+        "cli.js",
+        "--state-dir",
+        join(f.root, "state"),
+        "status",
+        last.id,
+      ]);
+      const detail = String(log.mock.calls.at(-1)?.[0]);
+      expect(detail).toContain(
+        "Acceptance: still pending · execution succeeded · user acceptance not confirmed",
+      );
+      expect(detail).toContain(`Linked delivery (round 1): ${commit} · passed`);
+      expect(detail).toContain(`[3] missing evidence · commit ${commit} · Test focus`);
+      if (rechecks === 1) {
+        expect(detail).toContain(`[2] manual check · commit ${commit} · Keep shortcuts`);
+      } else {
+        expect(detail).not.toContain("[2]");
+        expect(detail).not.toContain("Keep shortcuts");
+      }
+      for (const privateText of [
+        "Private review one",
+        "Private review two",
+        "Private review three",
+        "Private shortcut manual check",
+        "Private writer log",
+        "Next check 1",
+        "Next check 2",
+      ])
+        expect(detail).not.toContain(privateText);
+
+      await program.parseAsync([
+        "node",
+        "cli.js",
+        "--state-dir",
+        join(f.root, "state"),
+        "status",
+        last.id,
+        "--json",
+      ]);
+      const raw = JSON.parse(String(log.mock.calls.at(-1)?.[0])) as {
+        run: { autopilot?: { priorDelivery?: unknown } };
+      };
+      expect(raw.run.autopilot?.priorDelivery).toBeUndefined();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("recovers verified empty acceptance notes in CLI status after two commits and an empty plan", async () => {
+    const f = project();
+    const cruiseId = "notes-after-two-commits";
+    let plans = 0;
+    f.planner.run = async () => {
+      plans += 1;
+      if (plans === 1) return plan("First improvement", ["first.txt exists"]);
+      if (plans === 2) return plan("Second improvement", ["second.txt exists"]);
+      return JSON.stringify({ subtasks: [] });
+    };
+    let edits = 0;
+    f.worker.run = async () => {
+      edits += 1;
+      f.write(edits === 1 ? "first.txt" : "second.txt", "delivered\n");
+      return "Private writer log " + edits;
+    };
+    let reviews = 0;
+    f.reviewer.run = async () => {
+      reviews += 1;
+      return (
+        "PASS\nPrivate review " +
+        reviews +
+        "\n[A1] First condition checked in first.txt" +
+        "\n[A2] Second condition checked in second.txt" +
+        "\n[A3] Third condition checked in tracked files"
+      );
+    };
+    const result = await f.run({
+      cruiseId,
+      task: "Repair search",
+      acceptance: "First condition\nSecond condition\nThird condition",
+      maxRounds: 5,
+    });
+    expect(result).toMatchObject({ rounds: 3, commits: 2, failures: 0, stopReason: "no work" });
+    const runs = Array.from(
+      f.store.cruiseRuns(undefined, undefined, undefined, { cruiseId, chronological: true }),
+    );
+    expect(runs).toHaveLength(3);
+    const commit = runs[1]!.autopilot!.commit!;
+    const last = runs[2]!;
+    const before = f.store.describe(last.id);
+    expect(before.autopilot).toMatchObject({
+      round: 3,
+      noWork: true,
+      priorDelivery: { round: 2, commit, checks: "passed" },
+    });
+    expect(before.autopilot!.priorDelivery).not.toHaveProperty("manualChecks");
+    expect(before.autopilot!.priorDelivery).not.toHaveProperty("missingEvidence");
+    const storedPrior = structuredClone(before.autopilot!.priorDelivery);
+    const storedRun = JSON.stringify(before);
+
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await program.parseAsync([
+        "node",
+        "cli.js",
+        "--state-dir",
+        join(f.root, "state"),
+        "status",
+        last.id,
+      ]);
+      const detail = String(log.mock.calls.at(-1)?.[0]);
+      expect(detail).toContain(
+        "Acceptance: no open criteria in the latest linked review · execution succeeded",
+      );
+      expect(detail).toContain(`Previous delivery: ${commit} · passed`);
+      expect(detail).not.toContain("did not carry linked acceptance notes");
+      expect(detail).not.toContain("Acceptance: unknown");
+      expect(detail).not.toContain("user acceptance not confirmed");
+      expect(detail).not.toContain("Private review");
+      expect(detail).not.toContain("Private writer log");
+      expect(detail).not.toContain("First condition");
+
+      await program.parseAsync([
+        "node",
+        "cli.js",
+        "--state-dir",
+        join(f.root, "state"),
+        "status",
+        last.id,
+        "--json",
+      ]);
+      const raw = JSON.parse(String(log.mock.calls.at(-1)?.[0])) as {
+        run: { autopilot?: { priorDelivery?: unknown } };
+      };
+      expect(raw.run.autopilot?.priorDelivery).toEqual(storedPrior);
+    } finally {
+      log.mockRestore();
+    }
+    expect(JSON.stringify(f.store.describe(last.id))).toBe(storedRun);
+  });
+  it("keeps acceptance unknown without a shared task while preserving the linked commit", async () => {
+    const f = project();
+    let plans = 0;
+    f.planner.run = async () => {
+      plans += 1;
+      if (plans === 1) return plan("Repair stale input", ["stale input fixed"]);
+      return JSON.stringify({ subtasks: [] });
+    };
+    f.worker.run = async () => {
+      f.write("note.txt", "autopilot\n");
+      return "Private writer log";
+    };
+    f.reviewer.run = async () =>
+      "PASS\nPrivate review detail\n[A1] stale input covered by test\n[A2?] Private detail about shortcuts";
+    const result = await f.run({
+      acceptance: "Fix stale input\n\nKeep shortcuts\nTest focus",
+      maxRounds: 3,
+    });
+    expect(result).toMatchObject({ rounds: 2, commits: 1, failures: 0, stopReason: "no work" });
+    const [last, first] = f.store.recent();
+    const commit = first!.autopilot!.commit!;
+    expect(last!.autopilot?.priorDelivery).toEqual({
+      round: 1,
+      commit,
+      checks: "passed",
+    });
+    const detail = formatRunDetail(f.store.describe(last!.id), f.store.attempts(last!.id));
+    expect(detail).toContain(
+      "Acceptance: unknown · execution succeeded · previous criteria could not be linked reliably",
+    );
+    expect(detail).toContain("Previous delivery: " + commit + " · passed");
+    expect(detail).toContain(
+      "Previous delivery did not carry linked acceptance notes; open criteria are unknown.",
+    );
+    expect(detail).not.toContain("Keep shortcuts");
+    expect(detail).not.toContain("Test focus");
+    expect(detail).not.toContain("manual check · commit");
+    expect(detail).not.toContain("missing evidence · commit");
+    for (const privateText of [
+      "Private review detail",
+      "Private detail about shortcuts",
+      "Private writer log",
+    ])
+      expect(detail).not.toContain(privateText);
+  });
+  it("works from committed HEAD in a separate checkout, preserving all local edits and the source branch", async () => {
+    const f = project();
+    const head = f.git("rev-parse", "HEAD");
+    f.write("local.txt", "staged changes");
+    f.git("add", "local.txt");
+    f.write("local.txt", "unstaged changes");
+    f.write("private.txt", "draft");
+    const status = f.git("status", "--porcelain");
+    const sourceBranch = f.git("symbolic-ref", "HEAD");
+    const paths: string[] = [];
+    f.worker.run = async ({ cwd }) => {
+      paths.push(cwd);
+      writeFileSync(join(cwd, "note.txt"), "delivered");
+      return "Edited";
+    };
+    const result = await f.run({
+      worktree: true,
+      task: "Add note",
+      requireChecks: true,
+      config: config({
+        testCommands: [
+          [
+            process.execPath,
+            "-e",
+            "const fs=require('node:fs');if(fs.existsSync('local.txt')||fs.existsSync('private.txt')||!fs.existsSync('note.txt'))process.exit(1)",
+          ],
+        ],
+      }),
+    });
+    expect(result).toMatchObject({ commits: 1, failures: 0 });
+    const [round] = f.store.recent();
+    expect(round?.initial.worktree).toMatchObject({
+      project: f.cwd,
+      base: head,
+      branch: expect.stringMatching(/^ekiden\/cruise-/),
+    });
+    expect(round?.cwd).not.toBe(f.cwd);
+    expect(paths).toEqual([round!.cwd]);
+    expect(certified(round!)).toMatchObject({ checks: "passed" });
+    expect(f.git("show", round!.autopilot!.commit! + ":note.txt")).toBe("delivered");
+    expect(f.git("status", "--porcelain")).toBe(status);
+    expect(f.git("rev-parse", "HEAD")).toBe(head);
+    expect(f.git("symbolic-ref", "HEAD")).toBe(sourceBranch);
+    expect(readFileSync(f.path("local.txt"), "utf8")).toBe("unstaged changes");
+    expect(f.git("show", ":local.txt")).toBe("staged changes");
+    expect(readFileSync(f.path("private.txt"), "utf8")).toBe("draft");
+  });
+
+  it("refuses a stale source before creating a cruise worktree or dispatching a planner", async () => {
+    const f = project();
+    const before = f.git("worktree", "list", "--porcelain");
+    const planner = vi.spyOn(f.planner, "run");
+    await expect(
+      f.run({
+        worktree: true,
+        expected: { root: f.cwd, branch: f.git("symbolic-ref", "HEAD"), head: "0".repeat(40) },
+      }),
+    ).rejects.toThrow(/工作区/);
+    expect(f.git("worktree", "list", "--porcelain")).toBe(before);
+    expect(planner).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "keeps the actual edit for a reviewer decision without guessing or replaying it (recovery %s)",
+    async (madRun) => {
+      const f = project();
+      const question = "Should clearing search keep filters from the previous query?";
+      const before = f.git("rev-parse", "HEAD");
+      const prompts: string[] = [];
+      f.reviewer.run = async ({ prompt }) => {
+        prompts.push(prompt);
+        return "BLOCK\r\nNEEDS_INPUT\r\n" + question;
+      };
+      const result = await f.run({ task: "Reset search", madRun, maxRounds: 4 });
+      expect(result).toMatchObject({ rounds: 1, commits: 0, stopReason: "needs input" });
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).toContain("NEEDS_INPUT");
+      expect(f.git("rev-parse", "HEAD")).toBe(before);
+      expect(f.git("status", "--short")).toContain("note.txt");
+      const [run] = f.store.recent();
+      expect(run).toMatchObject({
+        phase: "done",
+        status: "blocked",
+        message: question,
+        autopilot: { needsInput: true },
+      });
+      expect(f.store.attempts(run!.id).some((a) => a.phase === "repair")).toBe(false);
+    },
+  );
+
+  it("applies decisions in place without handing off a question, repeating an edit or losing the round limit", async () => {
+    const f = project();
+    const task = "Fix search";
+    const acceptance = "Preserve keyboard navigation";
+    const goal = "Keep the filters";
+    const detail = "Clear only the query text";
+    const first = "Which filters should remain?";
+    const second = "What should the escape key clear?";
+    const prompts: string[] = [];
+    let plans = 0,
+      edits = 0,
+      reviews = 0;
+    f.planner.run = async ({ prompt }) => {
+      prompts.push(prompt);
+      plans++;
+      if (plans === 1) return JSON.stringify({ subtasks: [], needsInput: first });
+      if (plans === 2) return plan("Improve search");
+      return '{"subtasks":[]}';
+    };
+    f.worker.run = async ({ prompt }) => {
+      prompts.push(prompt);
+      f.write("note.txt", "search");
+      edits++;
+      return "Implemented";
+    };
+    f.reviewer.run = async ({ prompt }) => {
+      prompts.push(prompt);
+      if (++reviews === 1) return "BLOCK\nNEEDS_INPUT\n" + second;
+      return "PASS\nChecked the chosen behavior.";
+    };
+    const adapters = checkingAgents({ codex: f.reviewer, zcode: f.planner, opencode: f.worker });
+    const start = await f.run({ task, acceptance, adapters, madRun: true, maxRounds: 2 });
+    expect(start.stopReason).toBe("needs input");
+    const run = f.store.recent()[0]!;
+    const resume = (index: number, text: string, automatic = false) =>
+      resumeAutopilot({
+        run,
+        store: f.store,
+        adapters,
+        signal: AbortSignal.timeout(25_000),
+        publish: () => {},
+        automatic,
+        answer: { index, text },
+      });
+    expect((await resume(0, goal, true)).stopReason).toBe("decision changed");
+    expect((await resume(0, goal)).stopReason).toBe("needs input");
+    expect(f.store.get(run.id).message).toBe(second);
+    expect((await resume(0, goal)).stopReason).toBe("decision changed");
+    expect(edits).toBe(1);
+    f.write("user.txt", "new local change");
+    expect((await resume(1, detail)).stopReason).toBe("round not resumable");
+    expect(f.store.get(run.id).autopilot?.decisions).toEqual([goal]);
+    rmSync(join(f.cwd, "user.txt"));
+    expect(await resume(1, detail)).toMatchObject({ commits: 1, rounds: 2 });
+    expect(f.store.get(run.id).autopilot?.decisions).toEqual([goal, detail]);
+    expect(f.store.recent()[0]?.autopilot).toMatchObject({
+      id: run.autopilot?.id,
+      deadline: run.autopilot?.deadline,
+      maxRounds: 2,
+      decisions: [goal, detail],
+    });
+    expect([plans, edits, reviews]).toEqual([3, 1, 2]);
+    for (const prompt of prompts.slice(1)) {
+      expect(prompt).toContain(task);
+      expect(prompt).toContain(acceptance);
+      expect(prompt).toContain(goal);
+      expect(prompt).not.toContain(first);
+      expect(prompt).not.toContain(second);
+    }
+    for (const prompt of prompts.slice(-2)) expect(prompt).toContain(detail);
+    expect((await resume(1, detail)).stopReason).toBe("decision changed");
+  });
+
+  it("asks once when a missing decision blocks the goal, even with automated recovery enabled", async () => {
+    const f = project();
+    const message = "Which data format should be preserved?";
+    f.planner.run = async () => JSON.stringify({ subtasks: [], needsInput: message });
+    f.worker.run = async () => {
+      throw Error("No writer should run");
+    };
+    const result = await f.run({ task: "Migrate search", madRun: true, maxRounds: 5 });
+    expect(result).toMatchObject({ rounds: 1, commits: 0, stopReason: "needs input" });
+    const [run] = f.store.recent();
+    expect(run).toMatchObject({
+      status: "blocked",
+      phase: "done",
+      message,
+      autopilot: { needsInput: true },
+    });
+    expect(f.store.attempts(run!.id).map((a) => a.phase)).toEqual(["plan"]);
+  });
+});
+
+describe("per-cruise checks", () => {
+  it("keeps approved checks mandatory through a repair, a review and the next round without a directive", async () => {
+    const f = project();
+    const reviews: string[] = [];
+    const writers: string[] = [];
+    const checks = [
+      [process.execPath, "-e", "process.exit(require('node:fs').existsSync('fixed') ? 0 : 2)"],
+    ];
+    const task = "Keep the keyboard shortcuts. Fix search.";
+    const acceptance = "Esc clears the input.\nLate results stay hidden.";
+    let plans = 0;
+    f.planner.run = async () => plan(++plans === 1 ? "First" : "Second");
+    f.worker.run = async ({ prompt }) => {
+      writers.push(prompt);
+      f.write(writers.length === 1 ? "first" : writers.length === 2 ? "fixed" : "second", "edit");
+      return "Implemented the step.";
+    };
+    f.reviewer.run = async ({ prompt }) => {
+      reviews.push(prompt);
+      return "PASS\nChecked.";
+    };
+    const result = await f.run({
+      task,
+      acceptance,
+      requireChecks: true,
+      maxRounds: 2,
+      config: config({ testCommands: checks }),
+      adapters: registered({ codex: f.reviewer, opencode: f.worker, zcode: f.planner }),
+    });
+    expect(result).toMatchObject({ commits: 2, failures: 0 });
+    expect(writers).toHaveLength(3);
+    expect(writers[1]).toContain("exited 2");
+    expect(writers.every((text) => !text.includes("optional testCommands"))).toBe(true);
+    expect(reviews).toHaveLength(2);
+    for (const text of [...writers, ...reviews]) {
+      expect(text).toContain(task);
+      expect(text).toContain(JSON.stringify(acceptance));
+    }
+    for (const text of reviews) expect(text).toContain("exited 0");
+    for (const run of f.store.recent()) {
+      expect(run.options.requireChecks).toBe(true);
+      expect(run.verification).toBe("passed");
+      expect(run.verifiedFingerprint).toBe(run.autopilot?.reviewedFingerprint);
+    }
+  });
+  it("refuses a required check without a suite before dispatch", async () => {
+    const f = project();
+    await expect(
+      f.run({ requireChecks: true, config: config({ testCommands: [] }) }),
+    ).rejects.toThrow(/testCommands/);
+    expect(f.store.recent()).toEqual([]);
+  });
+});
 
 // The integration tests cover real commits and the following planning turn.
 // Vary history through the same plan parser and SQLite queries without running
@@ -501,7 +1110,16 @@ describe("review block classification", () => {
       ),
     ).toBe("code-defect");
     expect(reviewBlockKind("BLOCK")).toBe("human");
+    expect(reviewBlockKind("BLOCK\nNEEDS_INPUT\nMissing test results. Which format?")).toBe(
+      "human",
+    );
+    expect(reviewBlockKind("BLOCK\nNEEDS_INPUT")).toBe("human");
     expect(reviewBlockKind("BLOCK\nVERIFY_ONLY")).toBe("human");
+    expect(reviewBlockKind("BLOCK\nCANNOT_INSPECT")).toBe("human");
+    expect(reviewBlockKind("BLOCK\r\nCANNOT_INSPECT\r\n无法核实源码")).toBe(
+      "inspection-unavailable",
+    );
+    expect(reviewBlockKind("BLOCK\nThe heading says CANNOT_INSPECT")).toBe("code-defect");
     expect(reviewBlockKind("BLOCK\nMissing API output")).toBe("code-defect");
     expect(reviewBlockKind("BLOCK\nMissing build artifact")).toBe("code-defect");
     expect(reviewBlockKind("BLOCK\n尚缺正式构建通过的证据。")).toBe("missing-verification");
@@ -722,6 +1340,7 @@ describe("runAutopilot", () => {
       expect(release).toHaveBeenCalledTimes(1);
       const [run] = f.store.recent();
       expect(run?.autopilot?.correction?.verificationOnly).toBeUndefined();
+      if (!edited) expect(run?.message).toBe("No changes after blocking review");
       expect(f.store.attempts(run!.id).map(({ phase }) => phase)).toEqual([
         "plan",
         "implement",
@@ -1079,7 +1698,7 @@ describe("runAutopilot", () => {
     expect(f.store.recent()[0]?.verificationFailure).toBeUndefined();
   });
 
-  it("keeps the repeated-failure hint when mad-run escalates to the next executor", async () => {
+  it("keeps the failure hint on escalation and identifies the same repairer after review", async () => {
     const f = project();
     let workerCalls = 0;
     f.worker.run = async () => {
@@ -1089,9 +1708,11 @@ describe("runAutopilot", () => {
     };
     const repairPrompts: string[] = [];
     f.reviewer.run = async ({ role, prompt }) => {
-      if (role === "review") return "PASS\nReviewed.";
+      if (role === "review")
+        return repairPrompts.length === 1 ? "BLOCK\nAdd the missing example." : "PASS\nReviewed.";
       repairPrompts.push(prompt);
       f.write("note.txt", "good");
+      if (repairPrompts.length > 1) f.write("example.txt", "example");
       return "Fixed";
     };
     const result = await f.run({
@@ -1111,8 +1732,19 @@ describe("runAutopilot", () => {
     });
     expect(result.commits).toBe(1);
     expect(workerCalls).toBe(2);
-    expect(repairPrompts).toHaveLength(1);
+    expect(repairPrompts).toHaveLength(2);
     expect(repairPrompts[0]).toContain(repeatedHint);
+    expect(repairPrompts[1]).toContain("Add the missing example.");
+    const [run] = f.store.recent();
+    const repairs = f.store
+      .attempts(run!.id)
+      .filter((a) => a.phase === "repair" && a.agent === "codex");
+    expect(repairs.map((a) => a.reason)).toEqual([
+      "repair escalation after opencode",
+      "continuing after an earlier relay",
+    ]);
+    expect(run?.autopilot?.journey?.events.filter((e) => e.kind === "escalate")).toHaveLength(1);
+    expect(f.store.logs(run!.id)).not.toContain("fallback after unavailable");
   });
 
   it("persists only a bounded repeated-failure digest across resume", async () => {
@@ -1289,6 +1921,9 @@ describe("runAutopilot", () => {
       status: "blocked",
       message: "The correction discarded the entire implementation",
     });
+    const summary = formatCruiseTerminalSummary(f.store, run!.autopilot!.id!);
+    expect(summary).toContain("repair failed");
+    expect(summary).not.toMatch(/Review blocked|Verification failed/i);
     expect(f.store.attempts(run!.id).map(({ phase }) => phase)).toEqual([
       "plan",
       "implement",
@@ -1648,6 +2283,9 @@ describe("runAutopilot", () => {
     ).toHaveLength(1);
     expect(planner.mock.calls[1]![0].prompt).toContain("Already reviewed and committed");
     expect(planner.mock.calls[1]![0].prompt).toContain("Improve the demo note");
+    const prior = f.store.recent()[1]!.autopilot?.priorDelivery;
+    expect(prior).toMatchObject({ round: 1, checks: "passed" });
+    expect(prior).not.toHaveProperty("objective");
     expect(f.store.recent()[0]).toMatchObject({
       status: "succeeded",
       autopilot: { noWork: true },
@@ -1766,6 +2404,19 @@ describe("runAutopilot", () => {
     const isolated = runs.find((run) => run.subtasks?.[0]?.objective === "Independent feature");
     expect(isolated?.cwd).not.toBe(f.cwd);
     expect(isolated?.autopilot?.commit).toBeTruthy();
+    const report = cruiseBrief(
+      f.store,
+      isolated!.autopilot!.id!,
+      isolated!.initial.worktree!.project,
+    )!;
+    expect(report.concerns).toMatchObject([{ isolated: true, round: 2 }]);
+    expect(report.events.filter((e) => e.kind === "preserved")).toMatchObject([{ round: 2 }]);
+    const receipt = formatCruiseTerminalSummary(f.store, isolated!.autopilot!.id!)!;
+    for (const row of runs.filter((r) => r.autopilot?.commit))
+      expect(receipt).toContain(row.autopilot!.commit!.slice(0, 12));
+    expect(receipt.match(/preserved worktree/g)).toHaveLength(1);
+    expect(receipt).toContain("status " + latest.autopilot!.skipped![0]!.runId);
+    expect(receipt).not.toMatch(/start a new cruise|resume /);
   });
 
   it("requires project rules across planning, editing, repair and review before delivery", async () => {
@@ -1803,18 +2454,19 @@ describe("runAutopilot", () => {
 
   it("keeps the last on-time delivery while a late round finishes and subsequent edits stay private", async () => {
     const f = project();
+    const duration = parseDuration("1m");
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     let step = 0;
     f.planner.run = async () => plan("Step " + ++step);
     f.worker.run = async () => {
-      if (step === 2) clock.mockReturnValue(now + parseDuration("5h") + 1);
+      if (step === 2) clock.mockReturnValue(now + duration + 1);
       f.write("销售.txt", step === 1 ? "reconciled" : "extra edits");
       f.write(".gitattributes", "*.txt export-ignore\n");
       writeFileSync(f.path("a.png"), Buffer.from([0, 255, 34]));
       return "Done";
     };
-    const result = await f.run({ maxRounds: 3, config: config({ testCommands: [] }) });
+    const result = await f.run({ duration, maxRounds: 3, config: config({ testCommands: [] }) });
     expect(result.commits).toBe(2);
     const runs = f.store.recent();
     const id = runs[0]!.autopilot!.id!;
@@ -1937,15 +2589,53 @@ describe("runAutopilot", () => {
     },
   );
 
-  it("finishes the active round but starts no more work once the time window closes", async () => {
+  it("keeps a queued note unscheduled when an empty plan crosses the deadline", async () => {
     const f = project();
+    const cruiseId = "last-plan";
+    const duration = parseDuration("1m");
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     f.planner.run = async () => {
-      clock.mockReturnValue(now + parseDuration("5h"));
+      f.store.changeCruiseNote(workspaceKey(f.cwd), {
+        cruiseId,
+        version: 0,
+        action: "add",
+        kind: "constraint",
+        text: "Private queued note",
+      });
+      clock.mockReturnValue(now + duration);
+      return JSON.stringify({ subtasks: [] });
+    };
+    expect(await f.run({ duration, cruiseId, maxRounds: 2 })).toMatchObject({
+      rounds: 1,
+      commits: 0,
+      stopReason: "deadline",
+    });
+    const run = f.store.latestCruiseRun(cruiseId)!;
+    const context = { latest: true, pendingNotes: f.store.pendingNotes(cruiseId) };
+    const attempts = f.store.attempts(run.id);
+    expect(context.pendingNotes).toBe(true);
+    expect(attempts.map((attempt) => attempt.phase)).toEqual(["plan"]);
+    const detail = formatRunDetail(run, attempts, [], undefined, context);
+    const closing = formatCruiseClosing(run, context, attempts)!;
+    expect(detail).toContain(closing);
+    expect(detail).toContain("Verification: not run");
+    expect(closing).toContain("Deadline reached");
+    expect(closing).toContain("Empty plan");
+    expect(closing).toContain("start a new cruise");
+    expect(detail).not.toMatch(/stopped early|for the next round|Private queued note/);
+  });
+
+  it("finishes the active round but starts no more work once the time window closes", async () => {
+    const f = project();
+    const duration = parseDuration("1m");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    f.planner.run = async () => {
+      clock.mockReturnValue(now + duration);
       return plan("Last improvement");
     };
-    await expect(f.run({ maxRounds: undefined })).resolves.toMatchObject({
+    await expect(f.run({ duration, maxRounds: undefined })).resolves.toMatchObject({
       rounds: 1,
       commits: 1,
       stopReason: "deadline",
@@ -2075,10 +2765,17 @@ describe("runAutopilot", () => {
   it.each([
     ["BLOCK", "BLOCK\nA required case is missing."],
     ["no verdict", "PASS is not warranted yet."],
-  ])("never commits when review returns %s", async (_label, answer) => {
+    ["checklist only", "[A1] Verified note.txt against the request. All checks passed."],
+  ])("never commits when review returns %s", async (label, answer) => {
     const f = project();
-    f.reviewer.run = async () => answer;
+    let request = "";
+    f.reviewer.run = async ({ prompt }) => {
+      request = prompt;
+      return answer;
+    };
     const result = await f.run({ maxRounds: 4 });
+    if (label === "checklist only")
+      expect(request).toContain("line 2, never in place of the verdict");
     expect(result).toMatchObject({ rounds: 1, commits: 0, stopReason: "review blocked" });
     const [run] = f.store.recent();
     expect(run).toMatchObject({ status: "blocked" });
@@ -2092,6 +2789,104 @@ describe("runAutopilot", () => {
     expect(f.git("rev-list", "--count", "HEAD")).toBe("1");
     expect(f.git("diff", "--cached", "--name-only")).toBe("");
     expect(f.git("status", "--porcelain")).toBe("?? note.txt");
+    const view = f.store.describe(run!.id);
+    const attempts = f.store.attempts(view.id);
+    const current = { latest: true, active: false };
+    try {
+      for (const language of ["en", "zh-CN"]) {
+        configureCliLanguage(["--lang", language]);
+        const retry = "resume " + view.id;
+        const detail = formatRunDetail(view, attempts, [], undefined, current);
+        const closing = formatCruiseClosing(view, current, attempts);
+        const stale = formatRunDetail(view, attempts, [], undefined, { latest: false });
+        expect(stale).not.toContain(retry);
+        const receipt = formatCruiseTerminalSummary(f.store, view.autopilot!.id!)!;
+        for (const text of [detail, closing, receipt]) {
+          expect(text).not.toContain("autopilot --cwd");
+          if (label !== "BLOCK") {
+            expect(text).toContain(retry);
+            expect(text).toContain(language === "en" ? "retry review" : "重新审查");
+          } else {
+            expect(text).not.toContain(retry);
+            expect(text).toContain(language === "en" ? "Review blocked" : "审查未通过");
+          }
+        }
+      }
+    } finally {
+      configureCliLanguage(["--lang", "en"]);
+    }
+  });
+
+  it.each([false, true])(
+    "leaves an uninspectable step unapproved without repeating successful commands (edit %s)",
+    async (edit) => {
+      const f = project();
+      vi.spyOn(f.planner, "run")
+        .mockResolvedValueOnce(plan("Check the saved note"))
+        .mockResolvedValueOnce('{"subtasks":[]}');
+      const work = vi.spyOn(f.worker, "run");
+      if (!edit) work.mockResolvedValue("No change required");
+      const review = vi
+        .spyOn(f.reviewer, "run")
+        .mockImplementation(async ({ prompt }) =>
+          prompt.includes("CANNOT_INSPECT")
+            ? "BLOCK\nCANNOT_INSPECT\nI cannot read the test file. Missing test evidence."
+            : "BLOCK\nVERIFY_ONLY\nI cannot read the test file. Missing test evidence.",
+        );
+      const result = await f.run({ madRun: true, maxRounds: 2, requireChecks: true });
+      expect(result).toMatchObject({ rounds: 2, commits: 0 });
+      expect(work).toHaveBeenCalledTimes(1);
+      expect(review).toHaveBeenCalledTimes(1);
+      const [first, last] = f.store.recent().reverse();
+      expect(first).toMatchObject({ status: "blocked", verification: "passed" });
+      expect(first?.autopilot?.correction).toBeUndefined();
+      expect(last?.autopilot?.skipped).toMatchObject([{ runId: first!.id }]);
+      expect(last?.root !== first?.root).toBe(edit);
+      if (edit) expect(readFileSync(join(first!.cwd, "note.txt"), "utf8")).toBe("autopilot\n");
+      expect(f.store.attempts(first!.id).map((a) => a.phase)).toEqual([
+        "plan",
+        "implement",
+        "test",
+        "review",
+      ]);
+      const id = first!.autopilot!.id!;
+      const report = cruiseBrief(f.store, id, first!.root)!;
+      expect(report.concerns[0]?.stop).toEqual({ reason: "review-unavailable", phase: "review" });
+      const receipt = formatCruiseTerminalSummary(f.store, id);
+      expect(receipt).toContain("review could not inspect files");
+      expect(receipt).not.toContain("Missing test evidence");
+    },
+  );
+
+  it("keeps a skipped read-only review on the same checkout without inventing a saved worktree", async () => {
+    const f = project();
+    vi.spyOn(f.planner, "run")
+      .mockResolvedValueOnce(plan("Audit existing notes"))
+      .mockResolvedValueOnce('{"subtasks":[]}');
+    vi.spyOn(f.worker, "run").mockResolvedValue("No change required");
+    vi.spyOn(f.reviewer, "run").mockResolvedValue("BLOCK\nVERIFY_ONLY\nMissing build evidence");
+    await f.run({ madRun: true, maxRounds: 2, config: config({ testCommands: [] }) });
+    const [first, last] = f.store.recent().reverse();
+    expect(last?.autopilot?.skipped).toMatchObject([{ runId: first!.id }]);
+    expect(last?.root).toBe(first!.root);
+    expect(first!.initial.fingerprint).toBe(first!.checkpoint.fingerprint);
+    const report = cruiseBrief(f.store, first!.autopilot!.id!, first!.root)!;
+    expect(report.concerns).toMatchObject([{ runId: first!.id, outcome: "review-blocked" }]);
+    expect(report.concerns[0]?.isolated).toBeUndefined();
+    expect(report.events.map((event) => event.kind)).not.toContain("preserved");
+    try {
+      for (const language of ["en", "zh-CN"]) {
+        configureCliLanguage(["--lang", language]);
+        const receipt = formatCruiseTerminalSummary(f.store, first!.autopilot!.id!)!;
+        expect(receipt).toContain(language === "en" ? "review blocked" : "审查未通过");
+        expect(receipt).toContain("status " + first!.id);
+        expect(receipt).not.toMatch(
+          /Missing build evidence|preserved worktree|保留的工作树|工作树已保留/,
+        );
+      }
+    } finally {
+      configureCliLanguage(["--lang=en"]);
+    }
   });
 
   it("collects missing build evidence for a read-only round without an empty commit", async () => {
@@ -2416,6 +3211,11 @@ describe("runAutopilot", () => {
       stopReason: "stop unconfirmed",
     });
     expect(f.store.recent()).toMatchObject([{ locked: true, status: "blocked" }]);
+    const last = f.store.recent()[0]!;
+    const receipt = formatCruiseTerminalSummary(f.store, last.autopilot!.id!)!;
+    expect(receipt).toContain("Stop unconfirmed");
+    expect(receipt).not.toMatch(/start a new cruise|deadline reached|no open criteria/i);
+    expect(receipt).not.toContain("resume " + last.id);
   });
 
   it("repairs successive failures in check and build, then requires a new PASS", async () => {
@@ -2503,6 +3303,17 @@ describe("runAutopilot", () => {
       expect(run?.autopilot?.limitedPools).toEqual([]);
       expect(run?.sessions.implement).toEqual({ opencode: "worker-only", codex: "codex-repair" });
       expect(f.store.logs(run!.id)).toContain("Escalating failed repairs from opencode to codex");
+      const status = formatRunDetail(f.store.describe(run!.id), f.store.attempts(run!.id));
+      expect(status.match(/Confirmed handoff ·/g)).toHaveLength(1);
+      expect(status).toContain(
+        "Confirmed handoff · replacement replied after failed repairs · round 1 · OpenCode → Codex",
+      );
+      expect(status).not.toContain("worker-only");
+      expect(status).not.toContain("codex-repair");
+      const handoffLine = status.split("\n").find((line) => line.startsWith("Confirmed handoff ·"));
+      expect(handoffLine).toBeDefined();
+      expect(handoffLine).not.toContain("Tried");
+      expect(handoffLine).not.toContain("Fixed");
     },
   );
 

@@ -122,6 +122,13 @@ lines.on("line", (line) => {
   }
   if (method === "turn/start") {
     mode = params.input[0].text;
+    if (mode === "replan" || mode === "no-stop") {
+      reply({turn:{id:"new",status:"inProgress"}});
+      message("new","Added the parser. Tests still pending.");
+      completed("new","inProgress");
+      completed("new","unknown");
+      return send({method:"item/started",params:{threadId:thread,turnId:"new",item:{id:"in-progress",type:"commandExecution"}}});
+    }
     if (mode.startsWith("steer")) {
       completed("old", "completed");
       return reply({ turn: { id: "new", status: "inProgress" } });
@@ -279,7 +286,8 @@ lines.on("line", (line) => {
   }
   if (method === "turn/interrupt") {
     fs.writeFileSync("interrupt.json", JSON.stringify(params));
-    if (mode === "steer-wait") {
+    if (mode === "no-stop") return send({id,error:{message:"could not confirm interruption"}});
+    if (mode === "steer-wait" || mode === "replan") {
       reply({});
       return completed("new", "interrupted");
     }
@@ -768,6 +776,30 @@ describe("Codex turn isolation", () => {
       expect(f.read("interrupt.json")).toEqual({ threadId: "existing", turnId: "new" });
     });
   }, 20000);
+
+  it.each(["replan", "no-stop"])(
+    "waits for a real Codex stop and preserves progress (%s)",
+    async (mode) => {
+      await withFixture(async (f) => {
+        const controller = new AbortController();
+        const result = new CodexAdapter(process.execPath).run(
+          { cwd: f.dir, role: "implement", prompt: mode },
+          (event) => {
+            if (event.type === "progress") controller.abort();
+          },
+          AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+        );
+        await expect(result).rejects.toMatchObject({
+          kind: "interrupted",
+          stopped: mode === "replan",
+          beforeTurn: false,
+          response: "Added the parser. Tests still pending.",
+        });
+        expect(f.read("interrupt.json")).toEqual({ threadId: "thread", turnId: "new" });
+      });
+    },
+    15_000,
+  );
 
   it("declines a previous turn's approval request without failing the current turn", async () => {
     await withFixture(async (f) => {

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentStatus } from "../src/adapters/types.js";
 import { canReconnect, scheduleReconnect } from "../src/autopilot-reconnect.js";
 import { program } from "../src/cli.js";
+import { t } from "../src/i18n.js";
 import { configSchema, optionsSchema } from "../src/config.js";
 import * as runtime from "../src/runtime.js";
 import { Store, type AutopilotRunSeed, type Run, type RunView } from "../src/store.js";
@@ -230,6 +231,8 @@ describe("status reconnect summary", () => {
     expect(human).toContain("next probe " + new Date(now + 5_000).toISOString());
     expect(human).not.toContain("secret-token-123");
     expect(human).not.toContain("\u001b[31m");
+    expect(human).not.toContain("Stop reason:");
+    expect(human).not.toContain("start a new cruise");
 
     const raw = await status(f.directory, run.id, "--json");
     const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -315,6 +318,21 @@ describe("status reconnect summary", () => {
     f.store.save(resumed);
     expect(await status(f.directory, resumed.id)).not.toContain("Reconnect:");
     f.store.release(resumed);
+  });
+
+  it("keeps a sensitive project account out of the reconnect notice but intact in JSON", async () => {
+    const f = state();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const id = "codex-ghp-demo";
+    const run = block(f, reconnect({ failures: [id] }), { release: false, activeAgent: id });
+    run.options.config.accountPools = { codex: [{ id: "ghp-demo", home: f.root }] };
+    f.store.save(run);
+    f.store.release(run);
+    const human = await status(f.directory, run.id);
+    expect(human).toContain("candidate Codex · " + t("已隐藏"));
+    expect(human).not.toContain("ghp-demo");
+    const json = JSON.parse(await status(f.directory, run.id, "--json"));
+    expect(json.run.autopilot.reconnect.failures).toEqual([id]);
   });
 
   it("reports only the current probe failure after a change of agent", async () => {

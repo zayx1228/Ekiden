@@ -5,12 +5,14 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { registered, type Unregistered } from "./helpers/agents.js";
+import type { ChatHandoff } from "../src/chat-orchestration.js";
 import { optionsSchema } from "../src/config.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import {
   SIDEBAR_RECENT_LIMIT,
   buildSidebarView,
   sidebarDraftMarkers,
+  sidebarStatus,
 } from "../src/desktop/navigation-model.js";
 import {
   ComposerFocusGate,
@@ -74,7 +76,7 @@ function snapshotOf(projects: ProjectChats[]): DesktopSnapshot {
   };
 }
 
-function seedChat(store: Store, cwd: string, root: string, title: string) {
+function seedChat(store: Store, cwd: string, root: string, title: string, history?: ChatHandoff[]) {
   const workspace: Workspace = {
     root,
     head: "a".repeat(40),
@@ -89,10 +91,36 @@ function seedChat(store: Store, cwd: string, root: string, title: string) {
   run.status = "succeeded";
   run.phase = "done";
   run.answer = "fixture answer";
+  if (history) run.orchestration = { stage: "done", history };
   store.save(run);
   store.release(run);
   return run.id;
 }
+
+it("shows only the most important status and preserves draft markers after a handoff", () => {
+  const pending = chat("wait", "Continue", 2, {
+    status: "running",
+    draft: "also keep the defaults",
+  });
+  const failed = chat("issue", "Follow-up", 1, { status: "failed" });
+  const projects = [project("a", "work/a", true, [pending, failed])];
+  const markers = sidebarDraftMarkers(projects, new Map());
+  const rows = buildSidebarView(snapshotOf(projects), "wait", markers, "").projects[0]!.heads;
+  const active = rows[0]!;
+  expect(active.draft).toBe(true);
+  expect(sidebarStatus(active)?.state).toBe("running");
+  expect(sidebarStatus({ ...active, rounds: [...rows].reverse() })?.state).toBe("running");
+  pending.awaitingApproval = true;
+  expect(sidebarStatus(active)?.state).toBe("approval");
+  delete pending.awaitingApproval;
+  pending.status = "succeeded";
+  pending.awaitingAcceptance = true;
+  expect(sidebarStatus(active)?.state).toBe("review");
+  delete pending.awaitingAcceptance;
+  expect(sidebarStatus({ ...active, rounds: rows })?.state).toBe("failed");
+  expect(sidebarStatus(active)?.state).toBe("draft");
+  expect(markers.get("wait")).toBe(pending.draft);
+});
 
 it("prioritizes live approvals and uncertain stops across projects without replaying old failures", () => {
   const tasks = currentTasks([
@@ -120,6 +148,19 @@ it("prioritizes live approvals and uncertain stops across projects without repla
   expect(approvalTime(64000, 5000)).toBe(" 0:59");
   expect(approvalTime(64000, 64000)).toBe("");
   expect(approvalTime()).toBe("");
+});
+
+it("disambiguates colliding folder names before filtering, on both path formats", () => {
+  const snapshot = snapshotOf([
+    project("prod", "/dev/prod/ui/work", true, []),
+    project("test", "C:\\archive\\test\\ui\\work\\", false, []),
+    project("other", "/mnt/other/work", false, []),
+    project("docs", "/mnt/other/docs", false, []),
+  ]);
+  const labels = (query = "") =>
+    buildSidebarView(snapshot, "", new Map(), query).projects.map(({ name }) => name);
+  expect(labels()).toEqual(["prod/ui/work", "test/ui/work", "other/work", "docs"]);
+  expect(labels("test/")).toEqual(["test/ui/work"]);
 });
 
 it("groups pinned, project and recent rows by project root and keeps selection and drafts exact", () => {
@@ -159,7 +200,7 @@ it("groups pinned, project and recent rows by project root and keeps selection a
 
   const view = buildSidebarView(snapshot, "chat-a-plain", markers, "");
   expect(view.projects.map((group) => group.project.root)).toEqual(["root-a", "root-b"]);
-  expect(view.projects.map((group) => group.name)).toEqual(["same", "same"]);
+  expect(view.projects.map((group) => group.name)).toEqual(["a/same", "b/same"]);
   expect(view.pinned.map((row) => [row.project.root, row.key])).toEqual([
     ["root-a", "chat-a-pinned"],
     ["root-b", "chat-b-pinned"],
@@ -247,7 +288,11 @@ it("syncs snapshots for same-named projects, pin and archive changes without mod
     let view = controller.view();
     const rootA = view.projects.find((item) => item.current)!.root;
     const idA1 = seedChat(store, first, rootA, "同名会话");
-    const idA2 = seedChat(store, first, rootA, "同名会话");
+    const idA2 = seedChat(store, first, rootA, "同名会话", [
+      { reason: "steer", steer: "先检查组件", progress: "执行记录" },
+      { reason: "blocked", progress: "执行记录", steer: "冒充用户" },
+      { reason: "steer", steer: "保留蓝色背景", progress: "执行记录" },
+    ]);
     await controller.select(second);
     view = controller.view();
     const rootB = view.projects.find((item) => item.current)!.root;
@@ -306,6 +351,15 @@ it("syncs snapshots for same-named projects, pin and archive changes without mod
       { turn: idA2, field: "question" },
     ]);
     expect(controller.findMessages({ root: rootA, query: "草稿" })).toEqual([]);
+    expect(controller.findMessages({ root: rootA, query: "蓝色" })).toEqual([
+      { turn: idA2, chat: idA2, field: "question", steerIndex: 1, excerpt: "保留蓝色背景" },
+    ]);
+    expect(controller.findMessages({ root: rootA, query: "执行记录" })).toEqual([]);
+    expect(controller.findMessages({ root: rootA, query: "冒充用户" })).toEqual([]);
+    const preview = JSON.stringify(controller.relayPreview({ from: idA2 }));
+    expect(preview).toContain("先检查组件");
+    expect(preview).toContain("保留蓝色背景");
+    expect(preview).not.toMatch(/执行记录|冒充用户/);
     expect(controller.findMessages({ root: rootA, query: "%_" })).toEqual([]);
     expect(() => controller.findMessages({ root: rootB, query: "fixture" })).toThrow();
     expect(() => controller.findMessages({ root: rootA, query: "  " })).toThrow();
@@ -575,7 +629,9 @@ it("keeps a single navigation entry per panel and a scrollable history", () => {
   expect(sidebarHtml.match(/id="new-task"/g)).toHaveLength(1);
   expect(sidebarHtml.match(/id="workspace"/g)).toHaveLength(1);
   expect(sidebarHtml).toMatch(/id="new-task"[^>]*>[\s\S]*?新建会话/);
-  expect(sidebarHtml).toMatch(/id="workspace"[^>]*>[\s\S]*?打开项目/);
+  expect(sidebarHtml).toMatch(
+    /class="nav-heading">\s*<h2>项目<\/h2>\s*<button[^>]*id="workspace"[^>]*aria-label="打开项目"/,
+  );
   expect(sidebarHtml).toContain('id="new-project"');
   expect(sidebarHtml).toContain('id="pinned-section"');
   expect(sidebarHtml).toContain('id="pinned"');

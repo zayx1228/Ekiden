@@ -1,162 +1,52 @@
 /// <reference lib="dom" />
 import { locale, t } from "../i18n.js";
-import type {
-  CruiseBrief,
-  CruiseEvidence,
-  CruiseResult,
-  DesktopApi,
-  DesktopCruise,
-} from "./contracts.js";
+import type { CruiseBrief, CruiseResult, DesktopApi, DesktopCruise } from "./contracts.js";
 import { actionButton, element, icon, node } from "./elements.js";
-import { outcomeLabels, reportSummary, suggestionOrigin } from "./cruise-records.js";
+import {
+  reportSummary,
+  nextCruiseDraft,
+  cruiseTitle,
+  resultStatus,
+  priorityConcerns,
+  resultWarning,
+  splitResults,
+  unconfirmedStop,
+} from "./cruise-records.js";
 import { playResults } from "./story-view.js";
-import { presentable } from "./storyboard.js";
-import { compareRevisions } from "./revision-view.js";
+import { evidenceBody, resultFiles } from "./cruise-evidence-view.js";
 import { mountReplay, endingLabel } from "./cruise-replay.js";
-import { noteLabel } from "./cruise-inbox-view.js";
+import { cruiseUsageLabels } from "../cruise-usage.js";
 import { formatCruiseDuration } from "./cruise-deadline.js";
-import { checkSummary } from "./protection-view.js";
 import { resultActions } from "./result-actions.js";
 import { acceptanceButton } from "./task-outcome.js";
-import { errorMessage, phaseLabel } from "./ui-text.js";
+import { errorMessage } from "./ui-text.js";
 
-function stageOrder(evidence: CruiseEvidence) {
-  if (!evidence.stages.length) return;
-  const order = node("p");
-  order.className = "brief-order";
-  if (evidence.earlierStages) order.append(node("span", "…"));
-  for (const { phase, agent, replies } of evidence.stages) {
-    const step = node("span");
-    step.append(phaseLabel(phase) + " ", node("strong", agent));
-    if (replies > 1) step.append(" × " + replies);
-    order.append(step);
+function deferredRows(label: string, render: () => HTMLElement[], open = false) {
+  const list = node("details");
+  list.className = "brief-deferred";
+  list.append(node("summary", label));
+  if (open) {
+    list.open = true;
+    list.append(...render());
+  } else {
+    list.ontoggle = () => {
+      if (!list.open) return;
+      list.ontoggle = null;
+      list.append(...render());
+    };
   }
-  return order;
+  return list;
 }
 
-function evidenceBody(item: CruiseResult, evidence: CruiseEvidence) {
-  const body = node("div");
-  const checks =
-    item.verification === "passed"
-      ? t("已通过配置的检查")
-      : item.verification === "failed"
-        ? t("验证失败")
-        : item.verification === "agent"
-          ? t("由 Agent 决定检查方式，未记录托管命令通过。")
-          : t("未记录通过的检查");
-  const rows: [string, string | HTMLElement | undefined][] = [
-    [
-      t("工作区"),
-      [item.cwd, item.branch?.replace(/^refs\/heads\//, "")].filter(Boolean).join(" · "),
-    ],
-    [t("接力顺序"), stageOrder(evidence)],
-    [
-      t("建议来源"),
-      item.origin &&
-        [
-          suggestionOrigin(item.origin),
-          evidence.observation?.evidence,
-          evidence.observation?.files.join(" · "),
-          evidence.observation?.commit.slice(0, 8),
-        ]
-          .filter(Boolean)
-          .join("\n"),
-    ],
-    [
-      t("重复尝试"),
-      evidence.progress
-        ?.map(({ agent, issue, method }) =>
-          [
-            agent,
-            {
-              unchanged: t("没有新的改动"),
-              restored: t("回到先前失败的版本"),
-              recurring: t("相同错误再次出现"),
-              "blocked-again": t("修复后审查仍未通过"),
-            }[issue],
-            method,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        )
-        .join("\n"),
-    ],
-    [
-      t("补充要求"),
-      evidence.instructions?.map((note) => noteLabel(note.kind) + " · " + note.text).join("\n"),
-    ],
-    [t("验收条件"), evidence.criteria.join("\n")],
-    [t("验收保护"), checkSummary(evidence.checksByRule)],
-    [t("执行摘要"), evidence.summary],
-    [t("检查记录"), [checks, evidence.checks].filter(Boolean).join("\n")],
-    [t("审查"), evidence.review],
-    [t("状态说明"), evidence.note],
-  ];
-  for (const [title, value] of rows) {
-    if (!value) continue;
-    const field = node("div");
-    field.className = "brief-field";
-    field.append(node("span", title), typeof value === "string" ? node("p", value) : value);
-    body.append(field);
-  }
-  return body;
-}
-
-async function resultFiles(host: HTMLElement, item: CruiseResult, root: string, api: DesktopApi) {
-  if (!item.commit) return;
-  try {
-    const files = await api.gitFiles(root, { to: item.commit });
-    if (!host.isConnected) return;
-    const previewable = files.filter((file) => presentable(file.path));
-    const list = node("div");
-    list.className = "brief-artifacts";
-    for (const file of previewable.slice(0, 24)) {
-      const type = /\.pptx$/i.test(file.path)
-        ? "Presentation"
-        : /\.(?:csv|tsv|xlsx)$/i.test(file.path)
-          ? "Sheet"
-          : "FileText";
-      const name = file.status === "D" ? t("已删除 · {0}", file.path) : file.path;
-      const action = actionButton(
-        name,
-        async () => {
-          action.disabled = true;
-          const issue = list.querySelector("p");
-          issue?.remove();
-          try {
-            const { before, after } = await api.cruiseArtifact({ id: item.runId, path: file.path });
-            if (!list.isConnected || !list.closest("details")?.open) return;
-            compareRevisions(
-              file.path,
-              before,
-              after,
-              { index: 0, row: 0, column: 0 },
-              undefined,
-              item.commit,
-            );
-          } catch (error) {
-            list.append(node("p", errorMessage(error)));
-          } finally {
-            action.disabled = false;
-          }
-        },
-        "result-file",
-        type,
-      );
-      action.title = t("预览提交时的版本");
-      list.append(action);
-    }
-    if (files.length > previewable.slice(0, 24).length)
-      list.append(
-        node(
-          "small",
-          t("另有 {0} 个文件，详见提交差异。", files.length - Math.min(24, previewable.length)),
-        ),
-      );
-    host.replaceChildren(list);
-  } catch {
-    /* Preserve the saved record and patch action when the commit is absent locally. */
-  }
+function inspectionLabel(item: CruiseResult) {
+  if (item.stop?.reason === "review-blocked" || (!item.stop && item.outcome === "review-blocked"))
+    return t("查看审查");
+  if (
+    item.stop?.reason === "checks-failed" ||
+    (!item.stop && item.outcome === "verification-failed")
+  )
+    return t("查看检查");
+  return t("查看记录");
 }
 
 function resultRow(
@@ -169,35 +59,46 @@ function resultRow(
   row.className = "brief-row";
   row.dataset.run = item.runId;
   const summary = node("summary");
-  const title = node("span", item.objective || t("第 {0} 轮", item.round));
-  const meta = node(
-    "small",
-    [
-      item.objective && t("第 {0} 轮", item.round),
-      item.isolated ? t("保留现场") : item.outcome && outcomeLabels[item.outcome],
-      item.verdict === "PASS" && t("审查通过"),
-      item.verification === "passed" && t("检查通过"),
-      item.verification === "agent" && t("自主检查"),
-      item.uncommitted && t("有未提交改动"),
-      item.stalled && t("检测到重复尝试"),
-      item.repeats && t("共 {0} 轮", item.repeats),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
-  if (item.commit) meta.title = item.commit;
-  title.append(meta);
+  const label = node("span");
+  label.className = "brief-label";
+  const round = item.round === undefined ? t("巡航记录") : t("第 {0} 轮", item.round);
+  const title = node("span", cruiseTitle(item.objective) || round);
+  title.className = "brief-title";
+  if (item.objective) title.title = item.objective;
+  const attention = item.outcome !== "committed" && item.outcome !== "no-change";
+  const warning = resultWarning(item);
+  const status = resultStatus(item);
+  const notes = [
+    attention && status,
+    warning,
+    item.isolated && t("保留现场"),
+    item.uncommitted && t("曾有未提交改动"),
+    item.repeats && t("共 {0} 轮", item.repeats),
+  ].filter(Boolean);
+  const simple = !notes.length && item.outcome === "committed" && !!item.objective;
+  label.append(title);
+  if (!simple && item.objective) notes.unshift(round);
+  if (notes.length) {
+    const subline = node("span", notes.join(" · "));
+    subline.className = "brief-context";
+    label.append(subline);
+  }
+  const aside = node("span", simple ? round : status);
+  if (attention) aside.textContent = root ? inspectionLabel(item) : "";
+  aside.className = "brief-aside";
+  if (attention || warning) row.dataset.attention = "true";
   summary.append(
-    icon(item.commit ? "GitBranch" : item.isolated ? "GitFork" : "Activity"),
-    title,
+    icon(attention || warning ? "CircleAlert" : item.commit ? "GitBranch" : "Check"),
+    label,
+    aside,
     icon("ChevronRight"),
   );
   const content = node("div");
   content.className = "brief-body";
   row.append(summary, content);
   let loaded = false;
-  row.ontoggle = async () => {
-    if (!row.open || loaded) return;
+  async function load() {
+    if (!row.open || loaded || !row.isConnected) return;
     if (!root) {
       content.textContent = t("打开对应项目后可查看详细记录。");
       return;
@@ -207,10 +108,13 @@ function resultRow(
     try {
       const record = await api.cruiseEvidence(item.runId);
       if (!row.isConnected) return;
-      content.replaceChildren(evidenceBody(item, record));
-      if (item.commit && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(item.commit)) {
-        const files = node("div");
-        content.prepend(files);
+      const files =
+        item.commit && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(item.commit)
+          ? node("div")
+          : undefined;
+      content.replaceChildren(evidenceBody(item, record, files));
+      const objective = record.objective || item.objective;
+      if (files && item.commit) {
         void resultFiles(files, item, root, api);
         const patch = node("pre");
         patch.hidden = true;
@@ -234,12 +138,11 @@ function resultRow(
         const actions = node("div");
         actions.className = "inline-actions";
         const receipt = record.receipt;
-        const marker = node("span");
+        const original = aside.textContent;
         const sync = () => {
-          marker.textContent = receipt?.feedback === "accepted" ? " · " + t("已验收") : "";
+          aside.textContent = receipt?.feedback === "accepted" ? t("已验收") : original;
         };
         sync();
-        meta.append(marker);
         const acceptance = receipt && acceptanceButton(api, item.runId, receipt, false, sync);
         actions.append(
           toggle,
@@ -256,56 +159,75 @@ function resultRow(
           ),
         );
         if (acceptance) {
-          if (onPlan && item.editable && item.objective)
+          if (onPlan && item.editable && objective)
             actions.append(
               actionButton(t("需要调整"), () =>
-                onPlan([item.objective, ...record.criteria].join("\n"), item.runId),
+                onPlan([objective, ...record.criteria].join("\n"), item.runId),
               ),
             );
           actions.append(acceptance.host);
         }
         content.append(actions, patch);
-      } else if (onPlan && item.editable && item.objective && item.outcome !== "no-change") {
+      } else if (onPlan && item.editable && objective && item.outcome !== "no-change") {
         content.append(
           actionButton(t("带入下次巡航"), () =>
-            onPlan([item.objective, ...record.criteria].join("\n"), item.runId),
+            onPlan([objective, ...record.criteria].join("\n"), item.runId),
           ),
         );
       }
-      if (item.earlier?.length) {
-        const previous = node("details");
-        previous.className = "brief-earlier";
-        previous.append(node("summary", t("查看之前 {0} 轮的记录", item.earlier.length)));
-        previous.ontoggle = () => {
-          if (!previous.open || previous.childElementCount !== 1) return;
-          previous.append(
-            ...item
-              .earlier!.slice()
+      const earlier = item.earlier;
+      if (earlier?.length) {
+        content.append(
+          deferredRows(t("查看之前 {0} 轮的记录", earlier.length), () =>
+            earlier
+              .slice()
               .reverse()
-              .map((earlier) => resultRow(earlier, api, root, onPlan)),
-          );
-        };
-        content.append(previous);
+              .map((entry) => resultRow(entry, api, root, onPlan)),
+          ),
+        );
       }
     } catch (error) {
+      if (!row.isConnected) return;
       loaded = false;
-      content.textContent = errorMessage(error);
+      content.replaceChildren(node("p", errorMessage(error)), actionButton(t("重试"), load));
     }
-  };
+  }
+  row.ontoggle = load;
   return row;
 }
 
 function mayPlan(report: CruiseBrief) {
-  return !report.active && !report.concerns.some((item) => item.outcome === "stop-unconfirmed");
+  return !report.active && !report.concerns.some(unconfirmedStop);
+}
+
+export function cruiseCountLabels(report: CruiseBrief): string[] {
+  const frequency = (kind: CruiseBrief["events"][number]["kind"]) =>
+    report.events.filter((item) => item.kind === kind).length;
+  const limits = frequency("quota") + frequency("rate_limit");
+  const disconnects = frequency("transport");
+  const sessions = frequency("session_missing");
+  const labels = [
+    t("共 {0} 轮", report.rounds),
+    t("本地提交 {0} 次", report.commits),
+    limits && t("额度受限 {0} 次", limits),
+    disconnects && t("断线 {0} 次", disconnects),
+    sessions && t("会话失效 {0} 次", sessions),
+    report.resumes && t("从检查点恢复 {0} 次", report.resumes),
+    report.relays && t("接手方已回复 {0} 次", report.relays),
+    report.recoveries && t("恢复响应 {0} 次", report.recoveries),
+  ];
+  return labels.filter((value): value is string => typeof value === "string" && value.length > 0);
 }
 
 function paintReport(
   report: CruiseBrief,
   api: DesktopApi,
   root: string | undefined,
-  onPlan: (task: string, repeatRun?: string) => void,
+  onPlan: (task: string, repeatRun?: string, question?: string) => void,
+  canAnswer: boolean,
 ) {
   const { startedAt, stoppedAt } = report;
+  const replyHere = canAnswer && !!report.needsInput;
   const time = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -315,54 +237,58 @@ function paintReport(
   });
   const elapsed =
     startedAt && stoppedAt && stoppedAt >= startedAt ? stoppedAt - startedAt : undefined;
-  const stamp = element("brief-timing");
-  stamp.textContent = [
-    endingLabel(report.ending),
-    startedAt && stoppedAt && elapsed !== undefined && time.formatRange(startedAt, stoppedAt),
-    elapsed !== undefined && (elapsed < 1000 ? t("不足 1 秒") : formatCruiseDuration(elapsed)),
-  ]
+  const [rounds, commits, ...activity] = cruiseCountLabels(report);
+  const duration =
+    elapsed !== undefined && (elapsed < 1000 ? t("不足 1 秒") : formatCruiseDuration(elapsed));
+  const counts = element("brief-counts");
+  counts.replaceChildren();
+  for (const value of [rounds, commits, duration]) if (value) counts.append(node("span", value));
+  const facts = element("brief-facts");
+  facts.replaceChildren();
+  const range =
+    startedAt && stoppedAt && elapsed !== undefined && time.formatRange(startedAt, stoppedAt);
+  const timing = [range, !report.needsInput && endingLabel(report.ending)]
     .filter(Boolean)
     .join(" · ");
-  stamp.title = [startedAt, stoppedAt]
-    .filter(Boolean)
-    .map((n) => new Date(n!).toLocaleString(locale))
-    .join(" – ");
+  for (const [label, value, expandable] of [
+    [t("运行时间"), timing],
+    [t("接力与恢复"), activity.join(" · ")],
+    [t("用量"), !report.active && report.usage && cruiseUsageLabels(report.usage).join(" · ")],
+    [t("原始目标"), report.task, true],
+  ] as const) {
+    if (!value) continue;
+    const field = node("div");
+    field.className = "brief-field";
+    field.append(node("span", label));
+    const text = node("p", value);
+    if (expandable && value.length > 160) {
+      const full = node("details");
+      full.append(node("summary", cruiseTitle(value)), text);
+      field.append(full);
+    } else field.append(text);
+    facts.append(field);
+  }
   const summary = reportSummary(report);
-  const plan = mayPlan(report) ? onPlan : undefined;
+  const plan = mayPlan(report)
+    ? (focus: string, runId?: string) => onPlan(nextCruiseDraft(report, focus), runId)
+    : undefined;
+  element("cruise-brief").dataset.reply = String(replyHere);
   element("brief-heading").textContent = summary.heading;
-  const frequency = (kind: CruiseBrief["events"][number]["kind"]) =>
-    report.events.filter((item) => item.kind === kind).length;
-  const limits = frequency("quota") + frequency("rate_limit");
-  const disconnects = frequency("transport");
-  const sessions = frequency("session_missing");
-  const counts = [
-    t("共 {0} 轮", report.rounds),
-    t("本地提交 {0} 次", report.commits),
-    limits && t("额度受限 {0} 次", limits),
-    disconnects && t("断线 {0} 次", disconnects),
-    sessions && t("会话失效 {0} 次", sessions),
-    !report.incidents &&
-      !report.partial &&
-      !frequency("quota_pending") &&
-      t("未记录额度或连接异常"),
-    report.resumes && t("从检查点恢复 {0} 次", report.resumes),
-    report.relays && t("接力成功 {0} 次", report.relays),
-    report.recoveries && t("恢复响应 {0} 次", report.recoveries),
-  ];
-  element("brief-counts").replaceChildren(
-    ...counts.flatMap((value) => (value ? [node("span", value)] : [])),
-  );
+  element("brief-heading").hidden = replyHere;
   element("brief-partial").hidden = !report.partial;
+  const { visible, more } = splitResults(report.results);
+  const render = (item: CruiseResult) => resultRow(item, api, root, plan);
   for (const [slot, items, label] of [
-    ["brief-concerns", report.concerns, t("待处理")],
-    ["brief-results", report.results, t("完成的工作")],
+    ["brief-concerns", priorityConcerns(report.concerns), t("待处理")],
+    ["brief-results", visible, t("巡航成果")],
   ] as const) {
     const host = element(slot);
     host.hidden = !items.length;
     const heading = node("div");
-    heading.className = "story-header";
+    heading.className = "brief-section";
+    heading.hidden = slot === "brief-concerns" && !report.needsInput;
     heading.append(node("h3", label));
-    if (slot === "brief-results" && root && items.some((item) => item.commit)) {
+    if (slot === "brief-results" && root && report.results.some((item) => item.commit)) {
       const show = actionButton(
         t("播放成果演示"),
         () => {
@@ -370,30 +296,46 @@ function paintReport(
           if (playing?.ariaPressed === "true") playing.click();
           playResults(report, api, root, plan);
         },
-        "button",
+        "brief-play",
         "CirclePlay",
       );
       heading.append(show);
     }
-    host.replaceChildren(heading, ...items.map((item) => resultRow(item, api, root, plan)));
+    const expanded = !!host.querySelector(":scope > .brief-deferred[open]");
+    host.replaceChildren(heading, ...items.map(render));
+    if (slot === "brief-results" && more.length)
+      host.append(
+        deferredRows(t("其余 {0} 项成果", more.length), () => more.map(render), expanded),
+      );
   }
   const actions = element("brief-actions");
   actions.replaceChildren();
-  const text = node("div");
-  if (report.task) {
-    const goal = node("span", report.task);
-    goal.title = report.task;
-    text.append(goal);
-  }
-  text.append(node("p", summary.next));
-  actions.append(text);
+  const next = element("brief-next");
+  next.dataset.decision = String(!!report.needsInput && !replyHere);
+  next.textContent = replyHere ? "" : summary.next;
+  // Don't narrate controls already visible in the list. Keep questions, risks and empty states.
+  next.hidden =
+    replyHere ||
+    !!(
+      plan &&
+      root &&
+      report.currentProject &&
+      !report.needsInput &&
+      !report.missingHistory &&
+      !report.pendingTasks &&
+      !report.noTaskReason &&
+      (report.concerns.length || report.results.length)
+    );
   if (root && plan) {
     actions.append(
       actionButton(
-        summary.notStarted ? t("补充目标") : t("规划下一趟"),
-        () => onPlan(report.task ?? "", report.runId),
-        "button",
-        "Flag",
+        replyHere
+          ? t("从当前项目另开草稿")
+          : summary.notStarted || report.needsInput
+            ? t("补充目标")
+            : t("规划下一趟"),
+        () => onPlan(nextCruiseDraft(report), report.runId, report.needsInput),
+        replyHere ? "brief-draft" : report.needsInput ? "primary" : "button",
       ),
     );
   }
@@ -404,13 +346,14 @@ function paintReport(
 export function mountCruiseBrief(
   api: DesktopApi,
   root: () => string | undefined,
-  onPlan: (task: string, repeatRun?: string) => void,
+  onPlan: (task: string, repeatRun?: string, question?: string) => void,
   onRead: (report: CruiseBrief) => void,
 ) {
   const panel = element("cruise-brief");
   const toggle = element<HTMLButtonElement>("cruise-view-toggle");
   const history = element("cruise-history-view");
   let key = "";
+  let canAnswer = false;
   let version = 0;
   let report: CruiseBrief | undefined;
   let show = true;
@@ -418,11 +361,14 @@ export function mountCruiseBrief(
   function display() {
     const open = !!report && show;
     panel.hidden = !open;
+    element("brief-replay").hidden = !open || !!(report?.needsInput && report.events.length <= 2);
     history.classList.toggle("show-brief", open);
     toggle.hidden = !report;
     toggle.ariaPressed = String(open);
     toggle.textContent = open ? t("每轮进展") : t("巡航报告");
-    element("cruise-history-heading").textContent = open ? t("巡航报告") : t("每轮进展");
+    element("cruise-history-heading").textContent = t("每轮进展");
+    if (!history.hidden)
+      element("cruise-heading").textContent = open ? t("巡航报告") : t("巡航历程");
     if (!open) replay?.pause();
     if (report && open) onRead(report);
   }
@@ -442,6 +388,10 @@ export function mountCruiseBrief(
     element("brief-results").replaceChildren();
     element("brief-concerns").replaceChildren();
     element("brief-actions").replaceChildren();
+    element<HTMLDetailsElement>("brief-replay").open = false;
+    element<HTMLDetailsElement>("brief-overview").open = false;
+    for (const id of ["brief-heading", "brief-next", "brief-counts", "brief-facts"])
+      element(id).replaceChildren();
   }
   function update(current?: DesktopCruise, browsing?: string) {
     if (!current && report && report.cruiseId === browsing) return;
@@ -454,11 +404,15 @@ export function mountCruiseBrief(
       current.status,
       current.commits,
       current.locked,
+      current.resumeVersion,
+      current.decision,
+      current.stage?.needsInput,
       root(),
     ]);
     if (nextKey === key) return;
     if (key) clear();
     key = nextKey;
+    canAnswer = !!current.decision && current.resumeVersion !== undefined && !current.locked;
     const ticket = ++version;
     void api
       .cruiseBrief(current.cruiseId)
@@ -469,7 +423,7 @@ export function mountCruiseBrief(
           return;
         }
         report = data;
-        paintReport(data, api, data.currentProject ? root() : undefined, onPlan);
+        paintReport(data, api, data.currentProject ? root() : undefined, onPlan, canAnswer);
         replay = mountReplay(data);
         display();
       })
@@ -493,7 +447,7 @@ export function mountCruiseBrief(
     );
     const position = replay?.position();
     replay?.dispose();
-    paintReport(report, api, report.currentProject ? root() : undefined, onPlan);
+    paintReport(report, api, report.currentProject ? root() : undefined, onPlan, canAnswer);
     for (const row of panel.querySelectorAll<HTMLDetailsElement>(".brief-row")) {
       if (open.has(row.dataset.run)) row.open = true;
     }
@@ -507,5 +461,5 @@ export function mountCruiseBrief(
     playResults(report, api, project, mayPlan(report) ? onPlan : undefined, runId);
     return true;
   }
-  return { clear, update, languageChanged, playRound };
+  return { clear, update, languageChanged, playRound, visible: () => !panel.hidden };
 }

@@ -530,11 +530,16 @@ describe("desktop controller tool activity", () => {
     try {
       const cwd = await createGitProject(fixture, "project", AbortSignal.timeout(15_000));
       await controller.select(cwd);
-      const first = await controller.start({ task: "first", primary: "codex" });
+      const first = await controller.start({
+        task: "first",
+        primary: "codex",
+        collaboration: "solo",
+      });
       await vi.waitFor(() => expect(controller.detail(first).status).toBe("succeeded"));
       const second = await controller.start({
         task: "second",
         primary: "codex",
+        collaboration: "solo",
         followUp: first,
       });
       await vi.waitFor(() => expect(controller.detail(second).status).toBe("succeeded"));

@@ -169,7 +169,7 @@ contextBridge.exposeInMainWorld("ekiden", {
     ipcRenderer.on("desktop:login-code", receive);
     return () => ipcRenderer.removeListener("desktop:login-code", receive);
   },
-  prepareCruise: () => ipcRenderer.invoke("desktop:prepare-cruise"),
+  prepareCruise: (selection) => ipcRenderer.invoke("desktop:prepare-cruise", selection),
   cruiseCatalog: (input) => ipcRenderer.invoke("desktop:cruise-catalog", input),
   startCruise: (input) => ipcRenderer.invoke("desktop:start-cruise", input),
   resumeCruise: (input) => ipcRenderer.invoke("desktop:resume-cruise", input),

@@ -321,7 +321,12 @@ export class DiffNavigationController {
   private update() {
     const total = this.blocks.length;
     const hasBlocks = total > 0;
+    // The split-view button remains useful even for a single change.
     this.elements.toolbar.hidden = !hasBlocks;
+    this.elements.previous.hidden =
+      this.elements.next.hidden =
+      this.elements.position.hidden =
+        total < 2;
     this.elements.previous.disabled = !hasBlocks || this.current <= 0;
     this.elements.next.disabled = !hasBlocks || this.current >= total - 1;
     this.elements.position.textContent = hasBlocks ? `${this.current + 1} / ${total}` : "0 / 0";

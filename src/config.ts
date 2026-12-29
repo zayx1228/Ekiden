@@ -243,6 +243,8 @@ export const optionsSchema = z.object({
   /** Explicit desktop intent. Older turns and ordinary CLI turns keep their current behavior. */
   intent: z.enum(["discuss", "deliver"]).optional(),
   collaboration: z.enum(["auto", "solo"]).optional(),
+  /** A project conversation with an isolated planner and a supervised writer. */
+  orchestrate: z.literal(true).optional(),
   mode: modeSchema.default("auto"),
   difficulty: difficultySchema.default("normal"),
   review: reviewSchema.default("auto"),
@@ -256,6 +258,9 @@ export const optionsSchema = z.object({
   madRun: z.boolean().optional(),
   /** One cruise's goal survives replanning independently of the project's scope. */
   cruiseTask: cruiseTask.optional(),
+  /** The user requires the configured project suite on every round of this cruise. */
+  requireChecks: z.literal(true).optional(),
+  unattended: z.literal(true).optional(),
   acceptance: acceptanceText.optional(),
   team: teamRef.extend({ name: teamName, members: teamProfile.shape.members }).optional(),
   light: lightTask.optional(),

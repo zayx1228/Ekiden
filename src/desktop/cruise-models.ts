@@ -255,11 +255,16 @@ export function mountCruiseModels(
     reset();
     return {
       index,
-      caption: () =>
-        [
-          role === "implement" ? t("执行") : labels[role],
-          choices.agents[index()]?.label ?? t("不可用"),
-        ].join(" "),
+      caption: () => {
+        const stage = node("span");
+        const name = index() < 0 ? t("不可用") : (order.queue()[0]?.label ?? current().label);
+        stage.append(
+          node("small", role === "implement" ? t("执行") : labels[role]),
+          node("strong", name),
+        );
+        stage.title = name;
+        return stage;
+      },
       detail: () => labels[role] + " · " + (index() < 0 ? t("不可用") : agent.title),
       draw,
       languageChanged() {
@@ -315,7 +320,7 @@ export function mountCruiseModels(
   const lineup = document.getElementById("cruise-lineup");
   function summary() {
     if (!lineup) return;
-    lineup.textContent = rows.map((row) => row.caption()).join("   ·   ");
+    lineup.replaceChildren(...rows.map((row) => row.caption()));
     lineup.title = rows.map((row) => row.detail()).join("\n");
   }
   summary();
@@ -334,8 +339,8 @@ export function mountCruiseModels(
             ? missing.map((id) => choices.agents[id]!.label).join(t("、")) +
               t(" 未返回模型，可沿用默认配置。")
             : editingTeam
-              ? t("可为团队中的同一 Agent 设置不同阶段的模型。")
-              : t("仅本次巡航生效，同一 Agent 可分阶段选用不同模型。");
+              ? ""
+              : t("仅本次巡航生效");
     refresh.disabled = locked || busy;
     update();
   }

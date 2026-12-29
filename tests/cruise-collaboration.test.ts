@@ -5,13 +5,21 @@ import { AgentFailure, type AgentAdapter, type RunRequest } from "../src/adapter
 import { declaredSpec } from "../src/agents/registry.js";
 import { resumeAutopilot, runAutopilot } from "../src/autopilot.js";
 import { Store } from "../src/store.js";
+import { DesktopController } from "../src/desktop/controller.js";
+import { cruiseDeadlineHint } from "../src/desktop/cruise-deadline.js";
+import { reportSummary } from "../src/desktop/cruise-records.js";
+import { cruiseScene } from "../src/desktop/cruise-scene.js";
+import { cruiseEvidence } from "../src/desktop/cruise-report.js";
+import { cruiseContext } from "../src/cli-cruise-ending.js";
+import { formatRunDetail } from "../src/report.js";
+import { setLanguage } from "../src/i18n.js";
 import { workspaceKey } from "../src/workspace.js";
 import { config, plan, signedIn } from "./helpers/cruise-agents.js";
 import { cruiseRepository } from "./helpers/cruise-repository.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
-function fixture() {
+function fixture(task?: string) {
   const repo = cruiseRepository("Add note.txt");
   const store = new Store(join(repo.root, "state"));
   onTestFinished(() => store.close());
@@ -32,7 +40,7 @@ function fixture() {
   backup.spec.capabilities.steer = true;
   const adapters = { lead, dev, reader, backup };
   const controller = new AbortController();
-  const start = (madRun = false, collaboration = true) =>
+  const start = (madRun = false, collaboration = true, unattended = false) =>
     runAutopilot({
       cwd: repo.cwd,
       store,
@@ -43,7 +51,9 @@ function fixture() {
         delegates: ["reader", "dev"],
         autopilotFallbacks: { implement: ["backup"] },
       }),
+      task,
       collaboration,
+      unattended,
       madRun,
       maxRounds: 1,
       duration: 60_000,
@@ -51,6 +61,29 @@ function fixture() {
       publish: () => {},
     });
   return { ...repo, ...adapters, adapters, store, start, controller };
+}
+
+function observeLive(f: ReturnType<typeof fixture>) {
+  const ui = new DesktopController(new Store(f.store.directory), {}, { cwd: f.cwd, root: f.cwd });
+  onTestFinished(() => ui.close());
+  return () => {
+    const run = f.store.recent()[0]!;
+    const row = ui.cruiseHistory({ cruiseId: run.autopilot!.id, page: 0 }).current!;
+    const listed = ui.cruises({ page: 0 }).cruises[0]!;
+    const now = Date.now();
+    const scene = cruiseScene(row, cruiseDeadlineHint(row, now), now);
+    expect(listed.live).toBeUndefined();
+    expect(listed.stage).toEqual(row.stage);
+    expect(cruiseScene(listed, cruiseDeadlineHint(listed, now), now)).toEqual(scene);
+    const status = formatRunDetail(
+      run,
+      f.store.attempts(run.id),
+      [],
+      undefined,
+      cruiseContext(f.store, run),
+    );
+    return { ui, run, row, scene, status };
+  };
 }
 
 const call = (req: RunRequest, name: string, input: unknown) =>
@@ -139,45 +172,138 @@ it.each([false, true])(
     expect(events).toEqual(["wrote", "inspected", "reviewed"]);
     const run = f.store.recent()[0]!;
     expect(run.tokenSum).toBe(15);
+    expect(run.autopilot?.journey?.messages).toEqual({ toWriter: 1, fromWriter: 1 });
     expect(f.store.attempts(run.id).every((attempt) => attempt.state === "succeeded")).toBe(true);
     expect(f.git("show", "HEAD:note.txt")).toBe("format: YAML");
   },
 );
 
-it("wakes the idle coordinator for a question without resubmitting the writer", async () => {
+it("keeps a last report without waking a sleeping coordinator just as the unattended writer returns", async () => {
   const f = fixture();
-  let idle = false;
-  let answer = "";
-  let edits = 0;
+  const idle = Promise.withResolvers<void>();
+  let turns = 0;
   f.lead.run = async (req, emit) => {
     if (!req.tools) return plan("Add note.txt");
-    if (!idle) {
-      emit({ type: "session", id: "coordination" });
-      setImmediate(() => {
-        idle = true;
-      });
-      return "Idle";
-    }
-    expect(req.sessionId).toBe("coordination");
-    expect(req.prompt).toContain("choose a label");
-    await call(req, "send_input", { id: "job-1", message: "use alpha" });
-    return "Answered";
+    turns++;
+    emit({ type: "session", id: "one-lead" });
+    setImmediate(idle.resolve);
+    return "Idle";
   };
   f.dev.run = async (req) => {
-    edits++;
-    req.channel!.connect(async (text) => {
-      answer = text;
-    });
-    await until(() => idle);
-    await req.channel!.post!("choose a label");
-    await until(() => answer.includes("use alpha"));
-    f.write("note.txt", "alpha");
-    return "Added label";
+    await idle.promise;
+    f.write("note.txt", "finished");
+    expect(await req.channel!.post!("Ready for project checks")).toBe(true);
+    // OpenCode can emit its last text event before its execution stop receipt.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return "Added note";
   };
-  expect(await f.start()).toMatchObject({ commits: 1 });
-  expect(edits).toBe(1);
-  expect(f.git("show", "HEAD:note.txt")).toBe("alpha");
+  expect(await f.start(false, true, true)).toMatchObject({ commits: 1 });
+  const run = f.store.recent()[0]!;
+  expect(turns).toBe(1);
+  expect(f.store.attempts(run.id).filter((t) => t.phase === "agent")).toHaveLength(1);
+  expect(f.store.logs(run.id, undefined, undefined, undefined, "delegate-message")).toContain(
+    "Ready for project checks",
+  );
+  expect(run.autopilot?.collaborationEvidence?.writerReports).toBe(1);
 });
+
+it.each([
+  { unattended: true, resume: false },
+  { unattended: true, resume: true },
+  { unattended: false, resume: false },
+  { unattended: false, resume: true },
+])(
+  "gates late inspections when the writer has returned (unattended=$unattended, resume=$resume)",
+  async ({ unattended, resume }) => {
+    const f = fixture();
+    const connected = Promise.withResolvers<void>();
+    const returned = Promise.withResolvers<void>();
+    const events: string[] = [];
+    const inspect = { agent: "reader", role: "inspect", task: "Look at note.txt" };
+    let accepted: boolean | undefined;
+    f.lead.run = async (req) => {
+      if (!req.tools) return plan("Add note.txt");
+      req.channel!.connect(async (message) => {
+        if (message.includes("Inspection")) connected.resolve();
+        if (message.includes("job-1 returned")) returned.resolve();
+      });
+      if (resume) expect((await call(req, "delegate_agent", inspect)).success).toBe(true);
+      else connected.resolve();
+      await returned.promise;
+      const status = await call(req, "get_agent_status", { id: "job-1" });
+      expect(JSON.parse(status.text).state).toBe("succeeded");
+      if (resume) {
+        const previous = await call(req, "get_agent_status", { id: "job-2" });
+        expect(JSON.parse(previous.text)).toMatchObject({
+          state: "succeeded",
+          canResume: !unattended,
+        });
+        accepted = (
+          await call(req, "send_input", { id: "job-2", message: "Look again", resume: true })
+        ).success;
+      } else accepted = (await call(req, "delegate_agent", inspect)).success;
+      return "Handover";
+    };
+    f.dev.run = async () => {
+      await connected.promise;
+      f.write("note.txt", "finished");
+      events.push("writer");
+      if (!unattended) setImmediate(returned.resolve);
+      return "Added note";
+    };
+    f.reader.run = async (req, emit) => {
+      events.push(req.role);
+      if (req.role === "plan") emit({ type: "session", id: "early-inspection" });
+      return req.role === "review" ? "PASS\nVerified note" : "Inspection";
+    };
+    expect(await f.start(false, true, unattended)).toMatchObject({ commits: 1 });
+    expect(accepted).toBe(!unattended);
+    expect(events).toEqual([
+      ...(resume ? ["plan"] : []),
+      "writer",
+      ...(!unattended ? ["plan"] : []),
+      "review",
+    ]);
+  },
+);
+
+it.each([false, true])(
+  "wakes the idle coordinator for a question without resubmitting the writer (unattended=%s)",
+  async (unattended) => {
+    const f = fixture();
+    let idle = false;
+    let answer = "";
+    let edits = 0;
+    f.lead.run = async (req, emit) => {
+      if (!req.tools) return plan("Add note.txt");
+      if (!idle) {
+        emit({ type: "session", id: "coordination" });
+        setImmediate(() => {
+          idle = true;
+        });
+        return "Idle";
+      }
+      expect(req.sessionId).toBe("coordination");
+      expect(req.prompt).toContain("choose a label");
+      await call(req, "send_input", { id: "job-1", message: "use alpha" });
+      return "Answered";
+    };
+    f.dev.run = async (req) => {
+      edits++;
+      req.channel!.connect(async (text) => {
+        answer = text;
+      });
+      await until(() => idle);
+      await req.channel!.post!("choose a label");
+      await until(() => answer.includes("use alpha"));
+      f.write("note.txt", "alpha");
+      return "Added label";
+    };
+    expect(await f.start(false, true, unattended)).toMatchObject({ commits: 1 });
+    expect(edits).toBe(1);
+    expect(f.git("show", "HEAD:note.txt")).toBe("alpha");
+  },
+);
 
 it.each(["consent", "delegation", "steering"])(
   "keeps sequential stages without %s",
@@ -185,6 +311,34 @@ it.each(["consent", "delegation", "steering"])(
     const f = fixture();
     f.lead.spec.capabilities.delegate = missing !== "delegation";
     f.dev.spec.capabilities.steer = missing !== "steering";
+    if (missing === "steering") {
+      const observe = observeLive(f);
+      const implement = f.dev.run;
+      f.dev.run = async (req, emit, signal) => {
+        expect(req.channel).toBeUndefined();
+        const { ui, run, row, scene, status } = observe();
+        const member = row.live!.members[0]!;
+        expect(member).toMatchObject({
+          role: "implement",
+          canSteer: false,
+          inputLimit: "unsupported",
+        });
+        expect(() =>
+          ui.interveneCruise({
+            cruiseId: row.cruiseId,
+            runId: run.id,
+            attemptId: member.attemptId,
+            action: "steer",
+            text: "Unsupported",
+          }),
+        ).toThrow();
+        expect(row.stage?.agent?.label).toBe("dev");
+        expect(scene.title).toBe("dev 在执行任务");
+        expect(status).toContain("dev (implement, live input unsupported)");
+        expect(status).toContain("implement  dev  running");
+        return implement(req, emit, signal);
+      };
+    }
     expect(await f.start(false, missing !== "consent")).toMatchObject({ commits: 1 });
     const attempts = f.store.attempts(f.store.recent()[0]!.id);
     expect(attempts.filter((a) => a.agent).map((a) => a.phase)).toEqual([
@@ -201,6 +355,8 @@ it("coordinates the corrective edit in Mad Run and still requires a fresh indepe
   let edits = 0;
   f.lead.run = async (req) => {
     if (!req.tools) return plan("Add note.txt");
+    // This writer has no connected input. An accepted queue entry is not delivery.
+    await call(req, "send_input", { id: "job-1", message: "never received" });
     phases.push(f.store.recent()[0]!.phase);
     return "PASS\nCoordination complete";
   };
@@ -217,6 +373,11 @@ it("coordinates the corrective edit in Mad Run and still requires a fresh indepe
   };
   expect(await f.start(true)).toMatchObject({ commits: 1 });
   expect(phases).toEqual(["implement", "repair"]);
+  const saved = f.store.recent()[0]!;
+  expect(saved.autopilot?.journey?.messages).toBeUndefined();
+  const warnings = f.store.logs(saved.id, undefined, undefined, undefined, ["warning"]);
+  expect(warnings.match(/Pending instructions were not delivered/g)).toHaveLength(2);
+  expect(warnings).not.toContain("never received");
   expect(f.git("show", "HEAD:note.txt")).toBe("alpha");
 });
 
@@ -302,6 +463,146 @@ it.each(["lead", "dev"])(
     expect(f.git("rev-list", "--count", "HEAD")).toBe("1");
   },
 );
+
+it.each([
+  { task: "Confirm keyboard shortcuts", unattended: true, live: true, inspect: true },
+  { task: undefined, unattended: true, live: true, inspect: false },
+  { task: "Confirm keyboard shortcuts", unattended: true, live: false, inspect: false },
+  { task: "Confirm keyboard shortcuts", unattended: false, live: true, inspect: false },
+])(
+  "scopes planning to the original task (live=$live, unattended=$unattended, task=$task)",
+  async ({ task, unattended, live, inspect }) => {
+    const f = fixture(task);
+    const planner = vi.fn(async () => '{"subtasks":[]}');
+    f.lead.run = planner;
+    const result = await f.start(false, live, unattended);
+    expect(result).toMatchObject({ stopReason: task ? "goal unverified" : "no work", commits: 0 });
+    expect(planner).toHaveBeenCalledOnce();
+    const [request] = vi.mocked(f.lead.run).mock.calls[0]!;
+    expect(request.role).toBe("plan");
+    expect(request.confirmCommand).toBeUndefined();
+    expect(request.tools).toBeUndefined();
+    expect(request.prompt).not.toContain("editing tools");
+    if (inspect) {
+      expect(request.prompt).not.toContain("Do not use any tools");
+      expect(request.prompt).toContain("built-in read-only file search");
+      expect(request.prompt).toContain("Before stopping for insufficient evidence");
+      expect(request.prompt).toContain("verify the symptom before editing");
+      expect(request.prompt).toContain("noTaskReason");
+      expect(request.prompt).toContain("Never edit, run commands, delegate, access the network");
+      expect(request.prompt).toContain("Confirm keyboard shortcuts");
+    } else expect(request.prompt).toContain("Do not use any tools");
+    expect(f.store.attempts(f.store.recent()[0]!.id).map((a) => a.phase)).toEqual(["plan"]);
+  },
+);
+
+it.each([
+  ["insufficient-evidence", "could not verify the reported issue", "无法核实问题"],
+  ["already-covered", "believes the requested change is already covered", "认为已有改动覆盖了目标"],
+  ["low-impact", "found no remaining change worth making", "判断剩余改动收益有限"],
+])(
+  "reports why a scoped cruise stopped without a second planner call (%s)",
+  async (reason, en, zh) => {
+    const f = fixture("Check the keyboard shortcut reported in keys.ts");
+    const current = observeLive(f);
+    const planner = vi.fn(async () => JSON.stringify({ subtasks: [], noTaskReason: reason }));
+    f.lead.run = planner;
+    const result = await f.start(true, true, true);
+    expect(result).toMatchObject({ rounds: 1, commits: 0, stopReason: "goal unverified" });
+    expect(planner).toHaveBeenCalledOnce();
+    const { run, row, status, scene, ui } = current();
+    expect(f.store.attempts(run.id).map((item) => item.phase)).toEqual(["plan"]);
+    expect(run.autopilot?.noTaskReason).toBe(reason);
+    expect(row.stage?.noTaskReason).toBe(reason);
+    expect(status).toContain(en);
+    expect(status.toLowerCase()).toContain("no verification ran");
+    expect(scene.story).toContain(zh);
+    expect(scene.story).toContain("未运行验证");
+    const report = ui.cruiseBrief(run.autopilot!.id)!;
+    expect(reportSummary(report).next).toEqual(scene.story);
+    expect(reportSummary({ ...report, missingHistory: true }).next).toContain("巡航历史");
+    expect(reportSummary({ ...report, unlinkedAcceptance: "pending" }).next).toContain(
+      "核对的条件",
+    );
+    expect(f.git("status", "--porcelain")).toBe("");
+  },
+);
+
+it.each([
+  { subtasks: [], noTaskReason: "private note" },
+  { subtasks: [], noTaskReason: "already-covered", needsInput: "Private question" },
+  { subtasks: [{ id: "one", objective: "Add a note" }], noTaskReason: "low-impact" },
+])("does not accept untrusted or contradictory no-work reasons %#", async (reply) => {
+  const f = fixture("Verify shortcuts");
+  f.lead.run = async () => JSON.stringify(reply);
+  await f.start(false, true, true);
+  const run = f.store.recent()[0]!;
+  expect(run.status).toBe("blocked");
+  expect(run.autopilot?.noTaskReason).toBeUndefined();
+  expect(run.autopilot?.noWork).toBeUndefined();
+  expect(f.store.attempts(run.id).map((item) => item.phase)).toEqual(["plan"]);
+});
+
+it("keeps collaboration active without an approval channel during unattended repairs", async () => {
+  const f = fixture();
+  const calls: RunRequest[] = [];
+  const leads: string[] = [];
+  f.lead.run = async (req) => {
+    if (!req.tools) return plan("Add note.txt");
+    if (leads.push(req.prompt) === 1)
+      await call(req, "send_input", { id: "job-1", message: "private implementation guidance" });
+    return "Standing by";
+  };
+  let delivered = false;
+  f.dev.run = async (req) => {
+    calls.push(req);
+    if (calls.length === 1) {
+      req.channel!.connect(async (text) => {
+        delivered = text.includes("private implementation guidance");
+      });
+      await until(() => delivered);
+    }
+    f.write("note.txt", calls.length === 1 ? "first" : "done");
+    return "Saved";
+  };
+  let reviews = 0;
+  f.reader.run = async () => (++reviews === 1 ? "BLOCK\nCorrect the text" : "PASS\nReviewed");
+  expect(await f.start(true, true, true)).toMatchObject({ commits: 1 });
+  expect(calls).toHaveLength(2);
+  expect(leads.length).toBeGreaterThan(0);
+  for (const lead of leads) expect(lead).toMatch(/Round timer · \d+s remaining/);
+  for (const req of calls) {
+    expect(req.channel).toBeDefined();
+    expect(req.confirmCommand).toBeUndefined();
+    expect(req.prompt).toContain("No interactive command approvals");
+  }
+  const [run] = f.store.recent();
+  expect(run?.options.unattended).toBe(true);
+  expect(run?.autopilot?.collaborationEvidence).toMatchObject({
+    approvedCommands: 0,
+    coordinatorReplies: 0,
+    writerReports: 0,
+  });
+  const [saved] = f.store.cruiseRuns(1, 0, undefined, {});
+  const evidence = cruiseEvidence(f.store, saved!);
+  expect(evidence.messages).toEqual({ toWriter: 1, fromWriter: 0 });
+  expect(JSON.stringify(evidence)).not.toContain("private implementation guidance");
+  const detail = () => formatRunDetail(saved!, f.store.attempts(saved!.id));
+  expect(detail()).toContain("执行者收到 1 条协调消息，提交了 0 条报告");
+  expect(detail()).not.toContain("private implementation guidance");
+  try {
+    setLanguage("en", "en");
+    expect(detail()).toContain("Delivered to writers · 1 · Reports from writers · 0");
+    const counters = saved!.autopilot.journey!.messages!;
+    Object.assign(counters, { privateText: "not part of the receipt" });
+    expect(cruiseEvidence(f.store, saved!).messages).toEqual({ toWriter: 1, fromWriter: 0 });
+    counters.toWriter = -1;
+    expect(detail()).not.toContain("Delivered to writers");
+    expect(cruiseEvidence(f.store, saved!).messages).toBeUndefined();
+  } finally {
+    setLanguage("zh-CN", "zh-CN");
+  }
+});
 
 it("keeps live guidance separate from command consent and stops after a refusal", async () => {
   const f = fixture();
@@ -575,6 +876,107 @@ it("only hands explicitly shared, acknowledged writer guidance to the independen
       expect(prompt).not.toContain(hidden);
     expect(JSON.stringify(desktop.get(run.id))).not.toContain("private detail");
   } finally {
+    f.controller.abort();
+    await task;
+  }
+});
+
+it.each(["connected", "refused", "gone", "interactive"])(
+  "closes the unattended coordination loop without a new turn (%s)",
+  async (mode) => {
+    const f = fixture();
+    const connected = Promise.withResolvers<void>();
+    const settle = Promise.withResolvers<void>();
+    const notices: string[] = [];
+    const steps: string[] = [];
+    f.dev.run = async () => {
+      await connected.promise;
+      f.write("note.txt", "private writer detail");
+      steps.push("writer");
+      return "RUN_CHECKS\nPrivate implementation report";
+    };
+    f.lead.run = async (req) => {
+      if (!req.tools) return plan("Add note.txt");
+      steps.push("lead");
+      const disconnect = req.channel!.connect(async (message) => {
+        notices.push(message);
+        if (mode === "refused") throw new Error("Turn already closing");
+      });
+      if (mode === "gone") disconnect();
+      connected.resolve();
+      await settle.promise;
+      steps.push("lead settled");
+      return "No further guidance";
+    };
+    f.reader.run = async () => {
+      steps.push("review");
+      return "PASS\nVerified note";
+    };
+    const task = f.start(false, true, mode !== "interactive");
+    try {
+      await until(() => {
+        const run = f.store.recent()[0];
+        const members = run && f.store.cruiseLive(run, (label) => ({ label }))?.members;
+        return steps.includes("writer") && members?.length === 1 && members[0]?.role === "lead";
+      });
+      expect(steps).toEqual(["lead", "writer"]);
+      if (mode === "connected" || mode === "refused") {
+        expect(notices).toHaveLength(1);
+        expect(notices[0]).toContain("job-1 returned");
+        expect(notices[0]).not.toMatch(/private|note\.txt|PASS/i);
+      } else expect(notices).toEqual([]);
+    } finally {
+      settle.resolve();
+      await task;
+    }
+    expect(await task).toMatchObject({ commits: 1 });
+    expect(steps).toEqual(["lead", "writer", "lead settled", "review"]);
+    const run = f.store.recent()[0]!;
+    expect(run.autopilot?.journey?.messages).toBeUndefined();
+    expect(f.store.logs(run.id, undefined, undefined, undefined, "delegate-message")).toBe("");
+  },
+);
+
+it("does not report a finished writer as active while the read-only coordinator is still live", async () => {
+  const f = fixture();
+  const observe = observeLive(f);
+  const gate = Promise.withResolvers<void>();
+  f.dev.run = async (req) => {
+    req.channel!.connect(async () => {});
+    f.write("note.txt", "done");
+    return "RUN_CHECKS\nUpdated note";
+  };
+  f.lead.run = async (req) => {
+    if (!req.tools) return plan("Add note.txt");
+    req.channel!.connect(async () => {});
+    await gate.promise;
+    return "Coordinator finished";
+  };
+  const task = f.start();
+  try {
+    await until(() => {
+      const current = f.store.recent()[0];
+      const members = current && f.store.cruiseLive(current, (label) => ({ label }))?.members;
+      return members?.length === 1 && members[0]?.role === "lead" && members[0].canSteer;
+    });
+    const { run, row, scene, status } = observe();
+    expect(run.status).toBe("running");
+    expect(run.activeAgent).toBe("dev");
+    expect(row.live?.members).toEqual([
+      expect.objectContaining({ role: "lead", label: "lead", canSteer: true }),
+    ]);
+    expect(row.stage?.agent).toBeUndefined();
+    expect(row.stage?.lineup?.find((item) => item.phase === "implement")?.active).toBeUndefined();
+    expect(scene.title).toContain("仍在工作（只读）");
+    expect(scene.story).toContain("暂时无法确认执行者");
+    expect(scene.title).not.toContain("正在准备下一棒");
+    expect(status).toContain("Live team: lead (lead, can receive messages)");
+    expect(status).not.toContain("dev (implement");
+    expect(run).not.toHaveProperty("live");
+    gate.resolve();
+    expect(await task).toMatchObject({ commits: 1 });
+  } finally {
+    gate.resolve();
     f.controller.abort();
     await task;
   }

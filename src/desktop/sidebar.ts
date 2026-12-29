@@ -3,7 +3,7 @@ import { locale, t } from "../i18n.js";
 import type { ChatChange, ChatHead } from "../store.js";
 import type { DesktopSnapshot, ProjectChats } from "./contracts.js";
 import { element, icon, node } from "./elements.js";
-import { buildSidebarView, type SidebarChatRow } from "./navigation-model.js";
+import { buildSidebarView, sidebarStatus, type SidebarChatRow } from "./navigation-model.js";
 import { chatTitle, errorMessage } from "./ui-text.js";
 
 /** Use a single top-layer hint so the workbench can't clip it. */
@@ -160,6 +160,7 @@ export function createSidebar(
   const collapsed = new Set<string>();
   const expanded = new Set<string>();
   const openedCruises = new Set<string>();
+  const focusKeys = new WeakMap<Element, string>();
   let rendered = "";
 
   function render(
@@ -181,6 +182,25 @@ export function createSidebar(
     rendered = cache;
     const saved = element("history-panel").querySelector(".history-scroll")!;
     const scroll = saved.scrollTop;
+    // Keep keyboard focus on the same action when a snapshot replaces rows.
+    const focused = document.activeElement && focusKeys.get(document.activeElement);
+    let restore: HTMLButtonElement | undefined;
+    function identify(target: HTMLButtonElement, ...parts: string[]) {
+      const key = JSON.stringify(parts);
+      focusKeys.set(target, key);
+      if (key === focused) restore = target;
+    }
+    function showStatus(target: HTMLButtonElement, row: SidebarChatRow) {
+      const status = sidebarStatus(row);
+      if (!status) return;
+      const { label, state } = status;
+      const tag = state === "running" ? node("i") : node("small", label);
+      if (state === "running") tag.className = "dot";
+      tag.dataset.state = state;
+      tag.title = label;
+      target.setAttribute("aria-label", chatTitle(row.title) + " · " + label);
+      target.append(tag);
+    }
     const view = buildSidebarView(snapshot, current, markers, query);
     function cruiseGroup(row: SidebarChatRow) {
       const { project, rounds, chat } = row;
@@ -198,32 +218,9 @@ export function createSidebar(
       expand.className = "icon";
       title.className = "chat-row";
       title.append(icon("Flag"), node("span", chatTitle(row.title)));
-      if (row.draft) title.append(node("small", t("草稿")));
-      const issue =
-        rounds!.find((r) => r.chat?.awaitingApproval) ??
-        rounds!.find((r) => r.chat?.status === "running" || r.chat?.locked) ??
-        rounds!.find((r) => r.chat?.status === "blocked" || r.chat?.status === "failed");
-      title.append(
-        node(
-          "small",
-          issue?.chat?.awaitingApproval
-            ? t("待授权")
-            : rounds!.length === 1
-              ? t("1 轮")
-              : t("{0} 轮", rounds!.length),
-        ),
-      );
-      if (issue?.chat) {
-        const dot = node("i");
-        dot.className = "dot";
-        dot.dataset.state = issue.chat.awaitingApproval ? "approval" : issue.chat.status;
-        dot.title = issue.chat.awaitingApproval
-          ? t("等待确认命令")
-          : issue.chat.status === "running"
-            ? t("运行中")
-            : t("待处理");
-        title.append(dot);
-      }
+      identify(expand, key, "expand");
+      identify(title, key, "report");
+      showStatus(title, row);
       const view = () =>
         openCruise && project.current ? openCruise(id) : open(project, row.key, true);
       title.onclick = view;
@@ -258,7 +255,7 @@ export function createSidebar(
       button.className = "chat-row";
       button.title =
         title + " · " + (chat?.removed ? t("已清理工作树") : (chat?.worktree?.root ?? project.cwd));
-      const status = chat?.status;
+      identify(button, project.root, row.scope, key, "chat");
       button.dataset.chat = key;
       button.dataset.projectRoot = project.root;
       button.setAttribute("aria-current", String(row.selected));
@@ -268,21 +265,7 @@ export function createSidebar(
       if (chat?.cruiseId && row.scope !== "project") button.append(icon("Flag"));
       if (chat?.worktree) button.append(icon(chat.removed ? "GitMerge" : "GitFork"));
       button.append(name);
-      if (row.draft || chat?.pendingFork) button.append(node("small", t("草稿")));
-      else if (chat?.awaitingAcceptance) button.append(node("small", t("待验收")));
-      if (status === "running" || status === "blocked" || status === "failed") {
-        const dot = node("i");
-        dot.className = "dot";
-        dot.dataset.state = chat?.awaitingApproval ? "approval" : status;
-        dot.title = chat?.awaitingApproval
-          ? t("等待确认命令")
-          : status === "running"
-            ? t("运行中")
-            : status === "blocked"
-              ? t("待处理")
-              : t("失败");
-        button.append(dot);
-      }
+      showStatus(button, row);
       button.onclick = () => {
         if (!chat?.cruiseId || !chat.awaitingApproval) return open(project, key);
         if (openCruise && project.current) openCruise(chat.cruiseId);
@@ -292,6 +275,7 @@ export function createSidebar(
       const wrap = node("div");
       wrap.className = "chat-item";
       const more = node("button");
+      identify(more, project.root, row.scope, key, "more");
       more.className = "icon chat-more";
       more.title = t("会话操作");
       more.setAttribute("aria-label", t("管理 ") + chatTitle(title));
@@ -356,6 +340,10 @@ export function createSidebar(
         event.preventDefault();
         projectMenu(project, more);
       };
+      identify(expand, project.root, "expand");
+      identify(title, project.root, "project");
+      identify(more, project.root, "options");
+      identify(add, project.root, "add");
       row.append(expand, title, more, add);
       expand.hidden = (!heads.length && !group.scratch.length) || !!query;
       section.append(row);
@@ -371,6 +359,7 @@ export function createSidebar(
         for (const head of shown) children.append(chatRow(head));
         if (!query && heads.length > (all ? limit : shown.length)) {
           const more = node("button", all ? t("收起会话") : t("全部会话 (") + heads.length + ")");
+          identify(more, project.root, "all");
           more.className = "more-chats";
           more.onclick = () => {
             if (all) expanded.delete(project.root);
@@ -398,6 +387,7 @@ export function createSidebar(
     element("recents").hidden = !showRecent;
     recent.replaceChildren(...view.recents.map(chatRow));
     saved.scrollTop = scroll;
+    restore?.focus({ preventScroll: true });
   }
   return render;
 }

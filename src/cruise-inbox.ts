@@ -46,6 +46,10 @@ export type CruiseNote = z.infer<typeof note>;
 export type CruiseInbox = z.infer<typeof state>;
 export type NoteChange = z.infer<typeof noteChange>;
 
+export function queuedTask(item: CruiseInbox["items"][number]) {
+  return item.kind === "task" && !item.held && !item.round;
+}
+
 export function acceptingNotes(run: RunView) {
   const round = run.autopilot;
   return (
@@ -134,7 +138,7 @@ export function snapshotInbox(db: DatabaseSync, run: Run) {
   // One round can choose one objective. Deliver one priority note once,
   // preserving skip rules and constraints for this and every later round.
   // The other priorities remain pending even if this plan returns no work.
-  const task = current.items.find((item) => item.kind === "task" && !item.held && !item.round);
+  const task = current.items.find(queuedTask);
   if (task) round.taskNoteId = task.id;
   const active = current.items.filter(
     (item) => !item.held && (item.kind !== "task" || item === task),

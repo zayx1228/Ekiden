@@ -131,7 +131,11 @@ it("keeps predictions outside streamed text, stored answers, branch history and 
   try {
     const cwd = await createGitProject(fixture, "project", AbortSignal.timeout(15000));
     await controller.select(cwd);
-    const first = await controller.start({ task: "检查记录", primary: "codex" });
+    const first = await controller.start({
+      collaboration: "solo",
+      task: "检查记录",
+      primary: "codex",
+    });
     await vi.waitFor(() => expect(controller.detail(first).status).toBe("succeeded"), {
       timeout: 5000,
     });
@@ -141,6 +145,7 @@ it("keeps predictions outside streamed text, stored answers, branch history and 
     store.updatePreferences({ predictions: "off" });
     const next = await controller.start({
       task: "检查第二个问题",
+      collaboration: "solo",
       primary: "zcode",
       followUp: first,
     });
@@ -151,7 +156,12 @@ it("keeps predictions outside streamed text, stored answers, branch history and 
     expect(controller.detail(next).prediction).toBeUndefined();
     expect(JSON.stringify(controller.detail(next).conversation)).not.toContain(suggestion);
     store.updatePreferences({ predictions: "sample" });
-    const last = await controller.start({ task: "检查其他改动", primary: "codex", followUp: next });
+    const last = await controller.start({
+      task: "检查其他改动",
+      collaboration: "solo",
+      primary: "codex",
+      followUp: next,
+    });
     await vi.waitFor(() => expect(controller.detail(last).status).toBe("succeeded"), {
       timeout: 5000,
     });

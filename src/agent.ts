@@ -3,20 +3,18 @@ import { assessProtections } from "./protections.js";
 import { t } from "./i18n.js";
 import { delegation } from "./delegation.js";
 
-import { poolOf, specOf } from "./agents/registry.js";
-import { accountQueue, historyProvider, providerOf } from "./accounts.js";
+import { chatDispatch } from "./chat-dispatch.js";
+import { orchestrateChat } from "./chat-loop.js";
+import { historyProvider } from "./accounts.js";
 import {
   AgentFailure,
-  allowsFallback,
   type Adapters,
   type AgentId,
   type ConfirmCommand,
   type PrimaryChoice,
-  type Quota,
-  type Role,
   type RunRequest,
 } from "./adapters/types.js";
-import { modelEffort, optionsSchema, type AppConfig } from "./config.js";
+import { optionsSchema, type AppConfig } from "./config.js";
 import type { Preferences } from "./preferences.js";
 import type { LightTask } from "./light-task.js";
 import { requireTeam, type TeamRef } from "./teams.js";
@@ -24,7 +22,7 @@ import type { Handoff } from "./relay.js";
 import { constraintTurns, prepareInput, resumePoint } from "./context.js";
 import { chatExecution } from "./agent-execution.js";
 import { controlRun, type Publish } from "./execution.js";
-import { classify, planRoute, quotaGate, requireInstalled, type TurnHints } from "./routing.js";
+import { classify, planRoute, requireInstalled, type TurnHints } from "./routing.js";
 import { clean } from "./run-logs.js";
 import type { ChatWorktree, Run, Workspace } from "./run.js";
 import { importReferences } from "./data-links.js";
@@ -46,6 +44,8 @@ export function createAgentTurn(
   context?: {
     /** A delivery uses a real workflow checkpoint and separate role sessions. */
     delivery?: Workspace | undefined;
+    /** Only legacy native sessions opt out. Project chat defaults to managed turns. */
+    orchestrate?: boolean;
     discuss?: boolean;
     handoff?: Handoff | undefined;
     team?: TeamRef | undefined;
@@ -109,6 +109,7 @@ export function createAgentTurn(
       throw new Error(t("交接目标或会话已变化，请重新确认。"));
     store.skills.selected(handoff.mounts, "handoff");
   }
+  const collaborationMode = collaboration ?? previous?.options.collaboration ?? "auto";
   const options = optionsSchema.parse({
     ...(delivery
       ? { mode: "workflow", intent: "deliver", review: "always" }
@@ -116,7 +117,12 @@ export function createAgentTurn(
     ...classify(request, hints),
     agent: primary,
     config,
-    collaboration: collaboration ?? previous?.options.collaboration ?? "auto",
+    collaboration: collaborationMode,
+    ...(context?.orchestrate !== false &&
+      !delivery &&
+      !handoff &&
+      !light &&
+      (collaborationMode === "auto" || context?.discuss) && { orchestrate: true }),
     ...(light && { light }),
     ...(handoff && { handoff }),
     ...(team && {
@@ -200,23 +206,28 @@ export async function agentTurn(
   const { signal, log, beforeStart } = control;
   const execution = chatExecution(run, store, adapters, control, predictionMode, desktopInput);
   const { invoke } = execution;
-  const quotas = quotaGate(adapters, config);
-  const team = run.options.team?.members;
-  function modelFor(id: string, role: Role) {
-    const choice = team?.[role];
-    if (choice?.agent === id) return { model: choice.model || undefined, effort: choice.effort };
-    return { model: config.models[id], effort: modelEffort(id, specOf(adapters, id), config) };
-  }
 
   try {
     beforeStart();
     const previous = run.conversation?.parent ? store.get(run.conversation.parent) : undefined;
-    const { candidates, decision, quick, dispatchFor, readOnly, teamRole, shell } = planRoute(
-      adapters,
-      run,
-      previous,
-      !!confirmCommand,
-    );
+    const router = chatDispatch(run, store, adapters, control, previous);
+    if (run.options.orchestrate) {
+      await orchestrateChat(
+        run,
+        store,
+        adapters,
+        control,
+        execution,
+        router,
+        previous,
+        confirmCommand,
+        attachment,
+      );
+      return run;
+    }
+    const { quotas, modelFor } = router;
+    const route = planRoute(adapters, run, previous, !!confirmCommand);
+    const { candidates, readOnly, teamRole, shell } = route;
     if (shell && !candidates.length)
       throw new AgentFailure(
         "unavailable",
@@ -231,71 +242,10 @@ export async function agentTurn(
         ? light.tool?.outputs
         : undefined;
     const before = required?.length ? await existingOutputs(run.root, signal) : undefined;
-    const assignmentFor = (id: AgentId) => dispatchFor(id, quotas.unavailable);
-    let reserve: { agent: AgentId; left: number } | undefined;
-    let fallback: { fallbackFrom: AgentId; reason: string } | undefined;
-    while (candidates.length) {
-      beforeStart();
-      const agent = candidates.shift()!;
-      const assignment = assignmentFor(agent);
-      if (!assignment) continue;
-      const { workers, coordinating } = assignment;
-      const provider = providerOf(config, agent);
-      const pool = accountQueue(config, provider);
-      run.activeAgent = agent;
+    await router.dispatch(route, async (assignment) => {
+      const { agent, provider, workers, coordinating, checkQuota } = assignment;
       const adapter = adapters[agent]!;
-      const routing = { ...decision, ...fallback };
-      run.routing = routing;
-      if (workers.length)
-        routing.delegation = { mode: coordinating ? "coordinator" : "background", workers };
-      let dispatched = false;
-      const skills = store.skills.forRun(
-        run,
-        adapter.spec.settingsFrom ?? provider,
-        previous?.skills,
-      );
-      if (skills.length) run.skills = skills;
-      else delete run.skills;
       const point = resumePoint(adapters, store, run, agent);
-      const checkQuota = (quota: Quota) => {
-        beforeStart();
-        const left = quotas.inspect(agent, quota);
-        if (left === undefined) routing.unknownQuota = true;
-        else routing.remainingPercent = left;
-        if (
-          decision.automatic &&
-          pool.length === 1 &&
-          left !== undefined &&
-          left <= 10 &&
-          !reserve &&
-          candidates.some(
-            (id) => poolOf(adapters, id) !== poolOf(adapters, agent) && assignmentFor(id),
-          )
-        ) {
-          reserve = { agent, left };
-          const samePool = candidates.filter(
-            (id) => poolOf(adapters, id) === poolOf(adapters, agent),
-          );
-          const another = candidates.filter(
-            (id) => poolOf(adapters, id) !== poolOf(adapters, agent),
-          );
-          candidates.splice(0, candidates.length, ...another, agent, ...samePool);
-          throw new AgentFailure(
-            "unavailable",
-            agent + t(" 额度仅剩 ") + left + t("%，优先检查其他订阅"),
-            true,
-            true,
-          );
-        }
-        if (
-          reserve &&
-          candidates.includes(reserve.agent) &&
-          assignmentFor(reserve.agent) &&
-          left !== undefined &&
-          left < reserve.left
-        )
-          throw new AgentFailure("unavailable", agent + t(" 的剩余额度更低"), true, true);
-      };
       const call = async (rebuild = false) => {
         const resume = rebuild ? undefined : point;
         const { prompt, transfer } = await prepareInput(store, run, signal, {
@@ -316,11 +266,7 @@ export async function agentTurn(
           instructions: instructions(workers, coordinating, readOnly, run.initial.worktree),
           sessionId: resume?.sessionId,
           ...modelFor(provider, teamRole),
-          ...((fallback ||
-            pool.length > 1 ||
-            (decision.automatic && (!quick || adapter.spec.billing.checkOnGreeting))) && {
-            checkQuota,
-          }),
+          ...(checkQuota && { checkQuota }),
           ...(adapter.spec.capabilities.commandApproval &&
             !readOnly &&
             !coordinating &&
@@ -343,7 +289,7 @@ export async function agentTurn(
         try {
           result = group ? await group.runLead(agent, input) : await invoke(agent, input, "agent");
         } finally {
-          dispatched = !!group?.started;
+          assignment.dispatched = !!group?.started;
         }
         if (resume) (run.sessions.agent ??= {})[agent] ??= resume.sessionId;
         if (transfer.bytes)
@@ -353,89 +299,61 @@ export async function agentTurn(
           );
         return result;
       };
+      const sessionId = point?.sessionId;
       try {
-        log("route", agent + " · " + routing.reason);
-        const sessionId = point?.sessionId;
+        run.answer = clean(await call()).slice(0, 64_000);
+      } catch (error) {
+        if (
+          assignment.dispatched ||
+          !sessionId ||
+          !(error instanceof AgentFailure) ||
+          error.kind !== "session_missing" ||
+          !error.beforeTurn ||
+          !error.stopped
+        )
+          throw error;
+        delete run.sessions.agent?.[agent];
+        log("route", "Saved session unavailable. Continuing with local conversation history.");
+        run.answer = clean(await call(true)).slice(0, 64_000);
+      }
+      if (!run.answer.trim()) throw new AgentFailure("unknown", "Agent returned no final response");
+      let failure = await assessProtections(run, signal);
+      if (light && !light.trial && !readOnly) {
+        const outputs = new Map<string, string>();
         try {
-          run.answer = clean(await call()).slice(0, 64_000);
-        } catch (error) {
-          if (
-            dispatched ||
-            !sessionId ||
-            !(error instanceof AgentFailure) ||
-            error.kind !== "session_missing" ||
-            !error.beforeTurn ||
-            !error.stopped
-          )
-            throw error;
-          delete run.sessions.agent?.[agent];
-          log("route", "Saved session unavailable. Continuing with local conversation history.");
-          run.answer = clean(await call(true)).slice(0, 64_000);
+          run.toolSample = await sampleFiles(run.root, signal, outputs);
+        } catch {
+          signal.throwIfAborted();
         }
-        if (!run.answer.trim())
-          throw new AgentFailure("unknown", "Agent returned no final response");
-        let failure = await assessProtections(run, signal);
-        if (light && !light.trial && !readOnly) {
-          const outputs = new Map<string, string>();
+        const produced = fileTypes(
+          [...outputs].filter(([name, hash]) => before?.get(name) !== hash).map(([name]) => name),
+        );
+        const missing = required?.filter((ext) => !produced.includes(ext));
+        if (missing?.length) failure = t("缺少工具要求的成果 · {0}", missing.join(", "));
+      }
+      if (failure) {
+        run.status = "failed";
+        run.message = failure;
+        run.verification = "failed";
+        log("verification", failure);
+      } else {
+        if (light?.count && !readOnly && !execution.unconfirmed) {
           try {
-            run.toolSample = await sampleFiles(run.root, signal, outputs);
+            const count = await importReferences(
+              run.root,
+              run.id,
+              historyProvider(config, agent),
+              store,
+              signal,
+            );
+            if (count) log("verification", t("已核对 {0} 个数字的来源", count));
           } catch {
             signal.throwIfAborted();
           }
-          const produced = fileTypes(
-            [...outputs].filter(([name, hash]) => before?.get(name) !== hash).map(([name]) => name),
-          );
-          const missing = required?.filter((ext) => !produced.includes(ext));
-          if (missing?.length) failure = t("缺少工具要求的成果 · {0}", missing.join(", "));
         }
-        if (failure) {
-          run.status = "failed";
-          run.message = failure;
-          run.verification = "failed";
-          log("verification", failure);
-        } else {
-          if (light?.count && !readOnly && !execution.unconfirmed) {
-            try {
-              const count = await importReferences(
-                run.root,
-                run.id,
-                historyProvider(config, agent),
-                store,
-                signal,
-              );
-              if (count) log("verification", t("已核对 {0} 个数字的来源", count));
-            } catch {
-              signal.throwIfAborted();
-            }
-          }
-          run.status = "succeeded";
-        }
-        break;
-      } catch (error) {
-        if (error instanceof AgentFailure && error.beforeTurn) delete run.transfer;
-        quotas.recordFailure(agent, error);
-        // A network/authentication problem is not proof of a spent subscription.
-        if (!quotas.unavailable(agent) && pool.length > 1)
-          while (candidates.length && pool.includes(candidates[0]!)) candidates.shift();
-        if (
-          !(error instanceof AgentFailure) ||
-          dispatched ||
-          signal.aborted ||
-          !error.stopped ||
-          !error.beforeTurn ||
-          !allowsFallback(error) ||
-          !candidates.some(assignmentFor)
-        )
-          throw error;
-        fallback = {
-          fallbackFrom: agent,
-          reason: agent + " · " + clean(error.message).slice(0, 180),
-        };
-        run.fallbackUsed = true;
-        log("fallback", agent + " · " + error.message);
+        run.status = "succeeded";
       }
-    }
-    if (run.status === "running") throw new AgentFailure("unavailable", t("没有可用的 Agent"));
+    });
   } catch (error) {
     control.poll();
     const uncertain = execution.unconfirmed || (error instanceof AgentFailure && !error.stopped);
@@ -452,6 +370,7 @@ export async function agentTurn(
         "Cannot confirm delegated work stopped. Inspect the workspace before continuing.";
     }
     run.phase = "done";
+    if (run.orchestration) run.orchestration.stage = "done";
     if (run.status !== "succeeded") delete run.prediction;
     try {
       store.save(run);

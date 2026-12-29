@@ -39,6 +39,7 @@ export const AGENTS = {
     label: "Codex",
     kind: "native",
     capabilities: {
+      readOnlyPlanning: true,
       sample: true,
       delegate: true,
       steer: true,
@@ -60,6 +61,7 @@ export const AGENTS = {
     label: "OpenCode",
     kind: "native",
     capabilities: {
+      readOnlyPlanning: true,
       delegate: false,
       steer: true,
       commandApproval: true,

@@ -139,6 +139,9 @@ export function mountRepository(api: DesktopApi, host: Host) {
     element("git-branches").hidden = !!detail || page !== "branches";
     element("git-reviewed").hidden = !detail;
     form.hidden = !!detail || page !== "work" || !model;
+    element("git-inspector").dataset.empty = String(
+      !detail && model?.total === 0 && !message.value && !model.conflicts && !model.detached,
+    );
     for (const tab of ["work", "history", "branches"])
       btn("git-" + tab + "-tab").setAttribute("aria-pressed", String(tab === page));
   }
@@ -680,7 +683,7 @@ export function mountRepository(api: DesktopApi, host: Host) {
         : detail
           ? t("没有文件差异")
           : model?.head
-            ? t("工作区干净，所有改动都已提交。")
+            ? t("没有未提交的改动")
             : t("还没有提交。创建文件后可在这里暂存并提交。");
       clearViewer(text);
     }
@@ -709,6 +712,10 @@ export function mountRepository(api: DesktopApi, host: Host) {
       row.setAttribute("aria-current", String(active));
       if (active) row.scrollIntoView({ block: "nearest" });
     }
+    btn("file-prev").hidden =
+      btn("file-next").hidden =
+      element("file-number").hidden =
+        visible.length < 2;
     btn("file-prev").disabled = index <= 0;
     btn("file-next").disabled = index >= visible.length - 1;
     element("file-number").textContent = index + 1 + " / " + visible.length;

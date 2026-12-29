@@ -5,6 +5,7 @@ import { workflowRoles } from "./agents/roles.js";
 import { agentId } from "./adapters/types.js";
 import { t } from "./i18n.js";
 import { mountSelection } from "./relay.js";
+import { ACCEPTANCE_MAX_LENGTH } from "./cruise-task.js";
 import { clean } from "./run-logs.js";
 
 export const teamsTable =
@@ -13,9 +14,10 @@ const plainText = (length: number) =>
   z
     .string()
     .trim()
+    .overwrite((text) => text.replaceAll("\r\n", "\n"))
     .max(length)
     .refine((value) => !value.includes("\0") && clean(value) === value);
-export const acceptanceText = plainText(800);
+export const acceptanceText = plainText(ACCEPTANCE_MAX_LENGTH);
 export const teamName = plainText(48).refine((text) => text.length > 0 && !/[\r\n]/u.test(text));
 export const teamRef = z.strictObject({ id: z.uuid(), revision: z.number().int().positive() });
 const member = z.strictObject({
@@ -37,6 +39,18 @@ const record = teamProfile.extend(teamRef.shape);
 export type AgentTeam = z.infer<typeof record>;
 export type TeamRef = z.infer<typeof teamRef>;
 export type TeamProfile = z.infer<typeof teamProfile>;
+
+/** The renderer previews the role order against current adapter capabilities.
+ * Dispatch still resolves the saved revision, never an order supplied by the UI. */
+export function teamSelection({
+  id,
+  revision,
+  name,
+  members,
+}: Pick<AgentTeam, "id" | "revision" | "name" | "members">) {
+  const { agent, fallbacks } = members.plan;
+  return { id, revision, name, planners: [agent, ...fallbacks] };
+}
 
 export function readTeams(db: DatabaseSync) {
   return db

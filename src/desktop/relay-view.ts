@@ -84,7 +84,7 @@ export function mountRelay(api: Pick<DesktopApi, "relayPreview" | "skills">) {
           .join("\n\n");
   }
   function update() {
-    fields.hidden = skills.hidden = clean.checked;
+    fields.hidden = skills.hidden = payload.hidden = clean.checked;
     const value = body();
     count.textContent = t("交接正文 · {0} / 6000 字", value.length);
     full.textContent = value || t("仅发送输入框中的新消息");
@@ -227,6 +227,7 @@ export function mountRelay(api: Pick<DesktopApi, "relayPreview" | "skills">) {
     reset.hidden = !input.current;
     mcp.open = false;
     payload.open = false;
+    recipient.autofocus = true;
     dialog.showModal();
     dialog.querySelector(".relay-body")?.scrollTo(0, 0);
     void load();

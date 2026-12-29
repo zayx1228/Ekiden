@@ -77,7 +77,12 @@ export type AgentEvent =
   | { type: "session"; id: string }
   | { type: "model"; id: string }
   | { type: "output"; text: string }
-  | { type: "progress"; text: string }
+  | {
+      type: "progress";
+      text: string;
+      /** Only successful isolated project checks carry this flag. */
+      inspection?: true;
+    }
   | { type: "usage"; usage: Usage };
 
 /** A one-command approval must display the entire command and working directory. */
@@ -121,6 +126,9 @@ export interface RunRequest {
   cwd: string;
   role: Role;
   prompt: string;
+  /** Fresh, tool-restricted plan or review. Never resume a writer, expose a
+   * reusable session, take live input, delegate, sample or grant approvals. */
+  readOnlyPlanning?: boolean;
   model?: string | undefined;
   effort?: string | undefined;
   sessionId?: string | undefined;
@@ -132,6 +140,9 @@ export interface RunRequest {
   };
   /** Run before creating/resuming a session or submitting any user input. */
   checkQuota?: (quota: Quota) => void;
+  /** Host-only, idempotent check immediately before sending user data.
+   * Some protocols send instructions and the prompt in separate requests. */
+  beforeSubmit?: () => Promise<void>;
   confirmCommand?: ConfirmCommand;
   /** Same object as the approval. A tool success does not establish the process exit code. */
   onCommandSuccess?: (approval: CommandApproval) => void;
@@ -161,6 +172,38 @@ export class AgentFailure extends Error {
   ) {
     super(message);
   }
+}
+
+/** Check the adapter implementation and the whole request before starting a
+ * process. A plan role by itself is not proof of tool isolation. */
+export function assertPlanningRequest(request: RunRequest, supported = false) {
+  if (!request.readOnlyPlanning) return;
+  if (
+    !supported ||
+    (request.role !== "plan" && request.role !== "review") ||
+    request.sessionId !== undefined ||
+    request.tools ||
+    request.channel ||
+    request.confirmCommand ||
+    request.onCommandSuccess ||
+    request.sample
+  ) {
+    throw new AgentFailure(
+      "configuration",
+      "Read-only planning requires an isolated adapter and a fresh plan or review without additional tools.",
+      true,
+      true,
+    );
+  }
+}
+
+export function unconfirmedPlanning(label: string) {
+  return new AgentFailure(
+    "configuration",
+    t("{0} 未确认只读隔离。请更新 CLI 或选择支持只读规划的其他代理。", label),
+    true,
+    true,
+  );
 }
 
 /** Only confirmed stops can retire a billing pool or authorize a quota relay. */
@@ -241,6 +284,8 @@ export type AgentKind = "native" | "acp";
 export type ModelSource = "catalog" | "required-catalog" | "configured";
 
 export interface AgentCapabilities {
+  /** Can enforce readOnlyPlanning at the tool boundary before submitting input. */
+  readOnlyPlanning?: boolean;
   /** Can sample the latest turn in isolation without submitting a new message. */
   sample?: boolean;
   /** Can ask the user to approve a single command. */
@@ -314,12 +359,15 @@ export interface AgentLoginCommand {
   deviceCode?: RegExp;
 }
 
+/** A preflight may start a local server even though it never submits a turn. */
+export type ProbeOptions = Pick<RunRequest, "readOnlyPlanning">;
+
 export interface AgentAdapter {
   /** What this adapter serves. */
   readonly spec: AgentSpec;
   /** Reuses the run connection for the quota check instead of a second cold probe. */
   readonly inlineQuota?: true;
   loginCommand?(cwd: string): AgentLoginCommand;
-  probe(cwd: string, signal?: AbortSignal): Promise<AgentStatus>;
+  probe(cwd: string, signal?: AbortSignal, options?: ProbeOptions): Promise<AgentStatus>;
   run(request: RunRequest, emit: (event: AgentEvent) => void, signal: AbortSignal): Promise<string>;
 }

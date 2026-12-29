@@ -191,6 +191,15 @@ it("shows which account can take over, changes preference locally and preserves 
       .querySelectorAll("button")
       .find((item) => item.textContent === label)!
       .click();
+  const manage = list.querySelectorAll(".account-manage")[1]!;
+  const actions = list.querySelectorAll(".account-actions")[1]!;
+  expect(actions.hidden).toBe(true);
+  manage.click();
+  expect(manage.getAttribute("aria-expanded")).toBe("true");
+  expect(actions.hidden).toBe(false);
+  manage.click();
+  expect(actions.hidden).toBe(true);
+  manage.click();
   click("设为首选");
   await vi.advanceTimersByTimeAsync(0);
   expect(changeAccount).toHaveBeenCalledExactlyOnceWith(

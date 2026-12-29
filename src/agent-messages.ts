@@ -12,6 +12,9 @@ export interface Mailbox {
   account: AgentId;
   state: "queued" | "running" | "succeeded" | "failed";
   message?: string;
+  /** A terminal delivery note may follow a job across a preflight fallback.
+   * The messages themselves must stay with their original connection. */
+  deliveryIssue?: string;
   pending: string[];
   flush?: () => void;
   onMessage?: (direction: "up" | "down", text: string) => void;
@@ -83,16 +86,43 @@ export function agentMessages(
         } catch {
           // A lost receipt cannot prove non-delivery.
         }
+        if (!available()) return;
+        log("warning", job.id + " · Delivery to coordinator unconfirmed. No automatic retry.");
         inbox.push("Delivery uncertain for " + job.id + ". Check get_agent_status before acting.");
       } else inbox.push(update);
       notify();
     });
   }
 
+  /** Only the active read-only turn can use this hint. Do not wake a
+   * coordinator, retry a missed steer, or record it as a worker report. */
+  function writerFinished() {
+    const connection = lead;
+    if (!connection || !available() || messages >= messageLimit) return;
+    sending = sending.then(async () => {
+      if (!available() || lead !== connection) return;
+      try {
+        const receipt = connection.send(
+          "Ekiden: job-1 returned. Finish this read-only coordination turn now. " +
+            "Leave checks and the independent review to the workflow.",
+        );
+        await Promise.race([receipt, connection.disconnected]);
+      } catch {
+        // The turn may already be closing. Its normal stop receipt still governs.
+      }
+    });
+  }
+
   function workerChannel(job: Mailbox) {
     let live = true;
-    const unconfirmed = () =>
-      report(job, "Delivery unconfirmed. Check the worker status. No automatic retry.");
+    const uncertain =
+      "Delivery to worker unconfirmed. Check the worker status. No automatic retry.";
+    function unconfirmed() {
+      // The writer may finish before a sleeping lead reads its next update.
+      // Leave only the direction and job in the run log, never the message.
+      log("warning", job.id + " · " + uncertain);
+      report(job, uncertain);
+    }
     const post = async (raw: string) => {
       const text = messageText.safeParse(raw).data;
       if (!live || !available() || !text || messages >= messageLimit) return false;
@@ -151,6 +181,12 @@ export function agentMessages(
       close() {
         if (!live) return;
         live = false;
+        // A preflight quota failure can replace the account before connect().
+        // End the queue here, including when there is no disconnect callback.
+        if (job.pending.splice(0).length) {
+          job.deliveryIssue = job.flush ? uncertain : "Pending instructions were not delivered.";
+          log("warning", job.id + " · " + job.deliveryIssue);
+        }
         delete job.flush;
       },
     };
@@ -166,6 +202,7 @@ export function agentMessages(
 
   return {
     leadChannel,
+    writerFinished,
     workerChannel,
     sendInput,
     report,

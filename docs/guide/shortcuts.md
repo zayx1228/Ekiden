@@ -30,4 +30,4 @@ These are the defaults. To change how you send a message, open **Settings → Ge
 | Toggle source control | `Ctrl+Shift+G` | `⇧⌘G` |
 | Toggle terminal | Ctrl + backtick | Control + backtick |
 
-On a Mac, `⌘G` finds the next match. `⇧⌘N` opens another window, `⌘W` closes the project window and stops its foreground tasks, and `⌘Q` quits the app. Stop a detached cruise from [Autopilot](./autopilot.md#mad-run-and-recovery).
+On a Mac, `⌘G` finds the next match. `⇧⌘N` opens another window, `⌘W` closes the project window and stops its foreground tasks, and `⌘Q` quits the app. Stop a detached cruise from [Autopilot](./autopilot.md#auto-recovery-and-interruptions).

@@ -12,6 +12,8 @@ import type { ModelSettings } from "../config.js";
 import type { DesktopAgent, DraftClip, TeamSelection } from "./contracts.js";
 
 export interface ComposerDraft {
+  /** A temporary chat override for an unsent project goal. */
+  useChat?: true;
   intent?: "discuss" | "deliver";
   /** Renderer-only split. The saved and submitted draft remains ordinary editable text. */
   reference?: { kind: "plan" | "revision"; body: string };

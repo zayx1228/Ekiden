@@ -5,6 +5,9 @@ import { isWorkflowPhase } from "./agents/roles.js";
 import { scenarios, readScenario, storeScenario } from "./scenarios.js";
 import { toolRecords, requireTool, writeTool, type ToolRef } from "./personal-tools.js";
 import { readProtections, saveProtection, checkSuiteApproval } from "./protections.js";
+import { applyDecision, inheritDecisions, type CruiseAnswer } from "./cruise-decision.js";
+import { snapshotPriorDelivery } from "./cruise-review.js";
+import { snapshotFeatureMap } from "./cruise-feature-map.js";
 import { migrateStore } from "./store-schema.js";
 import { t } from "./i18n.js";
 import { randomUUID } from "node:crypto";
@@ -21,6 +24,7 @@ import {
   acceptingNotes,
   editInbox,
   noteChange,
+  queuedTask,
   readInbox,
   snapshotInbox,
   updateSuggestions,
@@ -29,9 +33,12 @@ import {
   guidance,
   intervene,
   intervention,
+  liveLeases,
   openLive,
+  pendingCruiseApproval,
   pendingCruiseApprovals,
   readLive,
+  type LiveLease,
   type LiveRole,
 } from "./cruise-live.js";
 import { eligibleRound } from "./next-steps.js";
@@ -189,9 +196,7 @@ export class Store {
       if (readOnly) {
         // Compatible history queries can inspect a profile without upgrading it.
         this.db.exec("PRAGMA query_only=ON");
-        this.hasAttempts = !!this.db
-          .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'attempts'")
-          .get();
+        this.hasAttempts = this.tableExists("attempts");
       } else {
         this.db.exec("PRAGMA foreign_keys=ON");
         migrateStore(this.db, (action) => this.transaction(action));
@@ -331,6 +336,9 @@ export class Store {
         if (latest?.cancelRequested) throw new CruiseCancelRequested();
         if (latest?.autopilot && latest.autopilot.round >= autopilot.round)
           throw new Error("Another process already advanced this cruise");
+        snapshotPriorDelivery(run, latest);
+        inheritDecisions(run, latest);
+        snapshotFeatureMap(run, latest);
         snapshotInbox(this.db, run);
       }
       const project = workspace.worktree?.project;
@@ -911,17 +919,36 @@ export class Store {
     return run;
   }
 
-  openLive(run: Run, attemptId: string, agent: AgentId, role: LiveRole, signal?: AbortSignal) {
-    return this.transaction(() => openLive(this.db, run, attemptId, agent, role, signal));
+  openLive(
+    run: Run,
+    attemptId: string,
+    agent: AgentId,
+    role: LiveRole,
+    signal?: AbortSignal,
+    supportsInput = true,
+  ) {
+    return this.transaction(() =>
+      openLive(this.db, run, attemptId, agent, role, signal, supportsInput),
+    );
   }
 
   cruiseLive(run: RunView, identify: Parameters<typeof readLive>[2]) {
     return readLive(this.db, run, identify);
   }
 
+  /** Safe live lease summaries for list and CLI projections in one batched read. */
+  liveLeases(ids: readonly string[], now = Date.now()): Map<string, LiveLease[]> {
+    if (!this.hasAttempts) return new Map(ids.map((id) => [id, []]));
+    return liveLeases(this.db, ids, now);
+  }
+
   cruiseApproval(project: string) {
     return pendingCruiseApprovals(this.db).find((row) => row.project === project)?.cruise as
       string | undefined;
+  }
+
+  cruiseApprovalExpiry(runId: string) {
+    return pendingCruiseApproval(this.db, runId);
   }
 
   steerTask(project: string, value: unknown) {
@@ -930,6 +957,22 @@ export class Store {
       const run = this.describe(input.runId);
       if (run.autopilot) throw new Error(t("请在巡航历程中补充要求。"));
       intervene(this.db, project, run, input);
+      // The transient mailbox expires on cancellation or a lost lease. A
+      // managed chat acknowledges a user message only after it is durable.
+      // Native steering and permission decisions remain strictly transient.
+      if (run.orchestration) {
+        const message = {
+          reason: "steer",
+          steer: input.text,
+          progress: t("已收到新要求，尚未处理。"),
+        };
+        this.db
+          .prepare(
+            `UPDATE runs SET data = json_insert(data,
+          '$.orchestration.history[#]',json(?)) WHERE id=?`,
+          )
+          .run(JSON.stringify(message), run.id);
+      }
     });
   }
 
@@ -944,7 +987,20 @@ export class Store {
     return readInbox(this.db, cruise);
   }
 
+  private tableExists(name: string) {
+    return !!this.db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(name);
+  }
+
+  /** Unassigned user tasks are distinct from constraints and agent suggestions. */
+  pendingTasks(cruise: string) {
+    if (!this.tableExists("cruise_inbox")) return 0;
+    return this.inbox(cruise).items.filter(queuedTask).length;
+  }
+
   pendingNotes(cruise: string) {
+    if (!this.tableExists("cruise_inbox")) return false;
     const { items, suggestions } = this.inbox(cruise);
     if (items.some((item) => !item.held && !item.round)) return true;
     // Only a user pin made after the last snapshot warrants one more look.
@@ -1198,14 +1254,23 @@ export class Store {
     }
   }
 
-  resume(id: string, workspace: Workspace, acknowledge: boolean, cancelVersion = 0): Run {
+  resume(
+    id: string,
+    workspace: Workspace,
+    acknowledge: boolean,
+    cancelVersion = 0,
+    answer?: CruiseAnswer,
+  ): Run {
     return this.transaction(() => {
       const run = this.get(id);
       if (run.autopilot?.id) this.checkCruiseResume(run.autopilot.id, id, cancelVersion);
       if (run.options.mode === "agent") {
         throw new Error("Send a new message in the conversation instead of replaying this turn.");
       }
-      if (run.phase === "done") {
+      if (answer) {
+        if (acknowledge || this.describe(id).cancelRequested) throw new CruiseCancelRequested();
+        applyDecision(run, answer);
+      } else if (run.phase === "done") {
         // Older runs used a terminal phase even when the reviewer returned no verdict.
         if (
           run.status !== "blocked" ||
@@ -1296,6 +1361,30 @@ export class Store {
   save(run: Run): void {
     if (run.autopilot?.journey && run.status !== "running")
       run.autopilot.journey.stoppedAt ??= Date.now();
+    if (run.orchestration) {
+      // An event from the old process may checkpoint after a second SQLite
+      // connection accepted a correction and before the owner drained it.
+      // Keep the append-only tail until the owner reports the confirmed stop.
+      const length = run.orchestration.history.length;
+      const saved = this.db
+        .prepare(
+          `UPDATE runs SET data = CASE
+        WHEN json_array_length(data, '$.orchestration.history') > :length
+        THEN json_set(:next, '$.orchestration.history', json_extract(data, '$.orchestration.history'))
+        ELSE :next END WHERE id = :id AND owner = :owner
+        RETURNING json_array_length(data,'$.orchestration.history') AS recorded`,
+        )
+        .get({
+          length,
+          next: JSON.stringify(run),
+          id: run.id,
+          owner: process.pid,
+        });
+      if (!saved) throw new Error("Lost workspace lease");
+      if (run.phase === "done" && Number(saved.recorded) > length)
+        run.orchestration.history = this.get(run.id).orchestration!.history;
+      return;
+    }
     const update = this.db
       .prepare("UPDATE runs SET data = ? WHERE id = ? AND owner = ?")
       .run(JSON.stringify(run), run.id, process.pid);
@@ -1319,6 +1408,7 @@ export class Store {
   }
 
   supervisorActive(id: string) {
+    if (!this.tableExists("cruise_supervisors")) return false;
     const row = this.db.prepare("SELECT owner,worker FROM cruise_supervisors WHERE id = ?").get(id);
     return (
       !!row && (alive(Number(row.owner)) || (row.worker !== null && alive(Number(row.worker))))

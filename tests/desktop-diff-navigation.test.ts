@@ -853,6 +853,7 @@ describe("review dialog diff navigation wiring", () => {
     open(snapshotOf([run("run-1", "conv-1")]), "conv-1");
     await flush();
     const filter = elements.get("review-filter")!;
+    expect(filter.hidden).toBe(false);
     filter.value = "SRC/";
     filter.oninput!();
     expect(elements.get("review-count")!.textContent).toContain("1 / 2");
@@ -930,6 +931,9 @@ describe("review dialog diff navigation wiring", () => {
     expect(elements.get("review-diff-prev")!.disabled).toBe(true);
     expect(elements.get("review-diff-next")!.disabled).toBe(true);
     expect(elements.get("review-patch-content")!.textContent).toContain("没有文件改动");
+    expect(elements.get("review-filter")!.hidden).toBe(true);
+    expect(elements.get("changes-dialog")!.dataset.empty).toBe("true");
+    expect(elements.get("review-status")!.textContent).toBe("");
   });
 
   it("switches files, resets navigation and ignores late responses from an older view", async () => {
@@ -1194,6 +1198,8 @@ describe("review dialog diff navigation wiring", () => {
     await flush();
     expect(toolbar.hidden).toBe(false);
     expect(position.textContent).toBe("1 / 1");
+    expect([previous.hidden, next.hidden, position.hidden]).toEqual([true, true, true]);
+    expect(elements.get("review-split")!.hidden).toBe(false);
     expect(previous.disabled).toBe(true);
     expect(next.disabled).toBe(true);
     const stagedBlocks = diffBlocks(patchContent);

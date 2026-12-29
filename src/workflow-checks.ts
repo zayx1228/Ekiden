@@ -2,7 +2,8 @@ import { suiteChecks } from "./protections.js";
 import { createHash } from "node:crypto";
 
 import { AgentFailure } from "./adapters/types.js";
-import { checkHandoff } from "./autopilot-round.js";
+import { requiresProjectChecks } from "./autopilot-round.js";
+import { checkHandoff } from "./workflow-checkout.js";
 import type { WorkflowExecution } from "./execution.js";
 import { currentSubtask } from "./plan.js";
 import { runCommand } from "./process.js";
@@ -61,7 +62,6 @@ export async function runChecks({ run, control, begin, updateWorkspace }: Workfl
         "permission",
         "The implementation changed before evidence collection.",
       );
-    await checkHandoff(run, stageSignal);
   }
   const checks = verificationCommands(run);
   if (run.autopilot && !checks.length) {
@@ -70,7 +70,7 @@ export async function runChecks({ run, control, begin, updateWorkspace }: Workfl
     if (
       run.phase !== "test" ||
       run.verification !== "pending" ||
-      run.autopilot.projectChecks ||
+      requiresProjectChecks(run) ||
       task?.implemented !== run.checkpoint.fingerprint
     )
       throw new AgentFailure(
@@ -88,6 +88,8 @@ export async function runChecks({ run, control, begin, updateWorkspace }: Workfl
   const summary: string[] = [];
   let failure: string | undefined;
   for (const command of checks) {
+    beforeStart();
+    if (run.autopilot) await checkHandoff(run, stageSignal);
     log("test", JSON.stringify(command));
     beforeStart();
     let tail = "";
@@ -128,8 +130,6 @@ export async function runChecks({ run, control, begin, updateWorkspace }: Workfl
   }
   const verification = checks.length === 0 ? "unverified" : passed ? "passed" : "failed";
   const testSummary = summary.join("\n") || "Verification command not configured";
-  run.verification = verification;
-  if (verification !== "unverified") suiteChecks(run, verification);
   run.tests = testSummary;
   const beforeTests = run.checkpoint.fingerprint;
   await updateWorkspace();
@@ -138,6 +138,9 @@ export async function runChecks({ run, control, begin, updateWorkspace }: Workfl
       "permission",
       "Verification changed the workspace. Inspect the changes before committing.",
     );
+  beforeStart();
+  run.verification = verification;
+  if (verification !== "unverified") suiteChecks(run, verification);
   if (verification === "failed" && failure)
     run.verificationFailure = { digest: failure, repeated: previousFailure === failure };
   else delete run.verificationFailure;

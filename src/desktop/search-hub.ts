@@ -88,9 +88,21 @@ function commands(host: Host) {
     });
   }
   control("new-task", t("新建会话"), "SquarePen", "new chat 新建");
-  control("workspace", t("打开项目"), "FolderOpen", "open project 打开文件夹");
+  const projectOpen = !!host.snapshot().workspace;
   control(
-    host.snapshot().workspace ? "light-project" : "light-welcome",
+    projectOpen ? "workspace" : "pick-workspace",
+    t("打开项目"),
+    "FolderOpen",
+    "open project 打开文件夹",
+  );
+  control(
+    projectOpen ? "new-project" : "new-project-welcome",
+    t("新建项目"),
+    "FolderPlus",
+    "new project 创建项目",
+  );
+  control(
+    projectOpen ? "light-project" : "light-welcome",
     t("轻任务"),
     "FilePlus2",
     "quick task 轻任务",
@@ -106,7 +118,7 @@ function commands(host: Host) {
   }
   settings("general", t("设置"), "Settings", "settings language 语言 设置");
   settings("teams", t("团队"), "Workflow", "teams 团队");
-  settings("skills", "Ekiden Skills", "BookOpen", "skills 技能");
+  settings("skills", t("技能"), "BookOpen", "Ekiden Skills 技能");
   settings("mcp", "MCP", "Cable", "mcp 服务");
   settings("acceptance", t("验收"), "ShieldCheck", "acceptance protections 规则");
   settings("projects", t("项目"), "FolderClosed", "projects archives 归档项目");
@@ -263,7 +275,7 @@ export function mountSearchHub(host: Host) {
         }
       };
     }
-    const pending = count ? t("搜索与操作，{0} 项待确认", count) : t("搜索与操作");
+    const pending = count ? t("搜索，{0} 项待确认", count) : t("搜索");
     toggle.setAttribute("aria-label", pending);
     badge.hidden = !count;
     badge.title = pending;

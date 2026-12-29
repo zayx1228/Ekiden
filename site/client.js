@@ -15,7 +15,7 @@
       }
     });
     for (const item of all(
-      ".agents span, .tour h2, .tour-links, .relay-info, .account-demo, .faq h2, .answers, .packages, .footer-columns",
+      ".agents span, .story, .experiment, .tour-index, .tour-views, .faq h2, .answers, .close-type, .platforms, .footer-columns",
     ))
       observer.observe(item);
   }
@@ -34,29 +34,133 @@
   for (const type of ["click", "focusin", "keydown"]) document.addEventListener(type, closeMenus);
 
   const player = one(".player");
+  const race = one(".race");
+  if (race) {
+    const toggle = one(".toggle-motion", race);
+    const stills = new Map(all("[data-motion]", race).map((img) => [img, img.getAttribute("src")]));
+    const autoplay = () => motion.matches && !navigator.connection?.saveData;
+    let running = autoplay();
+    let visible = !("IntersectionObserver" in window);
+    let playing;
+    const update = () => {
+      const show = running && visible && !document.hidden && !player.open;
+      const next = show ? one("input:checked + label + .race-leg img", race) : null;
+      if (next !== playing) {
+        if (playing) playing.src = stills.get(playing);
+        if (next) next.src = next.dataset.motion;
+        playing = next;
+      }
+      toggle.dataset.playing = String(running);
+      const play = zh ? "播放巡航动画" : "Play cruise animation";
+      const pause = zh ? "暂停巡航动画" : "Pause cruise animation";
+      toggle.setAttribute("aria-label", running ? pause : play);
+      toggle.title = running ? pause : play;
+    };
+    toggle.onclick = () => {
+      running = !running;
+      update();
+    };
+    toggle.hidden = false;
+    if (!visible) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        update();
+      }).observe(race);
+    }
+    race.addEventListener("change", update);
+    motion.addEventListener("change", () => {
+      running = autoplay();
+      update();
+    });
+    document.addEventListener("visibilitychange", update);
+    player.addEventListener("close", update);
+    player.addEventListener("toggle", update);
+    update();
+  }
+
   if (player?.showModal) {
     const recording = one("img", player);
+    const film = one(".film", player);
+    const video = one("video", film);
+    const chapters = all("[data-time]", film);
+    const failure = one(".film-error", film);
+    video.addEventListener("error", () => {
+      if (video.hasAttribute("src")) failure.hidden = false;
+    });
+    const play = () => {
+      // Keep native controls and a direct download available if playback is blocked.
+      video.play().catch(() => {});
+    };
+    const highlight = () => {
+      const current = chapters.findLast(
+        (button) => Number(button.dataset.time) <= video.currentTime,
+      );
+      for (const button of chapters) {
+        if (current === button) button.setAttribute("aria-current", "time");
+        else button.removeAttribute("aria-current");
+      }
+    };
+    for (const button of chapters) {
+      button.onclick = () => {
+        video.currentTime = Number(button.dataset.time);
+        highlight();
+        play();
+      };
+    }
+    video.addEventListener("timeupdate", highlight);
+    const openDemo = (link, start = 0) => {
+      const movie = link.hasAttribute("data-film");
+      const title = link.dataset.title;
+      one("h2", player).textContent = title;
+      recording.hidden = movie;
+      film.hidden = !movie;
+      if (movie) {
+        const tall = matchMedia("(orientation: portrait)").matches;
+        film.classList.toggle("portrait", tall);
+        failure.hidden = true;
+        video.src = tall ? link.dataset.portrait : link.href;
+        one("a[download]", film).href = video.src;
+      }
+      player.showModal();
+      if (movie) {
+        if (start) video.currentTime = start;
+        highlight();
+        play();
+      } else {
+        recording.alt = title;
+        recording.src = link.href;
+      }
+    };
+    const filmSupported = video.canPlayType("video/mp4");
     for (const link of all("[data-demo]")) {
       link.addEventListener("click", (event) => {
         if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (link.hasAttribute("data-film") && !filmSupported) return;
         event.preventDefault();
-        const title = link.dataset.title;
-        one("h2", player).textContent = title;
-        recording.alt = title;
-        recording.src = link.href;
-        player.showModal();
+        openDemo(link);
       });
     }
-    // Native close events may wait for a paint in a hidden desktop window.
-    // Stop the GIF during dismissal, before the next demo can open.
+    const clip = one("[data-clip]");
+    if (clip && filmSupported) {
+      clip.hidden = false;
+      clip.onclick = () =>
+        openDemo(one("[data-film]"), Number(one("input:checked", race).dataset.at));
+    }
+    // In a background window the native close event may run after a second open.
     const stop = () => {
-      if (!player.open) recording.removeAttribute("src");
+      if (player.open) return;
+      recording.removeAttribute("src");
+      if (video.hasAttribute("src")) {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      }
     };
     const dismiss = () => {
       player.close();
       stop();
     };
-    one("button", player).onclick = dismiss;
+    one(".player-top button", player).onclick = dismiss;
     player.oncancel = (event) => {
       event.preventDefault();
       dismiss();
@@ -64,6 +168,62 @@
     player.onclose = stop;
     player.onclick = (e) => {
       if (e.target === player) dismiss();
+    };
+  }
+
+  // Run the search regression from example:cruise. Both implementations receive
+  // the same promise. Timing only controls the presentation, never the result.
+  const trial = one(".experiment");
+  if (trial) {
+    const query = one(".query span", trial);
+    const [before, after] = all("output", trial);
+    const status = one('[role="status"]', trial);
+    const replay = one("button", trial);
+    const empty = after.textContent;
+    const cleared = query.textContent;
+    const result = status.textContent;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, motion.matches ? ms : 0));
+    replay.hidden = false;
+    replay.onclick = async () => {
+      if (replay.getAttribute("aria-disabled") === "true") return;
+      replay.setAttribute("aria-disabled", "true");
+      trial.dataset.step = "search";
+      query.textContent = "old";
+      before.textContent = after.textContent = "…";
+      status.textContent = zh ? "正在搜索 old…" : "Searching for old…";
+      let respond;
+      const pending = new Promise((resolve) => {
+        respond = resolve;
+      });
+      const fetchResults = () => pending;
+      const show = (el, items) => {
+        el.textContent = items[0] ?? empty;
+      };
+      async function original(text) {
+        if (!text) return show(before, []);
+        show(before, await fetchResults(text));
+      }
+      let revision = 0;
+      async function fixed(text) {
+        const id = ++revision;
+        if (!text) return show(after, []);
+        const items = await fetchResults(text);
+        if (id === revision) show(after, items);
+      }
+      const initial = [original("old"), fixed("old")];
+      await wait(650);
+      query.textContent = cleared;
+      trial.dataset.step = "clear";
+      status.textContent = zh
+        ? "已清空，等待旧请求返回…"
+        : "Cleared. The request is still pending…";
+      await Promise.all([original(""), fixed("")]);
+      await wait(950);
+      respond(["old"]);
+      await Promise.all(initial);
+      trial.dataset.step = "done";
+      status.textContent = result;
+      replay.removeAttribute("aria-disabled");
     };
   }
 
@@ -114,8 +274,27 @@
     }
   }
   if (tabs.length) {
+    const list = one(".tour-links");
+    const mobile = matchMedia("(max-width: 799px)");
+    const align = () =>
+      list.setAttribute("aria-orientation", mobile.matches ? "horizontal" : "vertical");
+    align();
+    mobile.addEventListener("change", align);
+    list.hidden = false;
+    select(tabs[0]);
     linkedTab();
     window.addEventListener("hashchange", linkedTab);
+    // The offline guide can keep the old hash after a tab change. Clicking
+    // the same fragment again fires no hashchange, even if its panel is hidden.
+    for (const link of all('a[href^="#panel-"]')) {
+      link.addEventListener("click", (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (link.hash === location.hash) {
+          event.preventDefault();
+          linkedTab();
+        }
+      });
+    }
   }
   function switchToTab(tab) {
     select(tab);
@@ -129,6 +308,8 @@
       const order = {
         ArrowLeft: (index + tabs.length - 1) % tabs.length,
         ArrowRight: (index + 1) % tabs.length,
+        ArrowUp: (index + tabs.length - 1) % tabs.length,
+        ArrowDown: (index + 1) % tabs.length,
         Home: 0,
         End: tabs.length - 1,
       };
@@ -142,6 +323,12 @@
 
   const account = one(".account-demo");
   if (account) {
+    account.hidden = false;
+    const showAccounts = () => {
+      if (location.hash === "#accounts") account.closest("details").open = true;
+    };
+    showAccounts();
+    window.addEventListener("hashchange", showAccounts);
     const update = () => {
       const selected = one("input:checked", account);
       const current = Number(selected.value);
@@ -218,37 +405,37 @@
     });
     const current = one('[aria-current="page"]', guide);
     if (current && !mobile.matches) list.scrollTop = Math.max(0, current.offsetTop - 180);
-    for (const block of all(".prose pre")) {
-      const button = document.createElement("button");
-      const label = zh ? "复制" : "Copy";
-      button.type = "button";
-      button.textContent = label;
-      button.setAttribute("aria-live", "polite");
-      button.className = "copy";
-      const wrapper = document.createElement("div");
-      wrapper.className = "code";
-      block.replaceWith(wrapper);
-      wrapper.append(block, button);
-      let timer;
-      button.onclick = async () => {
-        clearTimeout(timer);
-        try {
-          await navigator.clipboard.writeText(block.textContent);
-          button.textContent = zh ? "已复制" : "Copied";
-        } catch {
-          const range = document.createRange();
-          range.selectNodeContents(block);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-          button.textContent = zh ? "请手动复制" : "Copy selection";
-          return;
-        }
-        timer = setTimeout(() => {
-          button.textContent = label;
-        }, 2000);
-      };
-    }
+  }
+  for (const block of all(".prose pre")) {
+    const button = document.createElement("button");
+    const label = zh ? "复制" : "Copy";
+    button.type = "button";
+    button.textContent = label;
+    button.setAttribute("aria-live", "polite");
+    button.className = "copy";
+    const wrapper = document.createElement("div");
+    wrapper.className = "code";
+    block.replaceWith(wrapper);
+    wrapper.append(block, button);
+    let timer;
+    button.onclick = async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(block.textContent);
+        button.textContent = zh ? "已复制" : "Copied";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(block);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = zh ? "请手动复制" : "Copy selection";
+        return;
+      }
+      timer = setTimeout(() => {
+        button.textContent = label;
+      }, 2000);
+    };
   }
 
   const outline = all(".on-page a");

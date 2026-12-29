@@ -1,7 +1,8 @@
+import { t } from "../i18n.js";
 import type { ChatHead } from "../store.js";
 import type { DesktopSnapshot, ProjectChats } from "./contracts.js";
 import { isNewChatDraftKey } from "./new-chat-layout.js";
-import { folderName } from "./ui-text.js";
+import { projectNames } from "./ui-text.js";
 
 /** Unsent text markers for unsaved new chats and real chats with a draft.
  * Local composer text wins over the last persisted snapshot for the same id. */
@@ -36,6 +37,29 @@ export interface SidebarChatRow {
   scope: SidebarRowScope;
 }
 
+/** Show one status per row. An unsent steer is still a draft, but it does not
+ * replace the live task or a decision the user needs to make. */
+export function sidebarStatus(row: Pick<SidebarChatRow, "chat" | "rounds" | "draft">) {
+  const heads = row.rounds?.map((round) => round.chat) ?? [row.chat];
+  const approval = heads.some((head) => head?.awaitingApproval);
+  if (approval) return { label: t("待授权"), state: "approval" };
+  if (heads.some((head) => head?.locked)) return { label: t("核对停止状态"), state: "blocked" };
+  if (heads.some((head) => head?.awaitingAcceptance))
+    return { label: t("待验收"), state: "review" };
+  if (heads.some((head) => !head?.pendingFork && (head?.cruising || head?.status === "running")))
+    return { label: t("运行中"), state: "running" };
+  if (heads.some((head) => head?.status === "blocked"))
+    return { label: t("待处理"), state: "blocked" };
+  if (heads.some((head) => head?.status === "failed")) return { label: t("失败"), state: "failed" };
+  if (row.draft || row.chat?.pendingFork) return { label: t("草稿"), state: "draft" };
+  if (row.rounds?.length)
+    return {
+      label: row.rounds.length === 1 ? t("1 轮") : t("{0} 轮", row.rounds.length),
+      state: "rounds",
+    };
+  return undefined;
+}
+
 export interface SidebarProjectGroup {
   project: ProjectChats;
   name: string;
@@ -65,6 +89,7 @@ export function buildSidebarView(
   const needle = query.trim().toLowerCase();
   const matches = (text: string) => text.toLowerCase().includes(needle);
   const projects = [...snapshot.projects].sort((a, b) => Number(b.current) - Number(a.current));
+  const names = projectNames(projects);
   const groups: SidebarProjectGroup[] = [];
   const pinned: SidebarChatRow[] = [];
   const recents: SidebarChatRow[] = [];
@@ -87,7 +112,7 @@ export function buildSidebarView(
   });
 
   for (const project of projects) {
-    const name = folderName(project.cwd);
+    const name = names.get(project.cwd)!;
     const projectMatches = !needle || matches(name);
     const matching = project.runs.filter((run) => projectMatches || matches(run.conversationTitle));
     for (const run of matching) {

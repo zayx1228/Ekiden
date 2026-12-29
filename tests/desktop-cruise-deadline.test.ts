@@ -121,6 +121,24 @@ describe("cruise deadline hints", () => {
     vi.useRealTimers();
   });
 
+  it("keeps a short round timer separate from the longer cruise and from a confirmed stop", () => {
+    const live = { ...source(), stage: { roundExpiresAt: baseTime + 2_100 } };
+    expect(cruiseDeadlineHint(live, baseTime)).toMatchObject({
+      kind: "remaining",
+      text: "巡航剩余 1 分钟",
+      detail: "本轮约剩 3 秒",
+    });
+    expect(cruiseDeadlineHint(live, baseTime + 2_100)).toMatchObject({
+      kind: "remaining",
+      detail: "本轮计时已到，等待状态更新",
+    });
+    expect(cruiseDeadlineHint({ ...live, cancelRequested: true }, baseTime).kind).toBe("cancelled");
+    expect(cruiseDeadlineHint({ ...live, status: "succeeded" }, baseTime).detail).toBeUndefined();
+    expect(cruiseDeadlineHint({ ...source(), stage: { roundExpiresAt: NaN } }, baseTime)).toEqual(
+      cruiseDeadlineHint(source(), baseTime),
+    );
+  });
+
   it("shows remaining time before the deadline and closing at or after it", () => {
     const offset = 3 * 3_600_000 + 20 * 60_000;
     const deadline = new Date(baseTime + offset).toISOString();

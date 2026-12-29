@@ -84,8 +84,9 @@ it("renders both directions and keeps guidance scoped to one active recipient ac
     action: "steer",
     text: "Preserve compatibility.",
   });
-  view.update(history([lead, { ...worker, pending: true }]));
+  view.update(history([lead, { ...worker, canSteer: false, pending: true }]));
   expect(field.disabled).toBe(true);
+  expect(form.querySelector("button")?.textContent).toBe("发送中");
   view.update(current);
   field.value = "Another direction";
   view.update(history([lead, { ...worker, attemptId: "new" }]));
@@ -113,6 +114,45 @@ it("keeps oversized pastes intact and ignores late replies after reopening the s
   field.value = "Next";
   await Promise.resolve();
   expect(field.value).toBe("Next");
+});
+
+it("does not present a disconnected member as working or able to receive messages", () => {
+  const { host, view, lead, worker, history } = setup();
+  view.update(history([{ ...worker, canSteer: false }, lead]));
+  const people = host.querySelector(".live-members")!;
+  expect(people.children[0]!.textContent).toContain("未连接");
+  expect(people.children[0]!.textContent).not.toContain("执行中");
+  expect(people.children[1]!.textContent).toContain("协调中");
+  expect(host.querySelector("form")!.hidden).toBe(false);
+
+  const offline: DesktopCruise = {
+    ...history([{ ...worker, canSteer: false }]),
+    stage: { phase: "implement", teamActivity: "offline" },
+  };
+  expect(cruiseScene(offline, cruiseDeadlineHint(offline, 100), 100).title).toBe("协作连接已断开");
+  const coordinator: DesktopCruise = {
+    ...history([lead]),
+    stage: { phase: "implement", teamActivity: { readOnly: lead.label } },
+  };
+  const scene = cruiseScene(coordinator, cruiseDeadlineHint(coordinator, 100), 100);
+  expect(scene.title).toContain("仍在工作（只读）");
+  expect(scene.story).toContain("暂时无法确认执行者");
+  expect(scene.title).not.toContain("正在准备下一棒");
+});
+
+it("shows a running writer without live input and never offers it as a recipient", () => {
+  const { host, view, worker, history, interveneCruise } = setup();
+  const current: DesktopCruise = {
+    ...history([{ ...worker, canSteer: false, inputLimit: "unsupported" }]),
+    stage: { phase: "implement", agent: { label: worker.label } },
+  };
+  view.update(current);
+  const button = host.querySelector(".live-members")!.children[0]!;
+  expect(button.textContent).toContain("不支持即时消息");
+  expect(button.disabled).toBe(true);
+  expect(host.querySelector("form")!.hidden).toBe(true);
+  expect(cruiseScene(current, cruiseDeadlineHint(current, 100), 100).title).toContain("在执行任务");
+  expect(interveneCruise).not.toHaveBeenCalled();
 });
 
 it("requires the exact request, displays raw command text and prevents stale or duplicate approval", async () => {

@@ -108,12 +108,28 @@ function recording(id: string, requests: RunRequest[]): Unregistered {
     probe: async () => ({
       version: "fixture",
       authenticated: true,
-      models: id === "opencode" ? ["opencode-go/deepseek-v4.1-flash"] : ["gpt-fixture"],
+      models:
+        id === "opencode"
+          ? ["opencode-go/deepseek-v4.1-flash", "opencode-go/glm"]
+          : ["gpt-fixture"],
       quota: { status: "ok" as const, windows: [] },
     }),
     run: async (request, emit) => {
       requests.push(request);
+      if (request.readOnlyPlanning)
+        return JSON.stringify(
+          /^(?:修改这个文件|补上文件标题)/.test(request.prompt)
+            ? { kind: "quick", summary: "Edit the requested file." }
+            : { kind: "answer", answer: id + " reply" },
+        );
       if (id === "codex" && !request.sessionId) emit({ type: "session", id: "codex-session" });
+      if (request.prompt.includes("Edit the requested file.")) {
+        writeFileSync(
+          join(request.cwd, "notes.md"),
+          id === "codex" ? "# Title\nNotes\n" : "Notes\n",
+        );
+        return JSON.stringify({ kind: "done", answer: id + " reply" });
+      }
       return id + " reply";
     },
   };
@@ -550,6 +566,7 @@ it("sends auto, manual and solo selections with matching parameters", async () =
     });
     await vi.waitFor(() => expect(controller.detail(autoPlan).status).toBe("succeeded"));
     expect(codexRequests).toHaveLength(1);
+    expect(codexRequests[0]).toMatchObject({ role: "plan", readOnlyPlanning: true });
     expect(opencodeRequests).toHaveLength(0);
     const autoPlanDetail = controller.detail(autoPlan);
     expect(autoPlanDetail).toMatchObject({
@@ -588,7 +605,10 @@ it("sends auto, manual and solo selections with matching parameters", async () =
       placement: "local",
     });
     await vi.waitFor(() => expect(controller.detail(autoEdit).status).toBe("succeeded"));
+    expect(codexRequests.at(-1)?.readOnlyPlanning).toBe(true);
     expect(opencodeRequests).toHaveLength(1);
+    expect(opencodeRequests[0]?.role).toBe("implement");
+    expect(readFileSync(join(cwd, "notes.md"), "utf8")).toBe("Notes\n");
     expect(opencodeRequests[0]?.model).toBe("opencode-go/deepseek-v4.1-flash");
     const autoEditDetail = controller.detail(autoEdit);
     expect(autoEditDetail).toMatchObject({
@@ -638,18 +658,22 @@ it("sends auto, manual and solo selections with matching parameters", async () =
       placement: "local",
     });
     await vi.waitFor(() => expect(controller.detail(soloCodex).status).toBe("succeeded"));
-    expect(codexRequests[1]?.instructions).toContain(
+    expect(codexRequests.at(-1)?.instructions).toContain(
       "External delegation is unavailable on this turn.",
     );
 
     const collaborativeCodex = await controller.start({
-      task: "可委派任务",
+      task: "补上文件标题",
       primary: "codex",
       collaboration: "auto",
       placement: "local",
     });
     await vi.waitFor(() => expect(controller.detail(collaborativeCodex).status).toBe("succeeded"));
-    expect(codexRequests[2]?.instructions).toContain("delegate_agent with one of opencode, zcode");
+    expect(codexRequests.slice(-2).map((request) => request.role)).toEqual(["plan", "implement"]);
+    expect(codexRequests.at(-2)?.readOnlyPlanning).toBe(true);
+    expect(codexRequests.at(-2)?.tools).toBeUndefined();
+    expect(codexRequests.at(-1)?.prompt).toContain("Edit the requested file.");
+    expect(readFileSync(join(cwd, "notes.md"), "utf8")).toBe("# Title\nNotes\n");
     expect(zcodeRequests).toHaveLength(0);
   } finally {
     await controller.close();
@@ -668,12 +692,16 @@ it("keeps actualPrimary tied to the current run while running and after follow-u
       models: id === "opencode" ? ["opencode-go/deepseek-v4.1-flash"] : ["gpt-fixture"],
       quota: { status: "ok" as const, windows: [] },
     }),
-    run: async () => {
+    run: async (request) => {
       if (id === "codex" && hold) {
         hold = false;
         await gate.promise;
       }
-      return reply;
+      if (request.readOnlyPlanning)
+        return JSON.stringify({ kind: "quick", summary: "Implement the cache." });
+      if (id !== "opencode") return reply;
+      writeFileSync(join(request.cwd, "cache.ts"), "export const cache = new Map();\n");
+      return JSON.stringify({ kind: "done", answer: reply });
     },
   });
   const controller = new DesktopController(
@@ -849,10 +877,10 @@ it("isolates project and session model settings and handles no available agents"
     expect(opencodeRequests).toHaveLength(1);
     const another = await controller.start({ task: "新会话", primary: "opencode" });
     await vi.waitFor(() => expect(controller.detail(another).status).toBe("succeeded"));
-    // With a manual primary, the adapter picks its own default when no model is pinned.
+    // The next turn resolves the current catalog's default instead of inheriting the pinned model.
     expect(opencodeRequests.map((request) => request.model)).toEqual([
       "opencode-go/glm",
-      undefined,
+      "opencode-go/deepseek-v4.1-flash",
     ]);
 
     await controller.close();
@@ -886,7 +914,7 @@ it("isolates project and session model settings and handles no available agents"
     });
     await vi.waitFor(() => expect(controller.detail(failed).status).toBe("failed"));
     const failedDetail = controller.detail(failed);
-    expect(failedDetail.message).toContain("没有可用的 Agent");
+    expect(failedDetail.message).toContain("只读规划者");
     expect(failedDetail.primary).toBe("codex");
     expect(failedDetail.actualPrimary).toBeUndefined();
     const failedToolbar = composerToolbarView({
@@ -936,7 +964,7 @@ it("keeps one composer with agent-neutral routing and accessible controls", () =
   expect(html.match(/id="task"/g)).toHaveLength(1);
   expect(html.match(/id="run-button"/g)).toHaveLength(1);
   for (const id of ids) expect(html).toContain('id="' + id + '"');
-  expect(html).toMatch(/<option value="auto">自动路由<\/option>/);
+  expect(html).toMatch(/<option value="auto">自动选人<\/option>/);
   expect(html).toContain("应用到会话");
 
   expect(css).toMatch(/\.composer-controls\s*\{[^}]*min-width:\s*0;/);

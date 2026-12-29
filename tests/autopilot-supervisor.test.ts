@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { optionsSchema } from "../src/config.js";
+import { cruiseConsole } from "../src/cruise-supervisor.js";
+import { readFeatureMap } from "../src/cli-feature-map.js";
 import { Store } from "../src/store.js";
 import { snapshot } from "../src/workspace.js";
 import { cruiseRepository } from "./helpers/cruise-repository.js";
@@ -49,6 +51,199 @@ function project() {
 }
 
 describe("autopilot CLI supervision", () => {
+  it("rejects commands, old results and cycles in a feature file without exposing its contents", () => {
+    const f = project();
+    const path = join(f.root, "invalid.json");
+    const one = { id: "one", objective: "private sample", acceptanceCriteria: ["check"] };
+    for (const value of [
+      [{ ...one, command: "secret" }],
+      [{ ...one, verified: true }],
+      [{ ...one, dependencies: ["one"] }],
+      { feature_map: [one], results: [] },
+    ]) {
+      writeFileSync(path, JSON.stringify(value));
+      expect(() => readFeatureMap(path)).toThrow(/--feature-map/);
+      expect(() => readFeatureMap(path)).not.toThrow(/private sample|secret/);
+    }
+    writeFileSync(path, " ".repeat(65536) + JSON.stringify([one]));
+    expect(() => readFeatureMap(path)).toThrow(/--feature-map/);
+    writeFileSync(path, JSON.stringify([one]));
+    expect(readFeatureMap(path)).toEqual([{ ...one, dependencies: [] }]);
+  });
+  it("carries a declared graph through the real supervisor, tests and CLI status", () => {
+    const f = project();
+    const path = join(f.root, "features.json");
+    const configPath = join(f.root, "roles.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        feature_map: [
+          {
+            id: "append",
+            objective: "Add the second record",
+            dependencies: ["initial"],
+            acceptanceCriteria: ["Two lines exist"],
+          },
+          {
+            id: "initial",
+            objective: "Create the first record",
+            acceptanceCriteria: ["One line exists"],
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        ...agentConfig,
+        agents: {
+          ...agentConfig.agents,
+          planner: { command: [process.execPath, fixture, "feature-planner"] },
+          reviewer: { command: [process.execPath, fixture, "feature-reviewer"] },
+        },
+        testCommands: [
+          [
+            process.execPath,
+            "-e",
+            "require('node:assert').match(require('node:fs').readFileSync('n.txt','utf8'), /^(done\\n){1,2}$/)",
+          ],
+        ],
+      }),
+    );
+    const cliRun = (...options: string[]) =>
+      spawnSync(process.execPath, [...cliArgs(f.store.directory), "--lang", "en", ...options], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 45000,
+      });
+    const start = [
+      "autopilot",
+      "--cwd",
+      f.cwd,
+      "--config",
+      configPath,
+      "--for",
+      "3m",
+      "--feature-map",
+      path,
+      "--max-rounds",
+      "3",
+      "--unattended",
+    ];
+    expect(cliRun(...start).status).toBe(1);
+    expect(f.store.recent()).toEqual([]);
+    const result = cliRun(...start, "--task", "Deliver the two test records");
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain("Features · 2/2 verified");
+    const [last, first, ...rest] = f.store.recent();
+    expect(rest).toHaveLength(0);
+    expect(first?.autopilot?.featureId).toBe("initial");
+    expect(last?.autopilot?.featureId).toBe("append");
+    expect(f.git("show", "HEAD:n.txt")).toBe("done\ndone");
+    expect(cliRun("status", first!.id).stdout).toContain("Next eligible feature · append");
+    const receipt = cliRun("status", last!.id);
+    expect(receipt.stdout).toContain("[verified] append");
+    expect(receipt.stdout).toContain("Requires · initial");
+    expect(JSON.parse(cliRun("status", last!.id, "--json").stdout).features).toMatchObject({
+      total: 2,
+      verified: 2,
+      complete: true,
+    });
+  });
+  it("condenses only the unattended console and preserves separate team receipts", () => {
+    const events = [
+      "stage",
+      "progress",
+      "progress",
+      "delegate-output",
+      "delegate-progress",
+      "delegate-progress",
+      "delegate-message",
+      "delegate-message",
+      "warning",
+      "progress",
+      "stage",
+      "progress",
+      "output",
+      "test-output",
+      "repair",
+      "result",
+    ].map((event) => ({ event, message: "checking" }));
+    for (const unattended of [true, false]) {
+      const display = vi.fn();
+      const current = vi.fn();
+      events.forEach(cruiseConsole(display, current, unattended));
+      expect(current).not.toHaveBeenCalled();
+      const expected = unattended ? events.filter((_, i) => ![2, 3, 5].includes(i)) : events;
+      expect(display.mock.calls).toEqual(expected.map((entry) => [entry, current]));
+    }
+  });
+
+  it("binds a CLI answer to the visible question and resumes only the interrupted review", () => {
+    const f = project();
+    const configPath = join(f.root, "question.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        ...agentConfig,
+        agents: {
+          ...agentConfig.agents,
+          reviewer: { command: [process.execPath, fixture, "ask-reviewer"] },
+        },
+      }),
+    );
+    const command = (...args: string[]) =>
+      spawnSync(process.execPath, [...cliArgs(f.store.directory), "--lang", "en", ...args], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 45_000,
+      });
+    const started = command(
+      "autopilot",
+      "--cwd",
+      f.cwd,
+      "--config",
+      configPath,
+      "--for",
+      "1h",
+      "--max-rounds",
+      "1",
+      "--mad-run",
+      "--require-checks",
+      "--task",
+      "Fix the search results",
+    );
+    expect(started.status, started.stderr + started.stdout).toBe(1);
+    const run = f.store.recent()[0]!;
+    expect(run.autopilot?.needsInput).toBe(true);
+    expect(started.stdout).toContain("resume " + run.id + ' --answer "1=');
+    expect(started.stdout).not.toContain("Local commits\n");
+    const status = command("status", run.id);
+    expect(status.stdout).toContain("Should the keyboard shortcut stay?");
+    expect(status.stdout).toContain("resume " + run.id + ' --answer "1=');
+    for (const args of [
+      [],
+      ["--answer", "2=Keep the keyboard shortcut."],
+      ["--answer", "1=/private/draft"],
+      ["--answer", "1=Keep the keyboard shortcut.", "--acknowledge-unknown"],
+    ]) {
+      expect(command("resume", run.id, ...args).status).toBe(1);
+      expect(f.store.get(run.id).autopilot?.decisions).toBeUndefined();
+    }
+    const answer = () => command("resume", run.id, "--answer", "1=Keep the keyboard shortcut.");
+    const approved = answer();
+    expect(approved.status, approved.stderr + approved.stdout).toBe(0);
+    expect(approved.stdout).toContain("Round 1 · " + f.git("rev-parse", "HEAD").slice(0, 12));
+    expect(approved.stdout).not.toContain("--answer");
+    expect(f.store.get(run.id).autopilot).toMatchObject({
+      commit: f.git("rev-parse", "HEAD"),
+      decisions: ["Keep the keyboard shortcut."],
+    });
+    expect(answer().status).toBe(1);
+    expect(f.git("show", "HEAD:n.txt")).toBe("done");
+    expect(f.git("rev-list", "--count", "HEAD")).toBe("2");
+    expect(f.store.recent()).toHaveLength(1);
+  });
   it("supervises a confirmed transport stop without replaying implementation, tests or commit", () => {
     const f = project();
     const configPath = join(f.root, "reconnect.json");
@@ -57,6 +252,8 @@ describe("autopilot CLI supervision", () => {
       process.execPath,
       [
         ...cliArgs(f.store.directory),
+        "--lang",
+        "en",
         "autopilot",
         "--cwd",
         f.cwd,
@@ -68,6 +265,12 @@ describe("autopilot CLI supervision", () => {
         "1",
         "--mad-run",
         "--collaborate",
+        "--unattended",
+        "--task",
+        "  保留搜索快捷键  ",
+        "--acceptance",
+        "Esc clears the field",
+        "--require-checks",
       ],
       {
         encoding: "utf8",
@@ -79,12 +282,22 @@ describe("autopilot CLI supervision", () => {
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(result.stdout.match(/worker PID/g)).toHaveLength(2);
     expect(result.stdout).toContain("retry checkpoint");
+    expect(result.stdout).not.toContain("local commits (reconnect)");
+    expect(result.stdout.match(/^Local commits$/gm)).toHaveLength(1);
+    expect(result.stdout).toContain("1 round · 1 local commit");
+    expect(result.stdout).toContain("Round 1 · " + f.git("rev-parse", "HEAD").slice(0, 12));
     expect(result.stderr).not.toContain("Recovery 1/3");
     const runs = f.store.recent();
     expect(runs).toHaveLength(1);
     const run = runs[0]!;
     expect(result.stdout).toContain("Resuming round 1 · run " + run.id);
-    expect(run.options.collaboration).toBe("auto");
+    expect(run.options).toMatchObject({
+      collaboration: "auto",
+      unattended: true,
+      cruiseTask: "保留搜索快捷键",
+      acceptance: "Esc clears the field",
+      requireChecks: true,
+    });
     expect(run.autopilot?.reconnect).toBeUndefined();
     expect(run.autopilot?.commit).toBe(f.git("rev-parse", "HEAD"));
     expect(f.git("rev-list", "--count", "HEAD")).toBe("2");
@@ -141,6 +354,8 @@ describe("autopilot CLI supervision", () => {
         process.execPath,
         [
           ...cliArgs(f.store.directory, mode !== "handoff"),
+          "--lang",
+          "en",
           "autopilot",
           "--cwd",
           f.cwd,
@@ -168,6 +383,7 @@ describe("autopilot CLI supervision", () => {
       if (mode === "handoff") {
         expect(result.stdout.match(/worker PID/g)).toHaveLength(2);
         expect(result.stdout).toContain("Resuming in isolation");
+        expect(result.stdout).not.toContain("local commits (isolate)");
         expect(result.stderr).not.toContain("Recovery");
       } else {
         expect(result.stdout.match(/worker PID/g), output).toHaveLength(4);
@@ -206,6 +422,12 @@ describe("autopilot CLI supervision", () => {
         skipped: [{ runId: failed!.id, objective: "Write n.txt" }],
       });
       expect(next?.autopilot?.commit).toBeTruthy();
+      const ending = result.stdout.slice(result.stdout.lastIndexOf("[autopilot]"));
+      expect(ending).toContain("Round 2 · " + next!.autopilot!.commit!.slice(0, 12));
+      expect(ending).toContain("Not delivered");
+      expect(ending).toContain("preserved worktree · " + failed!.cwd);
+      expect(ending).toContain("status " + failed!.id);
+      expect(result.stdout.match(/^Local commits$/gm)).toHaveLength(1);
       expect(next?.subtasks?.[0]?.objective).toBe("Write other.txt");
       expect(next?.review).toMatch(/^PASS/);
       expect(next?.cwd).not.toBe(f.cwd);
@@ -386,6 +608,10 @@ describe("autopilot CLI supervision", () => {
         expect(result.status, output).toBe(130);
         expect(result.stdout.match(/worker PID/g)).toHaveLength(1);
         expect(result.stderr).not.toContain("Recovery");
+        expect(result.stdout.match(/^Stop reason: Stop unconfirmed/gm)).toHaveLength(1);
+        expect(result.stdout).toContain("stop any remaining processes");
+        expect(result.stdout).not.toContain("start a new cruise");
+        expect(result.stdout).not.toContain(`resume ${f.store.recent()[0]!.id}`);
         expect(f.store.recent()[0]).toMatchObject({ cancelRequested: true, locked: true });
         const db = new DatabaseSync(join(f.store.directory, "runs.sqlite"), { readOnly: true });
         try {
@@ -423,6 +649,13 @@ describe("autopilot CLI supervision", () => {
           mode === "cancel" ? { cancelRequested: true } : { locked: true },
         );
         expect(result.stdout).toContain(mode === "cancel" ? "cancelled" : "stop unconfirmed");
+        if (mode === "unknown") {
+          expect(result.stdout).not.toContain("Stopped after");
+          expect(result.stdout).toContain("stop any remaining processes");
+          expect(result.stdout).toContain("--acknowledge-unknown");
+          expect(result.stdout).not.toContain(`resume ${marker.runId}`);
+          expect(result.stdout).not.toContain("start a new cruise");
+        }
         if (mode === "cancel") {
           const resumed = spawnSync(
             process.execPath,
@@ -442,6 +675,84 @@ describe("autopilot CLI supervision", () => {
           true,
         );
       }
+    },
+  );
+
+  it.each([true, false])(
+    "shows the localized empty-plan ending and exit code (explicit goal %s)",
+    (goal) => {
+      const f = project();
+      const configPath = join(f.root, "done.json");
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          ...agentConfig,
+          agents: {
+            ...agentConfig.agents,
+            planner: { command: [process.execPath, fixture, "done"] },
+          },
+        }),
+      );
+      const result = spawnSync(
+        process.execPath,
+        [
+          ...cliArgs(f.store.directory),
+          "--lang",
+          "zh-CN",
+          "autopilot",
+          "--cwd",
+          f.cwd,
+          "--config",
+          configPath,
+          "--for",
+          "1h",
+          "--max-rounds",
+          "1",
+          ...(goal ? ["--task", "Verify that the search input clears"] : []),
+        ],
+        { encoding: "utf8", windowsHide: true, timeout: 45_000 },
+      );
+      const output = result.stderr + result.stdout;
+      expect(result.error).toBeUndefined();
+      expect(result.status, output).toBe(goal ? 1 : 0);
+      const run = f.store.recent()[0]!;
+      expect(run.autopilot).toMatchObject({ noWork: true, round: 1 });
+      expect(run.message).toBe("No independently verifiable improvement was found.");
+      expect(run.verification).toBe(goal ? "unverified" : "pending");
+      expect(run.status).toBe(goal ? "unverified" : "succeeded");
+      expect(f.store.logs(run.id)).toContain(
+        run.status + ": No independently verifiable improvement",
+      );
+      const label = goal ? "目标尚未验证" : "无新任务";
+      expect(result.stdout).toContain("停止原因 · 空计划");
+      expect(result.stdout).toContain("本轮未找到可独立验证的改进，未执行验证。");
+      expect(result.stdout).toContain("巡航已提前停止，无需等待。");
+      expect(result.stdout).toContain("重新运行 autopilot");
+      expect(result.stdout).toContain(label + ": 未找到可独立验证的改进。");
+      expect(result.stdout).toContain(
+        (goal ? "巡航" : "已停止") + " · 1 轮 · 0 次本地提交（" + label + "）",
+      );
+      expect(result.stdout).not.toContain("No independently verifiable improvement was found.");
+      expect(result.stdout).not.toContain("Stopped after");
+
+      const status = spawnSync(
+        process.execPath,
+        [...cliArgs(f.store.directory), "--lang", "zh-CN", "status", run.id],
+        { encoding: "utf8", windowsHide: true, timeout: 45_000 },
+      );
+      const detail = status.stderr + status.stdout;
+      expect(status.error).toBeUndefined();
+      expect(status.status, detail).toBe(0);
+      expect(detail).toContain("状态 · " + label);
+      expect(detail).not.toContain("状态 · 已完成");
+      expect(detail.match(/未找到可独立验证的改进/g)).toHaveLength(1);
+      expect(detail).not.toContain("No independently verifiable improvement was found.");
+      expect(detail).toContain("验证 · 未执行 · 本轮未选中任务");
+      expect(detail).not.toContain("验证 · 待处理");
+      expect(detail).not.toContain("验证 · 通过");
+      expect(detail).toContain("停止原因 · 空计划");
+      expect(detail).toContain("巡航已提前停止，无需等待。");
+      expect(detail).toContain("重新运行 autopilot");
     },
   );
 });

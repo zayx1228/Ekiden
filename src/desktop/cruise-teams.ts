@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { ACCEPTANCE_MAX_LENGTH, countCodePoints } from "../cruise-task.js";
 import { t } from "../i18n.js";
 import type { MountSelection } from "../relay.js";
 import type { DesktopApi, TeamCatalog, CruiseAssignments } from "./contracts.js";
@@ -40,6 +41,9 @@ export function mountCruiseTeams(
   const cancel = element<HTMLButtonElement>("team-discard");
   const extra = element<HTMLDetailsElement>("team-extras");
   const acceptance = element<HTMLTextAreaElement>("team-acceptance");
+  const criteria = element("team-criteria");
+  const invalid = element("team-acceptance-error");
+  let edited = false;
   const inherit = element<HTMLInputElement>("team-inherit");
   const host = element("cruise-mounts");
   const status = element("team-message");
@@ -83,12 +87,13 @@ export function mountCruiseTeams(
       : inherit.checked
         ? t("沿用技能绑定")
         : t("本次挂载 · {0} 个技能", picker.value().length);
-    element("team-summary").textContent = [
-      count,
-      acceptance.value.trim() ? t("已设验收习惯") : t("验收习惯"),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    element("team-summary").textContent = count || t("技能");
+    extra.hidden = !catalog.skills.length;
+    invalid.hidden = countCodePoints(acceptance.value.trim()) <= ACCEPTANCE_MAX_LENGTH;
+    invalid.textContent = invalid.hidden
+      ? ""
+      : t("请将验收条件缩短至 {0} 个字符以内。", ACCEPTANCE_MAX_LENGTH);
+    acceptance.ariaInvalid = String(!invalid.hidden);
   }
   function setMounts(refs?: MountSelection, inheritBindings = false) {
     const expected = refs ?? (inheritBindings ? undefined : seed.skills?.filter((s) => s.selected));
@@ -120,9 +125,12 @@ export function mountCruiseTeams(
       preset?.unavailable && !missing ? t("请检查分工，替换不可用的成员或移除失效的候补。") : "",
     ].filter(Boolean);
     if (warnings.length) message(warnings.join(" "), true);
-    acceptance.value = value?.acceptance ?? "";
-    if (!retry && (activeSelection || preset)) mad.checked = preset?.madRun ?? false;
-    extra.open = (!retry && !!value?.acceptance) || missing;
+    if (!edited) acceptance.value = value?.acceptance ?? "";
+    if (retry) edited = true;
+    // Reusing a previous lineup is not consent to restart failed rounds.
+    if (!retry && (activeSelection || preset))
+      mad.checked = !!preset?.madRun && (activeSelection || select.value !== "recent");
+    extra.open = missing;
     summary();
     if (preset || stale || reordered || (retry && Object.keys(retry.assignments).length))
       models.apply(
@@ -132,7 +140,14 @@ export function mountCruiseTeams(
       );
     else if (activeSelection) models.apply({});
     activeSelection = true;
-    settings.open = (!!preset && !retry) || stale || models.needsAgent() || !!preset?.unavailable;
+    settings.open =
+      settings.open ||
+      stale ||
+      missing ||
+      !!retry?.needsReview ||
+      reordered === true ||
+      models.needsAgent() ||
+      !!preset?.unavailable;
     update();
   }
   function lock(locked: boolean) {
@@ -148,14 +163,23 @@ export function mountCruiseTeams(
     confirm.disabled = busy;
     picker.lock(busy);
     open.disabled = busy || !models.valid() || !valid();
-    editorSave.disabled = !seed.editTeam || open.disabled;
-    submit.disabled = open.disabled;
+    syncSave();
   }
-  const valid = () => !saving && (repair.hidden || confirm.checked);
+  function syncSave() {
+    submit.disabled = open.disabled || !name.value.trim();
+    editorSave.disabled = !seed.editTeam || submit.disabled;
+  }
+  const valid = () => !saving && invalid.hidden && (repair.hidden || confirm.checked);
   let activeSelection = false;
   select.onchange = () => choose();
-  inherit.onchange = host.onchange = acceptance.oninput = summary;
+  inherit.onchange = host.onchange = summary;
+  acceptance.oninput = () => {
+    edited = true;
+    summary();
+    update();
+  };
   function actionLabel() {
+    syncSave();
     submit.textContent = selected()?.name === name.value.trim() ? t("更新团队") : t("保存");
   }
   open.onclick = () => {
@@ -228,7 +252,7 @@ export function mountCruiseTeams(
     wanted !== "recent" &&
     (!preset || (revision !== undefined && revision !== preset.revision));
   if (seed.editTeam && stale) throw new Error(t("团队已更改，请重新选择。"));
-  panel.hidden = extra.hidden = false;
+  criteria.hidden = panel.hidden = extra.hidden = false;
   refreshSelect(stale ? "" : wanted);
   choose(retry, stale);
   if (seed.editTeam) {
@@ -236,7 +260,7 @@ export function mountCruiseTeams(
     name.value = selected()?.name ?? "";
     form.hidden = false;
     extra.open = true;
-    name.focus({ preventScroll: true });
+    settings.after(criteria);
   }
   function snapshot(): CruiseTeamDraft {
     const revision = selected()?.revision;
@@ -262,7 +286,14 @@ export function mountCruiseTeams(
     snapshot,
     dispose() {
       active = false;
-      panel.hidden = extra.hidden = form.hidden = status.hidden = repair.hidden = true;
+      if (seed.editTeam) settings.before(criteria);
+      criteria.hidden =
+        panel.hidden =
+        extra.hidden =
+        form.hidden =
+        status.hidden =
+        repair.hidden =
+          true;
       host.replaceChildren();
       select.replaceChildren();
       name.value = acceptance.value = "";

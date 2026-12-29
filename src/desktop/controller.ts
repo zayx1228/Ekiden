@@ -14,6 +14,7 @@ import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 
 import { agentTurn, createAgentTurn } from "../agent.js";
+import { planningFallback } from "../chat-selection.js";
 import { requireAutopilotRoles } from "../autopilot-round.js";
 import { labelOf, matchingSpec, quotaTitleOf } from "../agents/registry.js";
 import { probeAgents } from "../adapters/status.js";
@@ -36,10 +37,12 @@ import type {
 } from "./contracts.js";
 import { keepTail } from "./chat-stream.js";
 import { DesktopLogin } from "./agent-login.js";
+import { featureProgress } from "../cruise-feature-map.js";
 import { acceptingNotes } from "../cruise-inbox.js";
 import { admissibleCommand, approvalPrompt } from "../cruise-live.js";
 import type { LightFile, LightTask, LightRequest } from "../light-task.js";
 import { teamRef, requireTeam } from "../teams.js";
+import { cruiseAnswer, pendingDecision } from "../cruise-decision.js";
 import { teamCatalog, teamSummaries, editTeam } from "./team-service.js";
 import { handoffSchema } from "../relay.js";
 import { prepareRelay } from "./relay-preview.js";
@@ -75,6 +78,7 @@ import {
   resumeCruise,
   resumeVersion,
   prepareCruise,
+  previewCruiseFeatures,
   prepareTeam,
   type PreparedCruise,
   type PreparedTeam,
@@ -200,6 +204,7 @@ export class DesktopController {
     string,
     {
       request: NonNullable<RunDetail["approval"]>;
+      attempt?: string;
       decide: (accept: boolean) => void;
     }
   >();
@@ -274,12 +279,29 @@ export class DesktopController {
     return project;
   }
 
+  private chatWriter(id: string) {
+    const leases = this.store.liveLeases([id]).get(id);
+    const writer = leases?.[0];
+    return leases?.length === 1 && writer?.role === "implement" && writer.connected
+      ? writer
+      : undefined;
+  }
+
+  private currentApproval(id: string) {
+    const approval = this.approvals.get(id);
+    if (!approval?.attempt) return approval;
+    // New guidance invalidates the old command as soon as SQLite accepts it,
+    // even before the executor's cancellation listener has had a chance to run.
+    const writer = this.chatWriter(id);
+    if (writer?.attemptId === approval.attempt && !writer.pending) return approval;
+  }
+
   awaitingApproval(id: string) {
-    return this.approvals.has(id);
+    return !!this.currentApproval(id);
   }
 
   approvalDeadline(id: string) {
-    return this.approvals.get(id)?.request.expiresAt;
+    return this.currentApproval(id)?.request.expiresAt;
   }
 
   view(): DesktopSnapshot {
@@ -299,6 +321,7 @@ export class DesktopController {
     const agents = Object.entries(this.adapters).map(([id, { spec }]) => ({
       id,
       label: spec.label,
+      ...(spec.capabilities.readOnlyPlanning && { readOnlyPlanning: true as const }),
       ...(matchingSpec(id, spec) && { mark: id }),
       quotaTitle: quotaTitleOf(this.adapters, id),
       models: spec.models,
@@ -333,6 +356,7 @@ export class DesktopController {
       projects,
       archivedProjects,
       coordinator: config.coordinator,
+      ...(planningFallback(this.adapters, config) && { planningFallback: true }),
       ...(cruiseApproval && { cruiseApproval }),
       projectRoles: config.roles,
       modelSettings: (key && this.store.modelDefaults(key)) || modelSettings(config),
@@ -435,8 +459,13 @@ export class DesktopController {
     this.login.cancel(agent);
   }
 
-  async prepareCruise() {
+  async prepareCruise(selection?: unknown) {
     if (this.startingCruise) throw new Error(t("正在启动巡航，请稍候。"));
+    if (selection !== undefined) {
+      const plan = this.cruisePlan;
+      if (!plan || !("expected" in plan)) throw new Error(t("请重新检查当前项目。"));
+      return previewCruiseFeatures(plan, selection);
+    }
     const generation = ++this.cruiseGeneration;
     this.cruisePlan = undefined;
     const cwd = this.directory();
@@ -508,22 +537,32 @@ export class DesktopController {
       plan.expected.root !== workspaceKey(this.root())
     )
       throw new Error(t("请先检查当前项目，再启动巡航。"));
-    checkSuiteApproval(
-      this.store.protections(plan.expected.root),
-      plan.expected.root,
-      plan.preview.cwd,
-      plan.config.testCommands,
-    );
+    const fresh = this.project(plan.preview.cwd).config;
+    const rules = this.store.protections(plan.expected.root);
+    checkSuiteApproval(rules, plan.expected.root, plan.preview.cwd, fresh.testCommands);
+    const commands = (config: typeof fresh) => [
+      config.testCommands,
+      config.autopilotWorktreeSetup,
+      config.autopilotEvidenceCommands,
+    ];
+    if (
+      JSON.stringify(commands(fresh)) !== JSON.stringify(commands(plan.config)) ||
+      rules.some((rule) => rule.enabled && rule.kind === "suite") !== !!plan.preview.suite?.required
+    )
+      throw new Error(t("检查命令或运行目录已变化，请重新确认。"));
     return this.startSupervisor(() => launchCruise(this.store, plan, value));
   }
 
   async resumeCruise(value: unknown) {
-    const { runId: id, cancelVersion } = z
+    const parsed = z
       .strictObject({
         runId,
+        answer: cruiseAnswer.optional(),
         cancelVersion: z.number().int().nonnegative(),
       })
-      .parse(value);
+      .safeParse(value);
+    if (!parsed.success) throw new Error(t("请核对问题编号，用一行文字答复，不要包含敏感信息。"));
+    const { runId: id, cancelVersion, answer } = parsed.data;
     const run = this.task(id);
     const selected = this.workspace;
     return this.startSupervisor(() =>
@@ -533,6 +572,7 @@ export class DesktopController {
         cancelVersion,
         this.deadline(),
         () => this.workspace === selected,
+        answer,
       ),
     );
   }
@@ -823,6 +863,8 @@ export class DesktopController {
       this.workspace?.root &&
       (latest.initial?.worktree?.project ?? latest.root) === workspaceKey(this.workspace.root)
     ) {
+      const features = featureProgress(latest);
+      if (features) current.features = features;
       if (current.status === "running") {
         current.canCancel = true;
         const live = this.store.cruiseLive(latest, (agent) => identity(latest, agent));
@@ -831,7 +873,11 @@ export class DesktopController {
         current.canCancel = true;
       } else {
         const version = resumeVersion(this.store, latest);
-        if (version !== undefined) current.resumeVersion = version;
+        if (version !== undefined) {
+          current.resumeVersion = version;
+          const decision = pendingDecision(latest);
+          if (decision) current.decision = decision;
+        }
       }
       if (latest.locked) current.locked = true;
       const inbox = this.store.inbox(cruiseId);
@@ -1110,7 +1156,7 @@ export class DesktopController {
       this.store,
       run,
       this.adapters,
-      this.approvals.get(run.id)?.request,
+      this.currentApproval(run.id)?.request,
       this.outputs.get(run.id),
       fork ? { id: fork, cwd: this.directory() } : undefined,
     );
@@ -1364,10 +1410,12 @@ export class DesktopController {
     )
       return false;
     if (!executor || !adapters[executor]?.spec.capabilities.commandApproval) return false;
+    const attempt = run.orchestration && this.chatWriter(run.id)?.attemptId;
+    if (run.orchestration && !attempt) return false;
     const request = { ...approvalPrompt(input), agent: labelOf(adapters, executor) };
     const choice = Promise.withResolvers<boolean>();
     const decline = () => choice.resolve(false);
-    this.approvals.set(run.id, { request, decide: choice.resolve });
+    this.approvals.set(run.id, { request, decide: choice.resolve, ...(attempt && { attempt }) });
     signal.addEventListener("abort", decline, { once: true });
     try {
       this.publish({ runId: run.id, event: "approval", message: t("等待确认命令") });
@@ -1389,7 +1437,7 @@ export class DesktopController {
       .strictObject({ run: runId, id: runId, accept: z.boolean() })
       .parse(value);
     const current = this.task(run);
-    const pending = this.approvals.get(run);
+    const pending = this.currentApproval(run);
     if (
       !pending ||
       pending.request.id !== id ||

@@ -4,24 +4,26 @@
 
 Run `pnpm install --frozen-lockfile` and `pnpm build` in the Ekiden checkout. The examples use `pnpm start` to run `node dist/cli.js`. Add `--help` after a subcommand to see its options.
 
+Try `pnpm example:cruise` first. Four local stand-ins demonstrate a blocked review, a handoff and one real commit in a temporary repository, with no accounts. For your own project, start with [Autopilot](./cli/autopilot.md) to set the goal, criteria and deadline.
+
 | Goal | Guide |
 | --- | --- |
-| Ask a question or try another approach | [First chat](#first-conversation) · [Branch from a reply](#branch-from-a-reply) |
-| Select tools and models | [Project configuration](./cli/configuration.md) · [Connect ACP](./cli/configuration.md#connect-an-acp-agent) |
-| Run a defined change through review | [Explicit workflows](./cli/workflows.md) |
 | Repeat until a deadline | [Autopilot](./cli/autopilot.md) · [Progress](./cli/autopilot.md#read-cruise-progress) · [Checks](./cli/autopilot.md#choosing-checks-and-accepting-work) |
 | Handle a quota limit or an interruption | [Recovery and failover](./cli/recovery.md) · [Windows sign-in recovery](./cli/recovery.md#windows-sign-in-recovery) |
+| Run a defined change through review | [Explicit workflows](./cli/workflows.md) |
+| Ask a question or try another approach | [First chat](#first-conversation) · [Branch from a reply](#branch-from-a-reply) |
+| Select tools and models | [Project configuration](./cli/configuration.md) · [Connect ACP](./cli/configuration.md#connect-an-acp-agent) |
 | Inspect or stop local work | [Run commands](#inspect-or-stop-a-run) · [Terminal dashboard](#terminal-dashboard) |
 
 ## First conversation
 
-Sign in to your agents through their own CLIs. Replace `../my-project` with a local Git project. A real conversation consumes the selected provider's quota.
+Sign in to your agents through their own CLIs. Replace `../my-project` with a local Git project. Planning, execution and progress reviews each use the corresponding provider's quota.
 
 ```powershell
 pnpm start doctor --cwd ../my-project
 ```
 
-Confirm that your signed-in agent appears before sending the first message.
+Default chat needs a planner with restricted tools. Confirm that a compatible Codex or OpenCode CLI is installed and signed in.
 
 ```sh
 pnpm start run --cwd ../my-project "Explain the entry point without making changes."
@@ -32,6 +34,19 @@ To continue, replace `RUN_ID` with the ID printed by the first turn.
 ```sh
 pnpm start run --cwd ../my-project --continue RUN_ID "How does that entry point load settings?"
 ```
+
+## Correct a turn in progress
+
+By default, each `run` message starts with a read-only planner. Questions and code explanations can end there. Small changes go straight from a brief plan to the executor. A complex plan also lists steps, paths, verification commands and triggers for replanning. A proposed command grants no permission. Chat labels checks reported by the executor. Use a [staged workflow](./cli/workflows.md) or [Autopilot](./cli/autopilot.md) for project commands and independent review.
+
+While a turn is running, open a second terminal using the same state directory. Replace `RUN_ID` with the printed run ID and `ATTEMPT_ID` with `steer.attemptId` from the status output.
+
+```sh
+pnpm start status RUN_ID --json
+pnpm start steer RUN_ID "Keep keyboard controls and test clearing search." --attempt ATTEMPT_ID --cwd ../my-project
+```
+
+The `steer` field appears when the current call can accept a correction. Old IDs and other projects are rejected. Once a message is queued, Ekiden requests a stop. After confirmation, the planner gets the observed changes, failed checks and new instructions. Check `run.orchestration` for the stage, current plan and review history.
 
 ## Branch from a reply
 
@@ -68,11 +83,10 @@ Codex also reads `model` and `model_reasoning_effort` from `~/.codex/config.toml
 
 ## Control routing
 
-New conversations start in automatic routing mode. A single registered agent can cover every role. With several agents, Ekiden uses task type, project roles and local availability. See [how Ekiden chooses an agent](./guide/agents.md).
+Automatic chat uses the project's planning and implementation roles. A task route can prioritize the agent answering a question or executing a plan. A team restricts each role to its own candidates. A turn stops if no eligible planner can restrict its tools. See [how Ekiden selects agents](./guide/agents.md).
 
-In automatic mode, if the preferred agent is absent, Ekiden chooses a registered agent suited to that duty and records the reason. The run stops if there is no eligible candidate.
-
-- `--agent <id>` pins a registered primary for this conversation. An unavailable pinned primary causes an error. Use `--agent auto` to return to automatic selection. `--solo` disables external delegation and failover.
+- `--agent <id>` chooses a preferred agent for this chat. A missing installation causes an error. If the agent lacks read-only planning, a configured `fallback` can plan and the preferred agent can still execute. Use `--agent auto` to restore automatic selection.
+- `--solo` starts a direct session without automatic planning, delegation or cross-agent fallback. Follow-ups with `--continue` keep this mode. Start a new chat to return to managed turns.
 - `--task-type` and `--difficulty` override local classification for one turn. Usage totals include reported worker usage. Some providers report late or omit usage entirely.
 - `pnpm start status <id>` shows the selected agent, reason and handoff mode. `--agent auto` selects a conversational primary. `--mode auto` controls the [staged workflow](./cli/workflows.md).
 

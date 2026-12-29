@@ -38,6 +38,8 @@ describe("parseSubtaskPlan", () => {
       "example: " + candidate,
       stop + candidate,
       '{"subtasks":[],"error":"failed"}',
+      '{"subtasks":[],"needsInput":" "}',
+      '{"subtasks":[{"id":"1","objective":"edit"}],"needsInput":"Ambiguous"}',
     ])
       expect(parseSubtaskPlan(text, "autopilot")).toBeUndefined();
   });

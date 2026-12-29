@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ it.each(["allow", "deny", "cancel"])(
     const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "ekiden-worker-approval-"));
     const cwd = join(dir, "repo");
     mkdirSync(cwd);
+    execFileSync("git", ["init", "-q"], { cwd });
     const store = new Store(join(dir, "state"));
     const events: RunEvent[] = [];
     const probe = async () => ({
@@ -25,6 +27,7 @@ it.each(["allow", "deny", "cancel"])(
     });
     const lead = declaredSpec("lead", { command: [], label: "Coordinator", permission: "deny" });
     lead.capabilities.delegate = true;
+    lead.capabilities.readOnlyPlanning = true;
     lead.capabilities.shell = false;
     const prompts: string[] = [];
     const coordinator: AgentAdapter = {
@@ -32,10 +35,9 @@ it.each(["allow", "deny", "cancel"])(
       probe,
       async run(request) {
         prompts.push(request.prompt);
-        if (prompts.length > 1) return "Reviewed the report.";
-        const delegate = request.tools!.find((tool) => tool.spec.name === "delegate_agent")!;
-        await delegate.invoke({ agent: "studio-ci", role: "implement", task: "运行测试" });
-        return "Waiting for the report.";
+        expect(request.readOnlyPlanning).toBe(true);
+        expect(request.tools).toBeUndefined();
+        return JSON.stringify({ kind: "quick", summary: "让 Studio CI 执行批准的测试。" });
       },
     };
     const command = "node --test private-check.test.cjs";
@@ -56,7 +58,13 @@ it.each(["allow", "deny", "cancel"])(
         );
         decisions.push(approved);
         // A normal reply after refusal must not override the user's decision.
-        return approved ? "Checks passed." : "Skipped checks.";
+        return JSON.stringify({
+          kind: "done",
+          answer: approved ? "Checks passed." : "Skipped checks.",
+          checks: approved
+            ? [{ command: "node --test", status: "passed", detail: "Fixture suite passed" }]
+            : [],
+        });
       },
     };
     const ui = new DesktopController(
@@ -69,7 +77,7 @@ it.each(["allow", "deny", "cancel"])(
       const run = await ui.start({ task: "请委派 Studio CI 运行测试", primary: "auto" });
       await vi.waitFor(() => expect(ui.awaitingApproval(run)).toBe(true), { timeout: 5000 });
       const pending = ui.detail(run);
-      expect(pending.primary).toBe("lead");
+      expect(pending.primary).toBe("studio-ci");
       expect(pending.approval).toMatchObject({ agent: "Studio CI", command, cwd });
       expect(ui.view().runs[0]?.awaitingApproval).toBe(true);
       expect(decisions).toEqual([]);
@@ -81,7 +89,7 @@ it.each(["allow", "deny", "cancel"])(
       expect(done.status).toBe(
         choice === "allow" ? "succeeded" : choice === "cancel" ? "cancelled" : "failed",
       );
-      if (choice === "deny") expect(done.message).toBe("受委派的 Agent 未获授权，已停止自动执行。");
+      if (choice === "deny") expect(done.message).toBe("studio-ci 操作未获授权，已停止自动切换。");
       expect(done.approval).toBeUndefined();
       expect(ui.awaitingApproval(run)).toBe(false);
       expect(() => ui.decideCommand({ ...choiceId, accept: true })).toThrow(/过期/);
@@ -91,8 +99,9 @@ it.each(["allow", "deny", "cancel"])(
       expect(store.attempts(run).find((attempt) => attempt.agent === "studio-ci")?.state).toBe(
         choice === "allow" ? "succeeded" : choice === "deny" ? "failed" : "interrupted",
       );
-      expect(prompts).toHaveLength(choice === "allow" ? 2 : 1);
-      if (choice === "allow") expect(prompts[1]).toContain("Checks passed.");
+      expect(prompts).toHaveLength(1);
+      expect(done.attempts.map((attempt) => attempt.phase)).toEqual(["plan", "implement"]);
+      if (choice === "allow") expect(store.get(run).answer).toBe("Checks passed.");
       expect(
         JSON.stringify([
           events,

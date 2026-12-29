@@ -2,19 +2,21 @@
 
 [Home](../README.md) · [Architecture](./ARCHITECTURE.md) · [Routing](./ROUTING_STRATEGY.md) · [Roadmap](./DEVELOPMENT_ROADMAP.md)
 
-You might discuss a plan with one tool, implement it with another and ask a third to review it. Switching tools can lose the original constraints, approaches you tried, uncommitted changes and evidence of which checks actually ran. Ekiden keeps that context in one local project so the next agent can pick up the work.
+Give Ekiden a coding goal, the conditions for accepting it and a time limit. Autopilot hands one reviewable step at a time to the user's own agents. A writer changes the project, configured checks verify it and an independent session reviews the same version. Ekiden can commit that step locally and reassess what remains. The person returns to a record of the changes or a concrete question.
+
+The first experience to optimize is a complete relay. Try `pnpm build` and `pnpm example:cruise` to see a missing regression test, a rate limit, a replacement writer and one reviewed commit. The [local example](../scripts/example-cruise.mjs) runs real Git operations and checks with scripted agents. Run [the two-feature example](../scripts/example-teamwork.mjs) with `pnpm example:teamwork` to see dependency release, a disconnected reviewer, a repair and a restart after delivery.
 
 ## Three ways to work
 
 | Goal | Entry point | Expected result |
 | --- | --- | --- |
-| Discuss, debug or iterate | [Discuss or Chat & edit](./guide/chats.md#choose-a-way-to-work) on desktop, or `run` | A direct answer or a continued session. When agents change, the reason is visible and the relevant context goes with the request. |
+| Advance a goal within a time window | [Autopilot](./guide/autopilot.md) on the project home or [CLI](./cli/autopilot.md) | Each local commit requires a read-only review of the exact change. Required checks must pass. Resolve a question at the stage that asked it, or inspect preserved work. |
 | Deliver a change with acceptance criteria | [One task](./guide/chats.md#review-one-task) on desktop or [explicit workflow](./cli/workflows.md) | Trace the implementer, changes, checks and independent review. The desktop stops for acceptance without committing. Unverified results stay marked. |
-| Advance the project within a time window | [Autopilot](./cli/autopilot.md) | Agents choose appropriate checks. Each local commit requires an independent review of the exact change. The cruise can finish when no worthwhile work remains and preserves unsafe or incomplete work for inspection. |
+| Discuss, debug or iterate | [Read-only or Chat](./guide/chats.md#choose-a-way-to-work) on desktop, or `run` | The read-only planner answers directly or hands a validated plan to the executor. New guidance stops the active attempt and returns its progress to the planner. |
 
 A completed result can become a reusable tool or a project rule. Users can check sources, revisit an on-time delivery or reverse selected work after previewing the effect. These actions live next to the result or in [desktop settings](./guide/acceptance.md).
 
-Choose an agent yourself or let project preferences and local probes guide the choice. A single agent can complete the task without delegation. Concurrent work uses separate worktrees. You decide how to integrate the results.
+Choose an agent yourself or let project preferences and local probes guide the choice. A single compatible agent can handle several roles in separate calls. Default chat requires a planner with restricted tools. Solo offers direct access to one agent. Concurrent work uses separate worktrees. You decide how to integrate the results.
 
 ## Product boundaries
 

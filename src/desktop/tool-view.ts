@@ -164,10 +164,7 @@ export function openTools(
   choose: (tool: ToolOption) => void,
   closeSource: () => void,
 ) {
-  const { dialog, body, report, status } = sheet(
-    t("我的工具"),
-    t("复用做法，换一批资料。每次都会创建独立的工作副本。"),
-  );
+  const { dialog, body, report, status } = sheet(t("我的工具"));
   dialog.classList.add("tool-library");
   let version = 0;
   async function load(id?: string) {

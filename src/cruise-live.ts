@@ -16,21 +16,63 @@ import { messageText, type Mailbox } from "./agent-messages.js";
 import { t } from "./i18n.js";
 import { alive } from "./run-history.js";
 import { cleanExcerpt, resemblesProviderToken } from "./run-logs.js";
-import type { Run, RunView } from "./run.js";
+import type { Attempt, Run, RunView } from "./run.js";
 
 export type LiveRole = "lead" | "implement" | "inspect";
 type Direction = "up" | "down" | "user" | "missed";
 type Approval = CommandApproval & { id: string; expiresAt: number };
 type Identity = { label: string; mark?: string };
+type InputLimit = "unsupported" | "paused";
 export interface CruiseLive {
   members: (Identity & {
     attemptId: string;
     role: LiveRole;
     canSteer: boolean;
+    inputLimit?: InputLimit;
     pending?: boolean;
+    sharingFull?: true;
     approval?: Approval;
   })[];
   messages: { label: string; direction: Direction; text: string }[];
+}
+
+/** A verified current lease without message text or approval details. Safe for
+ * read-only status projections and batch list queries. */
+export interface LiveLease {
+  attemptId: string;
+  role: LiveRole;
+  agent: string;
+  active: boolean;
+  connected: boolean;
+  pending: boolean;
+  inputLimit?: InputLimit;
+  approval: boolean;
+}
+
+/** The outer writer attempt can stay open until the read-only team settles.
+ * In a collaborative edit, losing the last lease cannot revive that writer. */
+export function cruiseAttemptActive(
+  run: RunView,
+  attempt: Attempt,
+  leases: readonly LiveLease[] = [],
+) {
+  if (
+    run.status !== "running" ||
+    run.cancelRequested ||
+    run.locked ||
+    attempt.state !== "running" ||
+    attempt.beforeTurn ||
+    !attempt.agent
+  )
+    return false;
+  if (attempt.phase !== "agent") {
+    if (attempt.phase !== run.phase || attempt.agent !== run.activeAgent) return false;
+    if (attempt.phase !== "implement" && attempt.phase !== "repair") return true;
+    if (!leases.length && run.options?.collaboration !== "auto") return true;
+  }
+  return leases.some(
+    (lease) => lease.attemptId === attempt.id && lease.agent === attempt.agent && lease.active,
+  );
 }
 
 const address = z.strictObject({
@@ -47,7 +89,7 @@ export const intervention = z.discriminatedUnion("action", [
   address.extend({
     action: z.literal("steer"),
     shareWithReview: z.literal(true).optional(),
-    text: messageText.refine((text) => cleanExcerpt(text) === text),
+    text: guidance.shape.text,
   }),
   address.extend({ action: z.literal("decide"), id: z.uuid(), accept: z.boolean() }),
 ]);
@@ -56,14 +98,25 @@ export type CruiseIntervention = z.infer<typeof intervention>;
 // Transient rendezvous for the detached worker and the desktop. The table is
 // optional for existing profiles. Never serialize approvals into run history,
 // job logs or recovery checkpoints. Losing a lease invalidates every request.
+const sharedLimit = 4;
+// Keep the original 0/1 values for disconnected/connected channels. Only 1
+// accepts input. These additional states require an explicit adapter signal.
+const unsupportedInput = 2;
+const pausedInput = 3;
 const setup = `
   CREATE TABLE IF NOT EXISTS cruise_live (
     attempt TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
     role TEXT NOT NULL, connected INTEGER NOT NULL DEFAULT 0, pending TEXT,
-    approval TEXT, decision INTEGER, recent TEXT NOT NULL DEFAULT '[]', share INTEGER DEFAULT 0
+    approval TEXT, decision INTEGER, recent TEXT NOT NULL DEFAULT '[]', share INTEGER DEFAULT 0,
+    shared INTEGER NOT NULL DEFAULT 0
   );
   CREATE TRIGGER IF NOT EXISTS expire_cruise_live AFTER UPDATE OF owner,cancel_requested ON runs
     WHEN NEW.owner IS NULL OR NEW.cancel_requested <> 0 BEGIN
+      DELETE FROM cruise_live WHERE attempt IN (SELECT id FROM attempts WHERE run_id = NEW.id);
+    END;
+  CREATE TRIGGER IF NOT EXISTS expire_cruise_live_phase AFTER UPDATE OF data ON runs
+    WHEN EXISTS (SELECT 1 FROM cruise_live)
+      AND json_extract(OLD.data,'$.phase') IS NOT json_extract(NEW.data,'$.phase') BEGIN
       DELETE FROM cruise_live WHERE attempt IN (SELECT id FROM attempts WHERE run_id = NEW.id);
     END;
 `;
@@ -75,7 +128,96 @@ function initialized(db: DatabaseSync) {
 
 const active = `FROM cruise_live l JOIN attempts a ON a.id=l.attempt JOIN runs r ON r.id=a.run_id
   WHERE a.state='running' AND r.owner IS NOT NULL AND r.cancel_requested=0
-  AND json_extract(r.data,'$.status')='running'`;
+  AND json_extract(r.data,'$.status')='running'
+  AND (
+    (l.role='implement'
+      AND json_extract(a.data,'$.phase') IN ('implement','repair')
+      AND (json_extract(r.data,'$.phase')='agent'
+        OR json_extract(a.data,'$.phase')=json_extract(r.data,'$.phase')))
+    OR (l.role IN ('lead','inspect')
+      AND ((json_extract(r.data,'$.phase') IN ('implement','repair')
+          AND json_extract(a.data,'$.phase')='agent')
+        OR (json_extract(r.data,'$.phase')='agent'
+          AND json_extract(a.data,'$.phase') IN ('agent','plan'))))
+  )`;
+const pending = `AND l.decision IS NULL AND l.approval IS NOT NULL
+  AND json_extract(r.data,'$.autopilot.id') IS NOT NULL
+  AND json_extract(l.approval,'$.expiresAt') > ?`;
+
+const leaseColumns = `
+  r.id AS run_id, r.owner AS owner, a.id AS attempt,
+  json_extract(a.data,'$.agent') AS agent, l.role AS role,
+  l.connected AS connected, l.pending IS NOT NULL AS sending
+`;
+interface LeaseRow {
+  run_id: string;
+  owner: number | null;
+  attempt: string;
+  agent: string | null;
+  role: LiveRole;
+  connected: number | null;
+  sending: number;
+}
+interface FullLeaseRow extends LeaseRow {
+  recent: string;
+  share?: number | null;
+  shared?: number;
+  approval: string | null;
+  decision: number | null;
+}
+function verifiedLease(row: LeaseRow) {
+  return (
+    typeof row.owner === "number" &&
+    Number.isSafeInteger(row.owner) &&
+    row.owner > 0 &&
+    alive(row.owner) &&
+    typeof row.agent === "string" &&
+    row.agent.trim().length > 0
+  );
+}
+
+function channelState(row: LeaseRow) {
+  let inputLimit: InputLimit | undefined;
+  if (row.connected === unsupportedInput) inputLimit = "unsupported";
+  if (row.connected === pausedInput) inputLimit = "paused";
+  const connected = row.connected === 1;
+  return {
+    active: connected || !!inputLimit,
+    connected,
+    pending: row.sending === 1,
+    ...(inputLimit && { inputLimit }),
+  };
+}
+
+/** Read verified live leases for many runs in one query. Missing tables,
+ * stopped runs, dead owners, stale phases and abandoned attempts yield nothing. */
+export function liveLeases(
+  db: DatabaseSync,
+  runIds: readonly string[],
+  now = Date.now(),
+): Map<string, LiveLease[]> {
+  const result = new Map(runIds.map((id) => [id, [] as LiveLease[]]));
+  if (!runIds.length || !initialized(db)) return result;
+  const rows = db
+    .prepare(
+      `SELECT ${leaseColumns},
+        CASE WHEN l.approval IS NOT NULL AND l.decision IS NULL
+          AND json_extract(l.approval,'$.expiresAt') > ? THEN 1 ELSE 0 END AS awaiting
+      ${active} AND r.id IN (SELECT value FROM json_each(?)) ORDER BY l.rowid`,
+    )
+    .all(now, JSON.stringify(runIds)) as unknown as (LeaseRow & { awaiting: number })[];
+  for (const row of rows) {
+    if (!verifiedLease(row)) continue;
+    result.get(row.run_id)!.push({
+      attemptId: row.attempt,
+      role: row.role,
+      agent: String(row.agent),
+      ...channelState(row),
+      approval: Number(row.awaiting) === 1,
+    });
+  }
+  return result;
+}
 
 /** Only deadlines and navigation keys leave the owning project. Commands and
  * decision tokens stay in its live view. Read all pending requests in one pass. */
@@ -86,12 +228,26 @@ export function pendingCruiseApprovals(db: DatabaseSync) {
       `
     SELECT r.id, r.owner, COALESCE(r.project_root,r.root) AS project,
       json_extract(r.data,'$.autopilot.id') AS cruise,
-      json_extract(l.approval,'$.expiresAt') AS expiresAt ${active}
-    AND l.decision IS NULL AND l.approval IS NOT NULL AND cruise IS NOT NULL
-    AND expiresAt > ? ORDER BY expiresAt`,
+      json_extract(l.approval,'$.expiresAt') AS expiresAt ${active} ${pending}
+    ORDER BY expiresAt`,
     )
     .all(Date.now());
   return rows.filter((row) => alive(Number(row.owner)));
+}
+
+/** Read-only projection for one run. Returns no command, cwd, id or reply. */
+export function pendingCruiseApproval(db: DatabaseSync, runId: string, now = Date.now()) {
+  if (!initialized(db)) return;
+  const row = db
+    .prepare(
+      `SELECT r.owner, json_extract(l.approval,'$.expiresAt') AS expiresAt
+      ${active} ${pending} AND r.id=? ORDER BY expiresAt LIMIT 1`,
+    )
+    .get(now, runId) as { owner: number; expiresAt: number } | undefined;
+  const expiresAt = Number(row?.expiresAt);
+  if (!row || !Number.isSafeInteger(expiresAt) || expiresAt <= 0 || !alive(Number(row.owner)))
+    return;
+  return { expiresAt };
 }
 
 interface Report {
@@ -107,13 +263,12 @@ export function readLive(
 ): CruiseLive | undefined {
   if (run.status !== "running" || run.cancelRequested || run.locked || !initialized(db)) return;
   const rows = db
-    .prepare(
-      `SELECT l.*,json_extract(a.data,'$.agent') AS agent ${active} AND r.id=? ORDER BY l.rowid`,
-    )
-    .all(run.id);
-  if (!rows.length) return;
+    .prepare(`SELECT ${leaseColumns}, l.* ${active} AND r.id=? ORDER BY l.rowid`)
+    .all(run.id) as unknown as FullLeaseRow[];
+  const current = rows.filter(verifiedLease);
+  if (!current.length) return;
   const messages: (CruiseLive["messages"][number] & { at: number })[] = [];
-  const members = rows.map((row) => {
+  const members = current.map((row) => {
     const { label, mark } = identify(String(row.agent));
     const recent = JSON.parse(String(row.recent)) as Report[];
     for (const report of recent) messages.push({ label, ...report });
@@ -121,13 +276,16 @@ export function readLive(
       row.approval && row.decision === null
         ? (JSON.parse(String(row.approval)) as Approval)
         : undefined;
+    const { connected, pending, inputLimit } = channelState(row);
     return {
-      attemptId: String(row.attempt),
-      role: row.role as LiveRole,
+      attemptId: row.attempt,
+      role: row.role,
       label,
       ...(mark && { mark }),
-      canSteer: !!row.connected,
-      ...(row.pending && { pending: true }),
+      canSteer: connected && !pending,
+      ...(inputLimit && { inputLimit }),
+      ...(pending && { pending: true }),
+      ...(Number(row.shared) >= sharedLimit && { sharingFull: true as const }),
       ...(approval && approval.expiresAt > Date.now() && { approval }),
     };
   });
@@ -176,14 +334,16 @@ export function intervene(
     if (!answer.changes) throw new Error(t("这条命令已结束或审批已过期。"));
     return;
   }
-  if (
-    "shareWithReview" in input &&
-    input.shareWithReview &&
-    !db
-      .prepare("SELECT 1 FROM cruise_live WHERE attempt=? AND role='implement'")
-      .get(input.attemptId)
-  )
-    throw stale();
+  if ("shareWithReview" in input && input.shareWithReview) {
+    const writer = db
+      .prepare("SELECT * FROM cruise_live WHERE attempt=? AND role='implement'")
+      .get(input.attemptId);
+    if (!writer) throw stale();
+    if (Number(writer.shared) >= sharedLimit)
+      throw new Error(
+        t("本次执行已附满 {0} 条要求。请直接发给执行者，或给下一轮留言。", sharedLimit),
+      );
+  }
   const result = db
     .prepare(
       "UPDATE cruise_live SET pending=?,share=? WHERE attempt=? AND connected=1 AND pending IS NULL",
@@ -239,6 +399,7 @@ export function openLive(
   agent: string,
   role: LiveRole,
   lifetime?: AbortSignal,
+  supportsInput = true,
 ) {
   lifetime?.throwIfAborted();
 
@@ -247,19 +408,30 @@ export function openLive(
   // its write transaction through setup and registration of this attempt.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('cruise_live') WHERE name='share'").get())
     db.exec("ALTER TABLE cruise_live ADD COLUMN share INTEGER DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('cruise_live') WHERE name='shared'").get())
+    db.exec("ALTER TABLE cruise_live ADD COLUMN shared INTEGER NOT NULL DEFAULT 0");
   const inserted = db
     .prepare(
-      `INSERT INTO cruise_live(attempt,role) SELECT a.id,? FROM attempts a
+      `INSERT INTO cruise_live(attempt,role,connected) SELECT a.id,?,? FROM attempts a
     JOIN runs r ON r.id=a.run_id WHERE a.id=? AND r.id=? AND r.owner=? AND r.cancel_requested=0
     AND a.state='running' AND json_extract(a.data,'$.agent')=?
     AND (json_extract(a.data,'$.phase') IN ('implement','repair'))=?`,
     )
-    .run(role, attemptId, run.id, process.pid, agent, role === "implement" ? 1 : 0);
-  if (!inserted.changes) throw new Error("Inactive attempt");
+    .run(
+      role,
+      supportsInput ? 0 : unsupportedInput,
+      attemptId,
+      run.id,
+      process.pid,
+      agent,
+      role === "implement" ? 1 : 0,
+    );
   const read = db.prepare(
     `SELECT l.pending,l.decision,l.share ${active} AND l.attempt=? AND r.owner=?`,
   );
+  if (!inserted.changes || !read.get(attemptId, process.pid)) throw new Error("Inactive attempt");
   let connection: { send: (text: string) => Promise<void> } | undefined;
+  let interrupt: ((text: string) => void) | undefined;
   let answer: ((allowed: boolean) => void) | undefined;
   let sending = false;
   let closed = false;
@@ -268,7 +440,7 @@ export function openLive(
   function setPaused(paused: boolean) {
     if (!closed && connection)
       db.prepare("UPDATE cruise_live SET connected=? WHERE attempt=?").run(
-        paused ? 0 : 1,
+        paused ? pausedInput : 1,
         attemptId,
       );
   }
@@ -325,7 +497,7 @@ export function openLive(
   };
 
   function connect(send: (text: string) => Promise<void>) {
-    if (closed || connection) return () => {};
+    if (!supportsInput || closed || connection || interrupt) return () => {};
     // Scope a receipt to this connection even when a reconnect reuses its function.
     const current = { send };
     connection = current;
@@ -344,10 +516,28 @@ export function openLive(
     };
   }
 
+  /** Managed chats accept a new user message at the host boundary. A
+   * read-only planner never receives a mutable native input channel. */
+  function interruptOnInput(receive: (text: string) => void) {
+    if (!supportsInput || closed || connection || interrupt) throw new Error("Inactive attempt");
+    interrupt = receive;
+    db.prepare("UPDATE cruise_live SET connected=1 WHERE attempt=?").run(attemptId);
+    // Permission decisions cannot wait for the next timer tick. Drain an
+    // accepted correction synchronously before considering an old command.
+    return () => {
+      if (closed) return false;
+      const row = read.get(attemptId, process.pid);
+      if (row && !row.pending) return true;
+      close();
+      return false;
+    };
+  }
+
   async function tick() {
-    if (closed || (!answer && !connection)) return;
+    if (closed || (!answer && !connection && !interrupt)) return;
     const row = read.get(attemptId, process.pid);
     if (!row) return close();
+    if (interrupt && row.pending) return close();
     if (row.decision !== null) answer?.(row.decision === 1);
     const current = connection;
     if (!current || sending || !row.pending) return;
@@ -364,15 +554,17 @@ export function openLive(
       // A lost receipt never authorizes replay, even after a reconnect.
     }
     if (closed || connection !== current) return;
+    if (!read.get(attemptId, process.pid)) return close();
     sending = false;
-    db.prepare("UPDATE cruise_live SET pending=NULL,share=0 WHERE attempt=?").run(attemptId);
-    if (delivered && role === "implement" && row.share === 1) {
-      sharedGuidance.push(text);
-      if (sharedGuidance.length > 4) sharedGuidance.shift();
-    }
+    if (delivered && role === "implement" && row.share === 1) sharedGuidance.push(text);
+    // Publish acknowledgement and the remaining capacity in the same write.
+    db.prepare("UPDATE cruise_live SET pending=NULL,share=0,shared=? WHERE attempt=?").run(
+      sharedGuidance.length,
+      attemptId,
+    );
     report(delivered ? "user" : "missed", text);
   }
-  const timer = setInterval(() => void tick().catch(close), 250);
+  const timer = setInterval(() => void tick().catch(close), run.orchestration ? 80 : 250);
   function close() {
     if (closed) return;
     closed = true;
@@ -381,10 +573,16 @@ export function openLive(
     connection = undefined;
     answer?.(false);
     // If the lease disappears first, the database trigger also clears this row.
-    if (db.isOpen) db.prepare("DELETE FROM cruise_live WHERE attempt=?").run(attemptId);
+    if (!db.isOpen) return;
+    // Claim a message and revoke its address atomically, including a send
+    // that commits between the last poll and the adapter's final reply.
+    const pending = db
+      .prepare("DELETE FROM cruise_live WHERE attempt=? RETURNING pending")
+      .get(attemptId)?.pending;
+    if (pending) interrupt?.(String(pending));
   }
   lifetime?.addEventListener("abort", close, { once: true });
-  return { connect, confirm, close, report, sharedGuidance, setPaused };
+  return { connect, interruptOnInput, confirm, close, report, sharedGuidance, setPaused };
 }
 
 type Live = ReturnType<typeof openLive>;

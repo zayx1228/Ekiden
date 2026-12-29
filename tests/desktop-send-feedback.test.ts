@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import type { ModelSettings } from "../src/config.js";
 import {
@@ -196,6 +196,7 @@ class SendHarness {
   readonly changeChatCalls: ChangeChatInput[] = [];
   readonly runtime: SendFlowRuntime;
   readonly controller: ComposerSendController;
+  preview = () => false;
   selected: string;
   workspace: string;
   selectionVersion = 0;
@@ -251,7 +252,10 @@ class SendHarness {
       clearDraftTimer: () => {},
       waitDraft: (root, chat) => this.draftWrites.wait(root, chat),
       finalizing: this.finalizing,
-      enterConversation: (key, finalText) => this.enterConversation(key, finalText),
+      enterConversation: (key, finalText, sameTurn) => {
+        if (sameTurn) this.input.value = finalText;
+        else this.enterConversation(key, finalText);
+      },
       showSnapshot: (next, options) => this.showSnapshot(next, options),
       readDetail: async () => this.readDetail(),
       errorText: (error) => this.errorText(error),
@@ -267,6 +271,7 @@ class SendHarness {
       getWorkspace: () => sendWorkspaceKey(this.workspaceLocation()),
       getSelectionVersion: () => this.selectionVersion,
       canSubmit: () => !this.send.disabled && !!this.input.value.trim(),
+      preview: () => this.preview(),
       onChange: () => this.render(),
       perform: (ticket) => performSend(ticket, this.runtime),
       onFailure: (ticket, error, current) => {
@@ -485,6 +490,80 @@ class SendHarness {
   }
 }
 
+function steering() {
+  const harness = new SendHarness({
+    session: "chat",
+    runId: "run",
+    draft: "  Only fix the parser  ",
+  });
+  harness.current.running = true;
+  const submit = vi.fn<DesktopApi["steerTask"]>().mockResolvedValue(undefined);
+  const ticket = { ...harness.controller.context(), token: 1 };
+  const send = () =>
+    performSend(ticket, harness.runtime, { steer: { runId: "run", attemptId: "one", submit } });
+  return { harness, submit, send };
+}
+
+it("steers the exact live attempt and clears only the submitted draft in the same conversation", async () => {
+  const { harness, submit, send } = steering();
+  await send();
+  expect(submit).toHaveBeenCalledExactlyOnceWith({
+    action: "steer",
+    runId: "run",
+    attemptId: "one",
+    text: "Only fix the parser",
+  });
+  expect(harness.adapter.calls).toEqual([]);
+  expect(harness.changeChatCalls.at(-1)).toMatchObject({
+    chat: "chat",
+    change: { draft: "", afterSend: { origin: "chat", expected: "  Only fix the parser  " } },
+  });
+  expect(harness.current).toMatchObject({ runId: "run", running: true });
+  expect(harness.selectionVersion).toBe(0);
+  expect(harness.input.value).toBe("");
+});
+
+it("keeps edits typed while a steer is being accepted and never sends them to a replacement", async () => {
+  const { harness, submit, send } = steering();
+  const accepted = Promise.withResolvers<void>();
+  submit.mockReturnValue(accepted.promise);
+  const pending = send();
+  await flush();
+  harness.type("A later note");
+  accepted.resolve();
+  await pending;
+  expect(harness.input.value).toBe("A later note");
+  expect(harness.changeChatCalls.at(-1)?.change).toEqual({
+    draft: "A later note",
+    afterSend: { origin: "chat", expected: "  Only fix the parser  " },
+  });
+  expect(submit).toHaveBeenCalledOnce();
+  expect(harness.adapter.calls).toEqual([]);
+});
+
+it("preserves guidance after a missed attempt and refuses to reinterpret it as a new message", async () => {
+  const { harness, submit, send } = steering();
+  submit.mockRejectedValue(new Error("missed"));
+  await expect(send()).rejects.toThrow("missed");
+  expect(harness.input.value).toBe("  Only fix the parser  ");
+  expect(harness.changeChatCalls).toHaveLength(1);
+  harness.current.runId = "replacement";
+  await expect(send()).rejects.toThrow(/已结束/);
+  expect(submit).toHaveBeenCalledOnce();
+  expect(harness.adapter.calls).toEqual([]);
+});
+
+it("does not deliver a steer after leaving the chat while the draft is being saved", async () => {
+  const { harness, submit, send } = steering();
+  const pending = send();
+  harness.switchTo("other", "ws-a", "Some other work");
+  await expect(pending).rejects.toThrow(/已结束/);
+  expect(harness.input.value).toBe("Some other work");
+  expect(harness.drafts.get("chat")?.text).toBe("  Only fix the parser  ");
+  expect(submit).not.toHaveBeenCalled();
+  expect(harness.adapter.calls).toEqual([]);
+});
+
 it("keeps plain Enter for send, Shift+Enter for newline and ignores IME composition", () => {
   const key = { preventDefault() {} };
   expect(shouldSendOnEnter({ ...key, key: "Enter" })).toBe(true);
@@ -517,6 +596,25 @@ it("keeps plain Enter for send, Shift+Enter for newline and ignores IME composit
   expect(submittedSessionKey("conv-one", "conv-one", "new-run")).toBe("conv-one");
   expect(sendFailureMessage(" 会话已归档 ")).toBe("发送失败：会话已归档");
   expect(sendFailureMessage("   ")).toBe(SEND_FAILED_UNKNOWN);
+});
+
+it("previews a cruise goal without creating a chat turn or consuming the draft", async () => {
+  const harness = new SendHarness({ draft: "保留快捷键" });
+  const seen: string[] = [];
+  harness.preview = () => !!seen.push(harness.input.value);
+  harness.input.dispatch("keydown", { key: "Enter", isComposing: true });
+  harness.input.dispatch("keydown", { key: "Enter", repeat: true });
+  expect(seen).toEqual([]);
+  harness.input.dispatch("keydown", { key: "Enter" });
+  harness.form.dispatch("submit");
+  await flush();
+  expect(seen).toEqual(["保留快捷键", "保留快捷键"]);
+  expect(harness.controller.isSending()).toBe(false);
+  expect(harness.adapter.calls).toHaveLength(0);
+  harness.preview = () => false;
+  harness.input.dispatch("keydown", { key: "Enter" });
+  await flush();
+  expect(harness.adapter.calls[0]).toMatchObject({ task: "保留快捷键" });
 });
 
 it("shows Chinese sending feedback immediately and blocks repeated click, submit and Enter", async () => {

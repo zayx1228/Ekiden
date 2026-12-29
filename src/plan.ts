@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { suggestion } from "./next-steps.js";
+import { safeFooterText } from "./agent-footer.js";
+import { noTaskReasons, type NoTaskReason } from "./cruise-task.js";
+import { decisionText } from "./cruise-decision.js";
+import { normalizedObjective, suggestion } from "./next-steps.js";
 import type { Run, Subtask, SubtaskStatus } from "./run.js";
 
 const subtaskSchema = z.object({
@@ -10,18 +13,59 @@ const subtaskSchema = z.object({
   acceptanceCriteria: z.array(z.string().trim().min(1).max(1000)).max(20).default([]),
 });
 
+// The only model-supplied data that may cross multiple rounds. Neither a
+// command nor a completion flag is accepted here. Limit the shared context as
+// well as each field, including when the input is a user-supplied document.
+const featureId = z
+  .string()
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,47}$/u)
+  .refine(safeFooterText);
+const featureText = (max: number) => z.string().trim().min(1).max(max).refine(safeFooterText);
+const unique = (values: string[]) => new Set(values).size === values.length;
+const feature = z.strictObject({
+  id: featureId,
+  objective: featureText(400),
+  dependencies: z.array(featureId).max(16).refine(unique).default([]),
+  acceptanceCriteria: z.array(featureText(240)).min(1).max(8).refine(unique),
+});
+export const featureMapSchema = z
+  .array(feature)
+  .min(1)
+  .max(32)
+  .refine(
+    (items) =>
+      items.length <= 32 &&
+      Buffer.byteLength(JSON.stringify(items)) <= 16_384 &&
+      unique(items.map((item) => normalizedObjective(item.objective))) &&
+      validGraph(items),
+    "Use distinct objectives and an acyclic dependency graph within 16 KiB.",
+  );
+export type FeatureMap = z.infer<typeof featureMapSchema>;
+
 const planSchemas = {
   workflow: z.object({ subtasks: z.array(subtaskSchema).min(1).max(12) }),
   // Keep accepting older planners' ranked candidates. An explicit empty list stops a cruise.
-  autopilot: z.strictObject({
-    subtasks: z
-      .array(
-        subtaskSchema.extend({
-          suggestionId: suggestion.shape.id.optional(),
-        }),
-      )
-      .max(3),
-  }),
+  autopilot: z.union([
+    z
+      .strictObject({
+        subtasks: z
+          .array(
+            subtaskSchema.extend({
+              suggestionId: suggestion.shape.id.optional(),
+            }),
+          )
+          .max(3),
+        needsInput: decisionText.optional(),
+        noTaskReason: z.enum(noTaskReasons).optional(),
+      })
+      // A decision can select work, ask for input or explain a stop. Never combine them.
+      .refine(
+        ({ subtasks, needsInput, noTaskReason }) =>
+          [subtasks.length, needsInput, noTaskReason].filter(Boolean).length <= 1,
+      ),
+    z.strictObject({ feature_map: featureMapSchema }),
+    z.strictObject({ feature_id: featureId }),
+  ]),
 };
 
 export function singleSubtask(
@@ -88,6 +132,23 @@ export function parseSubtaskPlan(
   text: string,
   mode: keyof typeof planSchemas = "workflow",
 ): Subtask[] | undefined {
+  const decision = parsePlanDecision(text, mode);
+  if (decision?.featureMap || decision?.featureId) return;
+  return decision?.subtasks;
+}
+
+export interface PlanDecision {
+  subtasks: Subtask[];
+  needsInput?: string;
+  noTaskReason?: NoTaskReason;
+  featureMap?: FeatureMap;
+  featureId?: string;
+}
+
+export function parsePlanDecision(
+  text: string,
+  mode: keyof typeof planSchemas,
+): PlanDecision | undefined {
   // An example buried in commentary must never authorize autonomous work or signal a stop.
   const candidates =
     mode === "autopilot"
@@ -102,17 +163,25 @@ export function parseSubtaskPlan(
     }
     const parsed = planSchemas[mode].safeParse(value);
     if (!parsed.success) continue;
+    if ("feature_map" in parsed.data) return { subtasks: [], featureMap: parsed.data.feature_map };
+    if ("feature_id" in parsed.data) return { subtasks: [], featureId: parsed.data.feature_id };
     const subtasks = parsed.data.subtasks.map((task) => ({
       ...task,
       dependencies: [...new Set(task.dependencies)],
       status: "pending" as const,
     }));
-    if (validGraph(subtasks)) return subtasks;
+    if (!validGraph(subtasks)) continue;
+    if ("needsInput" in parsed.data && parsed.data.needsInput)
+      return { subtasks, needsInput: parsed.data.needsInput };
+    if ("noTaskReason" in parsed.data && parsed.data.noTaskReason)
+      return { subtasks, noTaskReason: parsed.data.noTaskReason };
+    return { subtasks };
   }
   return undefined;
 }
 
-function validGraph(subtasks: Subtask[]): boolean {
+function validGraph(subtasks: Pick<Subtask, "id" | "dependencies">[]): boolean {
+  if (subtasks.length > 32) return false;
   const ids = new Set<string>();
   for (const task of subtasks) {
     if (ids.has(task.id)) return false;

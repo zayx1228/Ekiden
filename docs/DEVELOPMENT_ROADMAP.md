@@ -4,11 +4,13 @@
 
 ## Now
 
-The [0.6.0 changes](../CHANGELOG.md) cover private diagnostics, migration safety, release recovery and project configuration. Validate them with existing installations, fake interrupted runs and both languages. Record the platform and distinguish live results from fixtures. See the [handoff](./HANDOFF.md) and [release drill](./MAINTAINERS.md#state-upgrades-and-recovery-drill).
+Develop two paths around the same handoff. Ask a project question, narrow the request during execution and inspect the revised plan. Run [`pnpm example:teamwork`](../scripts/example-teamwork.mjs) to follow two dependent features through a rejected review, a relay and an integrated recheck. State a goal, criteria and time limit once, leave the team to work, then see what passed, who took over and which local commit to inspect. Reproduce that path with the [offline example](../scripts/example-cruise.mjs). Keep chat and one-task delivery available for smaller jobs.
+
+Validate upgrades and recovery with existing installations. Record the platform, simulated conditions and remaining manual checks. See the [handoff](./HANDOFF.md) and [recovery drill](./MAINTAINERS.md#state-upgrades-and-recovery-drill).
 
 ## Next
 
-Prioritize reproducible blockers in long-running work, permission handling and handoff across providers. Expand the [compatibility evidence](./COMPATIBILITY.md) with consented checks on macOS and Windows. Record versions, dates and operations observed. Keep model calls out of routine CI.
+With the owner's authorization, repeat a time-boxed cruise on one pinned build. Report active time, manual interventions, lost constraints and verified deliveries separately. With volunteers on real projects, check whether a newcomer can finish a first cruise unaided, which constraints get lost at a handoff and whether they can find evidence or remaining manual work for each acceptance condition. Fix reproducible failures first. Expand the [compatibility evidence](./COMPATIBILITY.md) with consented checks on macOS and Windows. Record versions, dates and operations observed. Use local fixtures for routine tests.
 
 ## First contributions
 

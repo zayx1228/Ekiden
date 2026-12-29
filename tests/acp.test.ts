@@ -228,6 +228,40 @@ describe("AcpAdapter.probe", () => {
 });
 
 describe("AcpAdapter.run", () => {
+  it("guards ACP input after restoring and configuring a session", async () => {
+    const f = fixture();
+    const events: AgentEvent[] = [];
+    const beforeSubmit = vi.fn(async () => {
+      await Promise.resolve();
+      throw new AgentFailure("permission", "checkout changed");
+    });
+    await expect(
+      f.adapter.run(
+        request(f.root, {
+          sessionId: "saved",
+          model: "fake-2",
+          effort: "high",
+          instructions: "private handoff",
+          beforeSubmit,
+        }),
+        (event) => events.push(event),
+        AbortSignal.timeout(10_000),
+      ),
+    ).rejects.toMatchObject({
+      kind: "permission",
+      stopped: true,
+      beforeTurn: true,
+      message: "checkout changed",
+    });
+    expect(beforeSubmit).toHaveBeenCalledOnce();
+    expect(readLog(f.log)).toMatchObject([
+      { method: "load", sessionId: "saved" },
+      { method: "set_config_option", configId: "model", value: "fake-2" },
+      { method: "set_config_option", configId: "think", value: "high" },
+    ]);
+    expect(events.some((event) => event.type === "session")).toBe(false);
+  });
+
   it("streams chunks, usage and progress, and pins model and thought level", async () => {
     const f = fixture();
     const { text, events } = await run(
@@ -561,7 +595,10 @@ it("runs an ACP-only desktop project and binds command approval to its declared 
     expect(ui.view().agents).toEqual([
       expect.objectContaining({ id: "opencode", label: "Studio Agent", models: "catalog" }),
     ]);
-    const id = await ui.start({ task: "实现示例", primary: "auto" });
+    const refused = await ui.start({ task: "实现示例", primary: "auto" });
+    await vi.waitFor(() => expect(ui.detail(refused).status).toBe("failed"));
+    expect(ui.detail(refused).message).toContain("只读规划者");
+    const id = await ui.start({ task: "实现示例", primary: "auto", collaboration: "solo" });
     await vi.waitFor(
       () =>
         expect(ui.detail(id).approval).toMatchObject({
@@ -582,7 +619,7 @@ it("runs an ACP-only desktop project and binds command approval to its declared 
   }
 });
 
-it("starts a new ACP session across read-only boundaries and declines commands throughout discussion", async () => {
+it("keeps ACP writers out of isolated discussion and does not submit private discussion messages", async () => {
   const f = fixture({ FAKE_ACP_PERMISSION: "1" }, "allow");
   const cwd = await createGitProject(f.root, "intent", AbortSignal.timeout(10_000));
   const ui = new DesktopController(new Store(join(f.root, "state")), { studio: f.adapter });
@@ -600,13 +637,18 @@ it("starts a new ACP session across read-only boundaries and declines commands t
         task,
         primary: "studio",
         followUp,
+        collaboration: "solo",
         ...(mode === "discuss" && { intent: mode }),
       });
       if (mode === "edit") {
         await vi.waitFor(() => expect(ui.awaitingApproval(run)).toBe(true), { timeout: 6000 });
         ui.decideCommand({ run, id: ui.detail(run).approval!.id, accept: true });
       }
-      await vi.waitFor(() => expect(ui.detail(run).status).toBe("succeeded"), { timeout: 6000 });
+      await vi.waitFor(
+        () => expect(ui.detail(run).status).toBe(mode === "edit" ? "succeeded" : "failed"),
+        { timeout: 6000 },
+      );
+      if (mode === "discuss") expect(ui.detail(run).attempts).toEqual([]);
       followUp = run;
     }
     const log = readLog(f.log);
@@ -614,9 +656,9 @@ it("starts a new ACP session across read-only boundaries and declines commands t
       log
         .filter(({ method }) => method === "load" || method === "prompt")
         .map(({ method }) => method),
-    ).toEqual(["prompt", "prompt", "load", "prompt", "prompt"]);
+    ).toEqual(["prompt", "load", "prompt"]);
     expect(log.filter(({ method }) => method === "permission")).toMatchObject(
-      ["allow-1", "reject-1", "reject-1", "allow-1"].map((optionId) => ({
+      ["allow-1", "allow-1"].map((optionId) => ({
         decision: { outcome: { optionId } },
       })),
     );

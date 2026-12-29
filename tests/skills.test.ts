@@ -14,7 +14,8 @@ import { registered, type Unregistered } from "./helpers/agents.js";
 import { discoverSkills } from "../src/skill-discovery.js";
 import { readSkill } from "../src/skill-files.js";
 import { resolveSkills, type SkillTarget } from "../src/skills.js";
-import { agentTurn, createAgentTurn } from "../src/agent.js";
+import { agentTurn } from "../src/agent.js";
+import { createNativeTurn } from "./helpers/native-turn.js";
 import { configSchema } from "../src/config.js";
 import { runAutopilot } from "../src/autopilot.js";
 import { cruiseRepository } from "./helpers/cruise-repository.js";
@@ -465,7 +466,12 @@ it("applies chat-only instructions to the selected chat and reviewed handoff but
       doc,
     );
     const first = await wait(
-      await controller.start({ task: "Write", primary: "codex", newDraft: target.chat }),
+      await controller.start({
+        collaboration: "solo",
+        task: "Write",
+        primary: "codex",
+        newDraft: target.chat,
+      }),
     );
     expect(prompts.at(-1)).toContain("selected-instructions");
     const handoff = {
@@ -484,7 +490,14 @@ it("applies chat-only instructions to the selected chat and reviewed handoff but
     const fork = controller.forkChat({ root: target.project, chat: first, from: next }).id;
     const preview = controller.relayPreview({ from: fork, recipient: "codex" });
     expect(preview.skills).toMatchObject([{ id, selected: false }]);
-    await wait(await controller.start({ task: "Resume", primary: "codex", followUp: fork }));
+    await wait(
+      await controller.start({
+        task: "Resume",
+        collaboration: "solo",
+        primary: "codex",
+        followUp: fork,
+      }),
+    );
     expect(prompts.at(-1)).not.toContain("selected-instructions");
   } finally {
     await controller.close();
@@ -584,7 +597,7 @@ it("uses project skills on a replacement account and blocks mounts revoked durin
     });
     const start = () =>
       agentTurn(
-        createAgentTurn(
+        createNativeTurn(
           adapters,
           store,
           { cwd, root: cwd },
@@ -728,11 +741,16 @@ it("fences a selective handoff across providers, including a switch back to a na
       doc,
     );
     const first = await wait(
-      await controller.start({ task: "must keep private note", primary: "codex" }),
+      await controller.start({
+        collaboration: "solo",
+        task: "must keep private note",
+        primary: "codex",
+      }),
     );
     const next = await wait(
       await controller.start({
         task: "please verify output. never publish.",
+        collaboration: "solo",
         primary: "codex",
         followUp: first,
       }),
@@ -772,6 +790,7 @@ it("fences a selective handoff across providers, including a switch back to a na
       await controller.start({
         primary: "codex",
         task: "continue with this new request",
+        collaboration: "solo",
         followUp: third,
       }),
     );
@@ -802,7 +821,12 @@ it("fences a selective handoff across providers, including a switch back to a na
     expect(JSON.stringify(shared)).toContain("Share this text only.");
     assertWithheld(JSON.stringify(shared), "only new text");
     const child = await wait(
-      await controller.start({ primary: "codex", task: "branch direction", followUp: fork }),
+      await controller.start({
+        primary: "codex",
+        task: "branch direction",
+        collaboration: "solo",
+        followUp: fork,
+      }),
     );
     expect(calls.at(-1)?.session).toBeUndefined();
     expect(calls.at(-1)?.prompt).toContain("Share this text only.");
@@ -820,7 +844,14 @@ it("fences a selective handoff across providers, including a switch back to a na
       }),
     );
     expect(store.get(relay).conversation?.historyAfter).toBe(next);
-    await wait(await controller.start({ primary: "codex", task: "inspect", followUp: relay }));
+    await wait(
+      await controller.start({
+        primary: "codex",
+        task: "inspect",
+        collaboration: "solo",
+        followUp: relay,
+      }),
+    );
     expect(calls.at(-1)?.prompt).toContain("New consent");
     assertWithheld(calls.at(-1)?.prompt, "Share this text only", "only new text");
   } finally {

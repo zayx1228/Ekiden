@@ -1,48 +1,20 @@
-import { selectedSuggestion } from "../next-steps.js";
-import { knownSpec, matchingSpec } from "../agents/registry.js";
+import { basename } from "node:path";
+import { agentIdentity as identity, agentLabel } from "../agent-identity.js";
+import { workflowRoles } from "../agents/roles.js";
+import { featureProgress } from "../cruise-feature-map.js";
+import { emptyPlanReason } from "../cruise-receipt.js";
+import { objectiveOf } from "../cruise-results.js";
 import { setupRetryAt } from "../worktree-setup.js";
 import { pendingReconnect } from "../autopilot-reconnect.js";
-import { reviewVerdict } from "../autopilot-round.js";
-import { accountLabel, projectAccounts, providerOf } from "../accounts.js";
-import { cruiseListing, cruiseRoundListing, type CruiseRun } from "../run-history.js";
+import { cruiseListing, skippedTasks, type CruiseRun } from "../run-history.js";
+import { cruiseAttemptActive, type LiveLease } from "../cruise-live.js";
+import { activeRoundExpiry } from "../run.js";
 import { clean } from "../run-logs.js";
 import type { Attempt, Store } from "../store.js";
-import type { CruiseRoundOutcome, DesktopCruise, DesktopCruiseRound } from "./contracts.js";
+import type { DesktopCruise } from "./contracts.js";
 
-/** Use the configuration captured by this round, even if the desktop now has
- * another project open. A project may replace a built-in with a custom ACP. */
-export function identity(run: CruiseRun, id: string) {
-  const config = run.options?.config;
-  const name = config && accountLabel(config, id);
-  if (name) return { label: name, mark: providerOf(config, id), quotaId: id };
-  const declared = config?.agents?.[id];
-  if (declared) {
-    const catalog = matchingSpec(id, { kind: "acp", command: declared.command });
-    return {
-      label: clean(declared.label ?? "").trim() || catalog?.label || id,
-      ...(catalog && { mark: id }),
-    };
-  }
-  const account = config && projectAccounts(config).find((row) => row.id === id);
-  if (account)
-    return {
-      label: (knownSpec(account.provider)?.label ?? account.provider) + " · " + account.label,
-      mark: account.provider,
-    };
-  // Project ACP commands and cruise-only accounts above must never borrow
-  // the subscription of a similarly named tool or their parent account.
-  const spec = knownSpec(id);
-  return spec ? { label: spec.label, mark: id, quotaId: id } : { label: id, quotaId: id };
-}
-
-/** Show a human label, never an undeclared raw agent id. */
-export function agentLabel(run: CruiseRun, id: string): string | undefined {
-  const declared = run.options?.config?.agents?.[id];
-  if (declared?.label) return clean(declared.label).trim() || undefined;
-  const info = identity(run, id);
-  if (declared) return info.mark ? info.label : undefined;
-  return info.mark || info.label !== id ? info.label : undefined;
-}
+export { agentLabel, identity };
+export { cruiseRound as desktopCruiseRound } from "../cruise-results.js";
 
 /** Only a parked or resumed round with a confirmed retry checkpoint waits. */
 function pendingRetry(
@@ -66,69 +38,6 @@ function pendingRetry(
     ...(reason && { reason }),
     ...(deadline !== undefined && { deadline }),
     ...(label && { agent: label }),
-  };
-}
-
-/** Autopilot selects one task per round. The active pointer is cleared before
- * review, but the selected task remains available through the commit. */
-function objectiveOf(run: CruiseRun) {
-  const tasks = run.subtasks;
-  if (!Array.isArray(tasks)) return;
-  const task = tasks.length === 1 ? tasks[0] : tasks.find((item) => item?.id === run.activeSubtask);
-  if (typeof task?.objective !== "string") return;
-  const first = clean(task.objective).trim().split(/\r?\n/, 1)[0]!;
-  return Array.from(first).slice(0, 160).join("");
-}
-
-/** Conservative handoff category from persisted checkpoint facts only.
- * Missing legacy fields fall back to an ended round instead of guessing. */
-function roundOutcome(run: CruiseRun): CruiseRoundOutcome {
-  if (run.status === "running") return "running";
-  if (run.locked) return "stop-unconfirmed";
-  const commit = run.autopilot?.commit;
-  if (typeof commit === "string" && commit.trim() !== "") return "committed";
-  if (run.status === "cancelled") return "cancelled";
-  if (run.autopilot?.noWork === true && run.status === "succeeded")
-    return Array.isArray(run.subtasks) && run.subtasks.length > 0 ? "no-change" : "no-task";
-  if (run.status === "failed" && run.verification === "failed") return "verification-failed";
-  if (
-    run.status === "blocked" &&
-    typeof run.review === "string" &&
-    reviewVerdict(run.review) === "BLOCK"
-  )
-    return "review-blocked";
-  return "ended";
-}
-
-function recordedPaths(value: unknown): Set<string> | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return new Set(
-    value.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== ""),
-  );
-}
-
-/** Only recorded uncommitted paths in the checkpoint beyond the round's start
- * are evidence; a fingerprint alone can also change with HEAD. */
-function roundUncommitted(run: CruiseRun) {
-  if (run.status === "running") return false;
-  const commit = run.autopilot?.commit;
-  if (typeof commit === "string" && commit.trim() !== "") return false;
-  const initial = recordedPaths(run.initial?.changes);
-  const checkpoint = recordedPaths(run.checkpoint?.changes);
-  if (!initial || !checkpoint || checkpoint.size === 0) return false;
-  for (const path of checkpoint) if (!initial.has(path)) return true;
-  return false;
-}
-
-export function desktopCruiseRound(run: CruiseRun): DesktopCruiseRound {
-  const source = selectedSuggestion(run);
-  const objective = objectiveOf(run);
-  return {
-    ...cruiseRoundListing(run),
-    ...(source && { origin: { agent: source.agent, role: source.role, round: source.round } }),
-    ...(objective && { objective }),
-    outcome: roundOutcome(run),
-    ...(roundUncommitted(run) && { uncommitted: true as const }),
   };
 }
 
@@ -172,24 +81,45 @@ function repairProgress(
   return developed ? { repairs: 0 } : undefined;
 }
 
+export function featureCounts(run: CruiseRun) {
+  const graph = featureProgress(run);
+  if (!graph) return;
+  const { verified, total, blocked, complete } = graph;
+  return { verified, total, blocked, complete };
+}
+
 /** One batched read for the page's rounds. Never probe a provider from the
  * history view, or send full probes, account paths or raw logs across IPC. */
 export function desktopCruises(
-  store: Pick<Store, "attemptsFor">,
+  store: Pick<Store, "attemptsFor"> & Partial<Pick<Store, "liveLeases">>,
   runs: CruiseRun[],
 ): DesktopCruise[] {
-  const attempts = store.attemptsFor(runs.map((run) => run.id));
+  const ids = runs.map((run) => run.id);
+  const attempts = store.attemptsFor(ids);
   const now = Date.now();
+  const leases = store.liveLeases?.(ids, now) ?? new Map<string, LiveLease[]>();
   return runs.map((run) => {
     const { branch, noWork } = run.autopilot;
     const stage: NonNullable<DesktopCruise["stage"]> = { phase: run.phase };
+    const features = featureCounts(run);
+    if (features) stage.features = features;
     if (typeof run.options?.cruiseTask === "string") {
       const task = clean(run.options.cruiseTask);
       stage.task = task.length > 240 ? task.slice(0, 239) + "…" : task;
     }
+    if (run.initial?.worktree?.project)
+      stage.projectName = clean(basename(run.initial.worktree.project));
     if (run.options?.madRun) stage.madRun = true;
     if (typeof branch === "string" && branch.trim()) stage.branch = branch;
-    if (noWork) stage.noWork = true;
+    if (noWork) {
+      stage.noWork = true;
+      const reason = emptyPlanReason(run);
+      if (reason) stage.noTaskReason = reason;
+    }
+    const skipped = skippedTasks(run);
+    if (skipped !== undefined) stage.skipped = skipped;
+    if (run.autopilot.needsInput && run.status === "blocked" && !run.locked && !run.cancelRequested)
+      stage.needsInput = true;
     if (run.autopilot.prepareWorktree && run.phase === "plan") stage.preparing = true;
     if (run.failureKind) stage.failure = run.failureKind;
     const objective = objectiveOf(run);
@@ -199,16 +129,11 @@ export function desktopCruises(
     const turns = attempts.get(run.id)?.filter((turn) => turn.phase !== "agent");
     const progress = repairProgress(turns);
     if (progress) stage.progress = progress;
-    const active = run.status === "running" ? turns?.at(-1) : undefined;
-    // A checkpoint can retain the previous agent during a retry or local test.
-    // Only an actual, matching in-flight turn is carrying the sash.
-    if (
-      active?.state === "running" &&
-      active.phase === run.phase &&
-      active.agent &&
-      active.agent === run.activeAgent &&
-      !run.cancelRequested
-    ) {
+    const active = turns?.at(-1);
+    const until = activeRoundExpiry(run, active);
+    if (until !== undefined) stage.roundExpiresAt = until;
+    const team = leases.get(run.id) ?? [];
+    if (active?.agent && cruiseAttemptActive(run, active, team)) {
       stage.agent = identity(run, active.agent);
       if (stage.agent.quotaId && active.startedAt !== undefined)
         stage.agent.startedAt = active.startedAt;
@@ -229,7 +154,36 @@ export function desktopCruises(
       if (retry) {
         stage.waiting = true;
         stage.retry = retry;
+      } else if (team.length && run.status === "running" && !run.cancelRequested && !run.locked) {
+        const reader = team.find((lease) => lease.active && lease.role !== "implement");
+        if (reader) stage.teamActivity = { readOnly: identity(run, reader.agent).label };
+        else if (!team.some((lease) => lease.active)) stage.teamActivity = "offline";
       }
+    }
+    const roles = run.options?.config?.roles;
+    if (roles && run.status === "running" && !run.cancelRequested) {
+      stage.lineup = workflowRoles.map((phase) => {
+        const matches = (step: string) =>
+          phase === step || (phase === "implement" && step === "repair");
+        const previous = turns?.findLast(
+          (turn) => matches(turn.phase) && turn.state === "succeeded" && !turn.beforeTurn,
+        );
+        const live = !!stage.agent && matches(run.phase);
+        const preferred =
+          phase === "implement"
+            ? run.options.agent
+            : phase === "review"
+              ? run.options.reviewer
+              : undefined;
+        const id = previous?.agent ?? preferred ?? roles[phase];
+        const agent = live ? stage.agent!.label : (agentLabel(run, id) ?? "Agent");
+        return {
+          phase,
+          agent,
+          ...(live && { active: true as const }),
+          ...(!live && previous && { responded: true as const }),
+        };
+      });
     }
     return { ...cruiseListing(run, true), stage };
   });

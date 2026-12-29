@@ -8,13 +8,11 @@
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  padding: 12px 14px;
-  margin-block: 6px;
-  background: var(--side);
-  border-radius: 13px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0 4px;
 }
 #cruise-delivery > div > svg {
-  color: var(--success);
+  color: var(--muted);
   flex: none;
 }
 #cruise-delivery > div > div {
@@ -64,28 +62,142 @@
   ) {
   display: none;
 }
-#cruise-dialog:has(.show-brief:not([hidden])) .cruise-toolbar {
-  margin-top: 0;
+/* Expanding a result should keep its summary under the pointer, even when a
+   short report becomes scrollable. Anchor the sheet instead of recentering. */
+#cruise-dialog:has(#cruise-history-view:not([hidden])) {
+  --report-top: max(3vh, (100vh - 660px) / 2);
+  margin-block-start: var(--report-top);
+  max-height: min(816px, 97vh - var(--report-top));
+  border-radius: 14px;
 }
-#cruise-dialog .show-brief .cruise-toolbar h2 {
-  font-size: 14px;
-  color: var(--muted);
-  font-weight: 500;
+#cruise-dialog .show-brief .cruise-toolbar,
+#cruise-dialog:has(#cruise-history-view[hidden]) #cruise-view-toggle {
+  display: none;
+}
+#cruise-history-back {
+  margin-inline-start: -10px;
+}
+#cruise-view-toggle {
+  color: var(--secondary);
+  min-height: 32px;
+  padding-inline: 8px;
+  margin-inline-end: 6px;
+  font-size: var(--control);
+  font-weight: var(--medium);
+  border-radius: 6px;
+}
+#cruise-view-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+#cruise-dialog #cruise-delivery .button {
+  height: 32px;
+  border-radius: 7px;
+}
+/* One report column shares the sheet's 24px gutters: 824 - 2 × 24 = 776px. */
+.brief-header,
+.brief-section,
+.brief-play,
+#brief-overview > summary,
+#brief-counts,
+.brief-more {
+  display: flex;
+  align-items: center;
+}
+.brief-header,
+.brief-section {
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+/* With an inline question, the question itself is the heading and the reply
+   is the primary action. The draft is a separate way to start over. */
+#cruise-brief[data-reply="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+#cruise-brief[data-reply="true"] > * {
+  grid-column: 1 / -1;
+}
+#cruise-brief[data-reply="true"] .brief-header {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+#cruise-brief[data-reply="true"] #brief-overview {
+  grid-column: 1;
+  grid-row: 1;
+}
+#cruise-brief[data-reply="true"] #brief-overview:not([open]) #brief-counts {
+  display: none;
+}
+.brief-draft {
+  font-size: var(--control);
+  color: var(--secondary);
+}
+.brief-draft:hover {
+  text-decoration: underline;
 }
 #cruise-dialog #brief-heading {
   font-size: 22px;
-  letter-spacing: -0.025em;
-  margin: 16px 0 3px;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
-#brief-counts,
-.brief-secondary,
-#brief-actions span {
-  font-size: 13px;
-  color: var(--muted);
+#cruise-dialog #brief-actions button {
+  border-radius: 7px;
+  height: 32px;
+}
+#cruise-dialog #brief-next,
+#cruise-dialog .brief-secondary {
+  font-size: 14px;
+  color: var(--secondary);
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+#cruise-dialog #brief-next[data-decision="true"] {
+  font-size: 16px;
+  color: var(--ink);
 }
 #cruise-dialog .brief-secondary {
-  font-size: 12px;
-  margin-top: 8px;
+  color: var(--warn);
+}
+#brief-overview > summary {
+  list-style: none;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: var(--control);
+  width: fit-content;
+}
+#brief-counts {
+  flex-wrap: wrap;
+  gap: 4px 0;
+}
+#brief-counts > span {
+  white-space: nowrap;
+}
+#brief-counts > span + span::before {
+  content: "·";
+  margin-inline: 8px;
+}
+.brief-more {
+  color: var(--secondary);
+  gap: 3px;
+}
+#brief-overview[open] .brief-more svg {
+  transform: rotate(180deg);
+}
+#brief-overview > summary:hover .brief-more {
+  color: var(--ink);
+}
+#brief-facts {
+  padding-block: 12px;
+  margin-top: 6px;
+  border-block: 1px solid var(--line);
+  font-size: var(--control);
+  overflow-wrap: anywhere;
 }
 .journey {
   height: 96px;
@@ -93,8 +205,8 @@
   isolation: isolate;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(115deg, #233858 1%, #5f88b2 36%, #bed6dc 65%, #ffe6be 91%);
-  border-radius: 12px;
+  background: #c9dfe8;
+  border-radius: 8px;
 }
 .journey::before,
 .journey::after {
@@ -109,11 +221,9 @@
   background: #fff7d6;
   top: 14%;
   left: 79%;
-  box-shadow:
-    0 0 0 9px #fff8d82e,
-    0 0 0 23px #fff5ce1f;
 }
 .journey::after {
+  display: none;
   left: 10%;
   top: 13%;
   width: 18px;
@@ -130,7 +240,10 @@
   filter: brightness(0.68) saturate(0.8) hue-rotate(16deg);
 }
 .journey[data-night="true"] {
-  background: linear-gradient(120deg, #122038, #233b60 48%, #586e92 80%, #9b92a6);
+  background: #344963;
+}
+.journey[data-night="true"]::after {
+  display: block;
 }
 .journey[data-night="true"]::before {
   width: 2px;
@@ -263,6 +376,15 @@
 .journey-step[aria-pressed="true"] time {
   color: inherit;
 }
+.journey-step[data-event="concern"] {
+  color: var(--warn);
+}
+.journey-step[data-event="concern"]::after {
+  background: var(--warn);
+}
+.journey-step[data-event="concern"][aria-pressed="true"]::after {
+  box-shadow: 0 0 0 4px var(--warn-bg);
+}
 .journey-step:hover {
   background: var(--hover);
 }
@@ -306,7 +428,8 @@
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 90px;
+  max-height: 4lh;
+  text-wrap: pretty;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -316,55 +439,181 @@
   opacity: 0.5;
 }
 #cruise-brief h3 {
-  font-size: 14px;
-  margin: 20px 0 4px;
-  font-weight: 600;
+  font-size: 16px;
+  margin: 0;
+  font-weight: var(--semibold);
 }
-#brief-concerns h3,
-#brief-concerns svg:first-child {
-  color: var(--warn);
+.brief-section {
+  margin-block: 24px 4px;
 }
-#brief-results svg:first-child {
-  color: var(--success);
+#brief-concerns[hidden] + #brief-results .brief-section {
+  margin-top: 14px;
 }
-.brief-row + .brief-row {
+.brief-play {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 2px;
+  font-size: var(--control);
+  color: var(--secondary);
+  border-radius: 6px;
+}
+.brief-play:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.brief-play svg {
+  width: 16px;
+}
+#brief-concerns {
+  margin-top: 12px;
+}
+.brief-row + .brief-row,
+.brief-deferred {
   border-top: 1px solid var(--line);
 }
 #cruise-dialog #cruise-brief .brief-row > summary {
   list-style: none;
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto 16px;
   align-items: center;
-  padding: 10px 4px;
-  overflow-wrap: anywhere;
-  border-radius: 7px;
+  gap: 12px;
+  padding: 14px 0;
+  border-radius: 6px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--reading);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .brief-row > summary:hover {
   background: var(--hover);
 }
-.brief-row > summary span {
-  flex: 1;
+.brief-title {
+  display: -webkit-box;
+  text-wrap: balance;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.brief-row small {
+.brief-aside,
+.brief-context,
+.brief-row > summary > svg {
+  font-size: var(--control);
+  color: var(--muted);
+}
+.brief-aside {
+  white-space: nowrap;
+}
+.brief-context {
   display: block;
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: 3px;
+  margin-top: 4px;
 }
-.brief-row > summary svg:last-child {
-  color: var(--muted);
-  width: 15px;
+.brief-row[data-attention] > summary .brief-title {
+  font-weight: var(--medium);
 }
-.brief-row[open] > summary svg:last-child {
+.brief-row[data-attention] > summary > svg:first-child,
+.brief-row[data-attention] > summary .brief-context {
+  color: var(--warn);
+}
+.brief-row[data-attention] > summary .brief-aside {
+  color: var(--secondary);
+  font-weight: var(--medium);
+}
+.brief-row > summary > svg:last-child {
+  width: 16px;
+}
+.brief-row[open] > summary > svg:last-child {
   transform: rotate(90deg);
 }
 .brief-body {
-  margin: 0 8px 16px 32px;
-  font-size: 13px;
-  line-height: 1.65;
+  margin: 0 4px 16px 30px;
+  font-size: var(--control);
+  line-height: 1.6;
   overflow-wrap: anywhere;
+}
+.brief-diagnosis {
+  color: var(--ink);
+  font-size: var(--body);
+  white-space: pre-wrap;
+  max-height: 8lh;
+  overflow: auto;
+}
+.brief-meta {
+  color: var(--muted);
+  padding-block: 6px;
+}
+.brief-file summary,
+.brief-technical summary {
+  font-size: var(--control);
+  font-weight: var(--medium);
+  color: var(--secondary);
+}
+.brief-file summary:hover,
+.brief-technical summary:hover {
+  color: var(--accent);
+}
+.brief-file code {
+  margin-left: 12px;
+  white-space: nowrap;
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.brief-technical {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+  margin: 4px 0;
+}
+.brief-body h4 {
+  font-size: var(--control);
+  margin: 8px 0 4px;
+}
+.brief-checklist {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+.brief-checklist li {
+  padding: 3px 0;
+  white-space: pre-wrap;
+}
+.brief-deferred > summary {
+  font-size: var(--control);
+  color: var(--secondary);
+}
+.brief-deferred > summary:hover,
+.brief-checklist summary:hover {
+  color: var(--accent);
+}
+#cruise-dialog #cruise-brief .brief-checklist details > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+  min-height: 24px;
+  line-height: inherit;
+  font-size: inherit;
+}
+.brief-checklist summary::after {
+  content: "";
+  display: block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(-45deg);
+  color: var(--muted);
+}
+.brief-checklist details[open] summary::after {
+  transform: translateY(-3px) rotate(45deg);
+}
+.brief-checklist summary,
+.brief-checklist strong {
+  font-weight: var(--medium);
+}
+.brief-checklist p {
+  color: var(--secondary);
+}
+.brief-row .brief-review-needed {
+  color: var(--warn);
 }
 .brief-field {
   display: grid;
@@ -377,10 +626,32 @@
 }
 .brief-field p {
   white-space: pre-wrap;
-  max-height: 200px;
+  max-height: 9lh;
   overflow: auto;
 }
-.brief-field .brief-order {
+#brief-facts details {
+  min-width: 0;
+}
+#cruise-dialog #brief-facts .brief-field summary {
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+#brief-facts details p {
+  margin-top: 6px;
+  max-height: none;
+}
+.brief-body .brief-deferred {
+  margin-top: 12px;
+}
+.brief-body .brief-deferred .brief-body {
+  margin-left: 0;
+}
+#cruise-dialog .brief-order {
+  margin-block: 10px;
+  color: var(--muted);
   display: flex;
   gap: 3px 12px;
   flex-wrap: wrap;
@@ -408,29 +679,19 @@
   color: var(--secondary);
   border-radius: 9px;
 }
-#brief-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 0 0;
-  margin-top: 14px;
+#brief-replay {
   border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 6px;
 }
-#brief-actions > div {
-  flex: 1;
-  min-width: 0;
-}
-#brief-actions p {
-  line-height: 1.55;
-  font-size: 13px;
+#brief-replay > summary {
   color: var(--secondary);
+  font-size: 13px;
+  cursor: pointer;
 }
-#brief-actions span {
-  display: block;
-  overflow: hidden;
-  margin-bottom: 2px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+#cruise-dialog #brief-replay[open] > summary {
+  font-weight: 560;
+  color: var(--ink);
 }
 @media (prefers-reduced-motion: reduce) {
   .journey-pony,
@@ -445,12 +706,56 @@
   .journey-pony {
     width: 50px;
   }
+  #cruise-view-toggle {
+    min-height: 44px;
+    margin-inline-end: 0;
+  }
+  #cruise-dialog:has(#cruise-history-view:not([hidden])) {
+    --report-top: 8px;
+  }
+  .brief-header {
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+  #cruise-dialog #brief-actions button,
+  .brief-play,
+  #brief-overview > summary {
+    min-height: 44px;
+  }
+  #cruise-dialog #cruise-brief .brief-row > summary {
+    gap: 8px;
+    font-size: var(--body);
+  }
   .brief-body {
-    margin-inline: 6px;
+    margin-inline: 0;
   }
   .brief-field {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+}
+@media (max-width: 540px) {
+  #cruise-brief[data-reply="true"] {
+    display: flex;
+    flex-direction: column;
+  }
+  #cruise-brief[data-reply="true"] #brief-overview {
+    max-width: 100%;
+  }
+  #brief-counts {
+    column-gap: 12px;
+  }
+  #brief-counts > span + span::before {
+    content: none;
+  }
+  #cruise-dialog #cruise-brief #brief-concerns .brief-row > summary {
+    grid-template-columns: 18px minmax(0, 1fr) 16px;
+  }
+  #brief-concerns .brief-aside {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
   }
 }
 
@@ -550,9 +855,37 @@
 }
 .relay-body p,
 .relay-body summary {
-  font-size: 12px;
+  font-size: var(--caption);
   line-height: 1.65;
   color: var(--muted);
+}
+.relay-body summary {
+  color: var(--secondary);
+  padding: 4px 0;
+  cursor: pointer;
+}
+.relay-capabilities {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.relay-capabilities :is(p, details) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.relay-body:has(#relay-clean:checked) .relay-capabilities {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+#relay-mcp[open] {
+  flex-basis: 100%;
+}
+#relay-access-note {
+  margin: 8px 0 0;
 }
 #relay-error,
 #relay-count.limit {
@@ -570,9 +903,9 @@
   padding: 8px 10px;
   max-height: 210px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--side);
-  font-size: 13px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--control);
   field-sizing: content;
 }
 #relay-fields textarea:focus {
@@ -583,8 +916,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 13px 24px;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
   margin-top: 16px;
 }
 #relay-payload pre {
@@ -615,14 +946,9 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.clock-choice .cruise-duration-label {
-  margin: 0;
-}
 .clock-choice {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
   flex-wrap: wrap;
 }
 #cruise-time-mode {
@@ -637,12 +963,123 @@
   font-variant-numeric: tabular-nums;
 }
 
+#cruise-features,
 #cruise-inbox {
-  margin: 12px 0 14px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  background: var(--side);
-  font-size: 13px;
+  margin-block: 8px;
+  border-top: 1px solid var(--line);
+  padding-block: 6px;
+  font-size: var(--body);
+}
+#cruise-features > summary {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+#cruise-features > summary strong {
+  font-weight: var(--semibold);
+  color: var(--ink);
+}
+#cruise-features progress {
+  margin-inline: 10px;
+  width: clamp(44px, 17%, 104px);
+  height: 6px;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+#cruise-features small {
+  display: block;
+  color: var(--detail);
+  font-size: var(--control);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#cruise-features[open] .feature-current {
+  display: none;
+}
+#cruise-features ol {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#cruise-features ol > li {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+#cruise-dialog #cruise-features ol details > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0 10px 18px;
+  color: var(--ink);
+  font-weight: var(--medium);
+}
+#cruise-features ol summary:hover {
+  background: var(--hover);
+  border-radius: 6px;
+}
+#cruise-features ol summary::after {
+  content: "";
+  height: 6px;
+  width: 6px;
+  border: solid var(--muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+#cruise-features ol details[open] summary::after {
+  transform: rotate(135deg);
+}
+#cruise-features ol strong {
+  color: var(--detail);
+  font-size: var(--control);
+  font-weight: var(--medium);
+}
+#cruise-features details div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-left: 18px;
+  font-size: var(--control);
+}
+#cruise-features details div > span,
+#cruise-features details p {
+  color: var(--detail);
+}
+#cruise-dialog #cruise-features details p {
+  margin: 5px 0 10px 18px;
+  font-size: var(--control);
+}
+#cruise-features ul {
+  flex: 1 1 190px;
+  min-width: 0;
+  color: var(--secondary);
+  padding-left: 16px;
+  margin: 0;
+}
+#cruise-features ul:has(:only-child) {
+  list-style: none;
+  padding-left: 0;
+}
+@media (max-width: 540px) {
+  #cruise-dialog #cruise-features ol details > summary {
+    padding-left: 0;
+    min-height: 44px;
+    gap: 8px;
+  }
+  #cruise-features ol strong {
+    max-width: 26vw;
+    text-align: end;
+  }
+}
+#cruise-features [data-status="verified"] strong {
+  color: var(--success);
+}
+#cruise-features [data-status="active"] strong {
+  color: var(--accent);
+}
+#cruise-features [data-status="blocked"] strong {
+  color: var(--danger);
 }
 #note-summary {
   font-weight: 500;
@@ -749,15 +1186,20 @@
 #team-save-form small,
 #team-message {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--caption);
 }
 #team-list dl {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 5px 16px;
+  grid-template-columns: repeat(3, auto minmax(0, 1fr));
+  gap: 4px 8px;
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.6;
+}
+@media (max-width: 760px) {
+  #team-list dl {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
 }
 #team-list dt {
   color: var(--muted);
@@ -783,10 +1225,12 @@
 }
 #team-acceptance {
   display: block;
-  min-height: 68px;
+  field-sizing: content;
+  min-height: 40px;
   resize: vertical;
   max-height: 144px;
-  margin-top: 8px;
+  margin-top: 6px;
+  font-size: var(--body);
 }
 #cruise-team-bar label {
   margin: 0;
@@ -872,9 +1316,7 @@
     #team-confirm,
     #team-discard,
     .cruise-duration-label,
-    #cruise-create-task,
-    #cruise-create-task-hint,
-    #cruise-create-scope,
+    .cruise-request,
     .clock-choice,
     #cruise-relative,
     #cruise-create-duration-hint,
@@ -884,11 +1326,20 @@
   ) {
   display: none;
 }
-#cruise-create-view.team-editing #team-name {
-  font-size: 16px;
+#cruise-dialog .team-editing #cruise-settings {
+  margin-block: 0 16px;
+  border: 0;
+}
+#cruise-dialog .team-editing #cruise-settings > summary {
+  display: none;
 }
 #cruise-create-view.team-editing #team-save-form {
-  margin: 0 0 18px;
+  display: grid;
+  gap: 7px;
+  margin: 0 0 12px;
+}
+#cruise-create-view.team-editing #team-name::placeholder {
+  color: transparent;
 }
 
 #chat-team {
@@ -935,18 +1386,6 @@
   overflow-wrap: anywhere;
 }
 
-#brief-timing {
-  font-size: 13px;
-  color: var(--secondary);
-  line-height: 1.7;
-}
-#brief-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 14px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.65;
-}
 #journey-play {
   color: var(--accent);
 }
@@ -954,7 +1393,7 @@
 .journey[data-event="rate_limit"],
 .journey[data-event="transport"],
 .journey[data-event="session_missing"] {
-  background: linear-gradient(114deg, #3e4b60, #728496, #d8d8d5);
+  background: #8292a1;
 }
 .journey[data-event="relay"] .journey-pony,
 .journey[data-event="return"] .journey-pony {
@@ -984,21 +1423,6 @@
     transform: translateY(-5px);
   }
 }
-.brief-earlier {
-  margin-top: 12px;
-}
-.brief-earlier > summary {
-  cursor: pointer;
-  color: var(--accent);
-  font-size: 13px;
-}
-.brief-earlier .brief-row > summary span {
-  font-size: 13px;
-}
-.brief-earlier .brief-body {
-  margin-left: 4px;
-}
-
 .cruise-line {
   display: flex;
   align-items: center;

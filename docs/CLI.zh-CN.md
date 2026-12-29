@@ -4,24 +4,26 @@
 
 在仓库根目录执行 `pnpm install --frozen-lockfile` 和 `pnpm build`。下文的 `pnpm start` 相当于 `node dist/cli.js`。可以在每条子命令后加 `--help` 查看可选参数。
 
+先试试 `pnpm example:cruise`。四个本地模拟 Agent 在临时仓库里演示审查退回、候补接力和一次本地提交，无需账号。做自己的任务时，从[自主巡航](./cli/autopilot.zh-CN.md)设置目标、验收条件和时限。
+
 | 目标 | 入口 |
 | --- | --- |
-| 问个问题或换个思路 | [第一次对话](#第一次对话) · [从回复创建分支](#从回复创建分支) |
-| 指定工具、模型和分工 | [项目配置](./cli/configuration.zh-CN.md) · [接入 ACP](./cli/configuration.zh-CN.md#acp-agent-接入) |
-| 实施并审查一项明确的改动 | [显式工作流](./cli/workflows.zh-CN.md) |
 | 在时限内逐轮推进 | [自主巡航](./cli/autopilot.zh-CN.md) · [查看进度](./cli/autopilot.zh-CN.md#查看巡航进度) · [选择检查](./cli/autopilot.zh-CN.md#选择检查和验收工作) |
 | 处理额度用尽或中断 | [巡航恢复与接力](./cli/recovery.zh-CN.md) · [Windows 登录时恢复](./cli/recovery.zh-CN.md#windows-登录时恢复) |
+| 实施并审查一项明确的改动 | [显式工作流](./cli/workflows.zh-CN.md) |
+| 问个问题或换个思路 | [第一次对话](#第一次对话) · [从回复创建分支](#从回复创建分支) |
+| 指定工具、模型和分工 | [项目配置](./cli/configuration.zh-CN.md) · [接入 ACP](./cli/configuration.zh-CN.md#acp-agent-接入) |
 | 检查或停止本机任务 | [任务命令](#查看或停止任务) · [终端看板](#终端看板) |
 
 ## 第一次对话
 
-在 Ekiden 源码目录运行下列命令，把 `../my-project` 换成目标 Git 仓库的路径。先在原生 CLI 完成登录。普通对话会调用你选择的 Agent 并消耗其额度。
+在 Ekiden 源码目录运行下列命令，把 `../my-project` 换成目标 Git 仓库的路径。先在原生 CLI 完成登录。默认对话的规划、执行和复核会分别消耗相应账号的额度。
 
 ```powershell
 pnpm start doctor --cwd ../my-project
 ```
 
-确认列出了已登录的 Agent，再发送第一条消息。
+默认对话需要支持工具隔离的只读规划者。先确认已安装并登录兼容版本的 Codex 或 OpenCode。
 
 ```sh
 pnpm start run --cwd ../my-project "请只读说明这个项目从哪里启动。"
@@ -32,6 +34,19 @@ pnpm start run --cwd ../my-project "请只读说明这个项目从哪里启动�
 ```sh
 pnpm start run --cwd ../my-project --continue RUN_ID "这个入口如何加载配置？"
 ```
+
+## 在同一轮补充要求
+
+默认的 `run` 在每条消息开始时先做只读规划。问题和代码解释可直接结束。短计划会立即交给执行者，复杂计划还要列出文件、步骤、验证命令和重规划条件。命令文字不会自动获得授权。普通对话会标明执行者自报的验证结果。需要独立运行项目命令和审查时，请用[单项工作流](./cli/workflows.zh-CN.md)或[自主巡航](./cli/autopilot.zh-CN.md)。
+
+任务仍在执行时，在另一个终端使用相同的状态目录。把 `RUN_ID` 和 `ATTEMPT_ID` 换成当前编号，后者取自状态输出的 `steer.attemptId`。
+
+```sh
+pnpm start status RUN_ID --json
+pnpm start steer RUN_ID "保留原有键盘操作，补上清空后的回归测试。" --attempt ATTEMPT_ID --cwd ../my-project
+```
+
+有 `steer` 字段时才能发送。消息只发往指定项目的这次调用。过期编号会被拒绝，已排队的消息会触发停止和重新规划。Ekiden 确认旧调用停止后，才会带上现有改动、未通过的检查和新要求继续。再查 `run.orchestration` 可看到阶段、当前计划和历次复核。
 
 ## 从回复创建分支
 
@@ -68,11 +83,10 @@ Codex 会读取本机 `~/.codex/config.toml` 的 `model` 与 `model_reasoning_ef
 
 ## 控制调度
 
-新会话默认自动选择主 Agent。Ekiden 根据本机可用的 Agent、任务类型和项目角色分配工作。只有一个 Agent 时，它可以承担所有角色。详见[主 Agent 选择规则](./guide/agents.zh-CN.md)。
+自动模式使用项目规划和实施角色。任务路由可以优先选择回答者或执行者。团队模式仅在各角色指定的名单里选择。缺少支持只读规划的候选时，本轮停止。[查看分工规则](./guide/agents.zh-CN.md)。
 
-自动模式下，如果偏好的 Agent 未安装，Ekiden 会从已注册的 Agent 中选择适合该角色的候选，并在调度记录中说明原因。没有可用候选时，本轮停止。
-
-- `--agent <id>` 指定执行者（`doctor` 列出全部已注册 id：已安装的原生 Agent、已接入的 ACP 目录项与 `agents` 声明项），追问时沿用。手动指定的 Agent 在本机无法启动时直接报错，不会被替换。`--agent auto` 恢复自动选择。加 `--solo` 可关闭外部委派和故障切换。
+- `--agent <id>` 指定本会话的首选 Agent，未安装会报错。首选不支持只读规划时，可以由已配置的 `fallback` 接手规划。实施阶段仍优先使用你选的 Agent。`--agent auto` 恢复自动分工。
+- `--solo` 使用单人直连，跳过自动规划、委派和跨 Agent 候补。后续 `--continue` 沿用该模式。需要重新启用自动分工时，新建会话。
 - `--task-type` 和 `--difficulty` 可以覆盖本轮的本地分类。用量统计包含适配器报告的缓存和委派用量，部分工具会延迟报告。
 - 使用 `pnpm start status <id>` 查看执行者、选择依据和上下文模式。`--agent auto` 自动选择会话的主 Agent。`--mode auto` 用于[分阶段工作流](./cli/workflows.zh-CN.md)。
 

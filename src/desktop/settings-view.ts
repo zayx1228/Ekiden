@@ -6,7 +6,7 @@ import type { DesktopApi, DesktopSnapshot } from "./contracts.js";
 import type { ComposerDraft } from "./composer-toolbar.js";
 import { element, node } from "./elements.js";
 import { showSidebarMenu } from "./sidebar.js";
-import { errorMessage, folderName } from "./ui-text.js";
+import { errorMessage, folderName, projectNames } from "./ui-text.js";
 import { showScenarios } from "./scenario-view.js";
 import { showProfiles } from "./profile-view.js";
 import { showProtections } from "./protection-view.js";
@@ -130,17 +130,22 @@ export function mountSettings(api: DesktopApi, host: SettingsHost) {
     showSidebarMenu(menu, anchor);
   }
 
-  function projectRow(project: SavedProject, archived: boolean) {
+  function projectRow(project: SavedProject, archived: boolean, label: string) {
     const row = node("div");
     row.className = "setting-row";
-    const name = node("span", folderName(project.cwd));
-    name.append(node("small", project.cwd));
+    const name = node("details");
+    const summary = node("summary", label);
+    summary.title = project.cwd;
+    name.append(summary, node("code", project.cwd));
     const toggle = node("button", archived ? t("恢复") : t("归档"));
     toggle.className = "button";
+    toggle.dataset.root = project.root;
+    toggle.ariaLabel = toggle.textContent + " · " + label;
     toggle.dataset.action = archived ? "restore-sample" : "archive-sample";
     toggle.onclick = () => void change(project, archived ? "restore" : "archive");
     const remove = node("button", t("移除"));
     remove.className = "remove-item";
+    remove.ariaLabel = t("移除") + " · " + label;
     remove.onclick = () => void change(project, "remove");
     row.append(name, toggle, remove);
     return row;
@@ -155,13 +160,28 @@ export function mountSettings(api: DesktopApi, host: SettingsHost) {
     if (next === projectKey) return;
     projectKey = next;
     const list = element("settings-project-list");
-    list.replaceChildren(
-      node("h3", t("侧栏中的项目")),
-      ...projects.map((p) => projectRow(p, false)),
+    const names = projectNames([...projects, ...archivedProjects]);
+    const restore = list.querySelector<HTMLButtonElement>("button[data-root]:focus")?.dataset.root;
+    const expanded = new Set(
+      Array.from(list.querySelectorAll("details[open] summary"), (item) =>
+        item.getAttribute("title"),
+      ),
     );
-    if (!projects.length) list.append(node("p", t("暂无项目")));
-    list.append(node("h3", t("已归档项目")), ...archivedProjects.map((p) => projectRow(p, true)));
-    if (!archivedProjects.length) list.append(node("p", t("没有已归档的项目")));
+    list.replaceChildren();
+    if (projects.length) {
+      if (archivedProjects.length) list.append(node("h3", t("侧栏中的项目")));
+      list.append(...projects.map((p) => projectRow(p, false, names.get(p.cwd)!)));
+    } else if (!archivedProjects.length) list.append(node("p", t("暂无项目")));
+    if (archivedProjects.length)
+      list.append(
+        node("h3", t("已归档项目")),
+        ...archivedProjects.map((p) => projectRow(p, true, names.get(p.cwd)!)),
+      );
+    for (const details of list.querySelectorAll("details"))
+      details.open = expanded.has(details.querySelector("summary")!.title);
+    if (restore)
+      for (const action of list.querySelectorAll<HTMLButtonElement>("button[data-root]"))
+        if (action.dataset.root === restore) action.focus();
   }
 
   function fields() {
@@ -213,13 +233,12 @@ export function mountSettings(api: DesktopApi, host: SettingsHost) {
     fields();
     for (const item of nav) {
       const selected = item.dataset.section === section;
-      item.setAttribute("aria-current", String(selected));
+      item.setAttribute("aria-selected", String(selected));
+      item.tabIndex = selected ? 0 : -1;
       element("settings-" + item.dataset.section).hidden = !selected;
     }
-    if (!dialog.open) {
-      dialog.showModal();
-      nav.find((item) => item.dataset.section === section)?.focus();
-    }
+    if (!dialog.open) dialog.showModal();
+    nav.find((item) => item.dataset.section === section)?.focus();
     element("settings-" + active).scrollTop = 0;
     about.show(active);
     if (active === "teams") {
@@ -233,7 +252,42 @@ export function mountSettings(api: DesktopApi, host: SettingsHost) {
     if (active === "skills" || active === "mcp") skills.show();
     refresh();
   }
-  for (const item of nav) item.onclick = () => open(item.dataset.section);
+  for (const item of nav) {
+    const panel = element("settings-" + item.dataset.section);
+    item.id = "preferences-" + item.dataset.section;
+    item.setAttribute("role", "tab");
+    item.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", item.id);
+    item.onclick = () => open(item.dataset.section);
+    item.onkeydown = (event) => {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      const available = nav.filter((button) => !button.hidden && !button.disabled);
+      const index = available.indexOf(item);
+      const count = available.length;
+      if (index < 0) return;
+      let next: number;
+      switch (event.key) {
+        case "Home":
+          next = 0;
+          break;
+        case "End":
+          next = count - 1;
+          break;
+        case "ArrowDown":
+          next = (index + 1) % count;
+          break;
+        case "ArrowUp":
+          next = (index + count - 1) % count;
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      if (next !== index) open(available[next]!.dataset.section);
+    };
+  }
   element("open-settings").onclick = element("rail-settings").onclick = () => open();
   element("close-settings").onclick = () => dialog.close();
   return { open, projectMenu, refresh, teams, syncSkills: skills.sync };

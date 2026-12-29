@@ -161,21 +161,18 @@ server.listen(0,"127.0.0.1",()=>console.log(JSON.stringify({url:"http://127.0.0.
     const codexRuns: RunRequest[] = [];
     const goRuns: RunRequest[] = [];
     const codex: Unregistered = {
-      probe: async () => {
-        throw new Error("unexpected Codex probe");
-      },
+      probe: async () => ({
+        version: "fixture",
+        authenticated: true,
+        models: ["sol", "luna"],
+        quota: { status: "ok", windows: [] },
+      }),
       run: async (request, emit) => {
         codexRuns.push(request);
         emit({ type: "session", id: "codex-session" });
-        if (!request.sessionId) {
-          const result = await request.tools?.[0]?.invoke({
-            agent: "opencode",
-            role: "implement",
-            task: "Update README",
-          });
-          expect(result?.success).toBe(true);
-        }
-        return "Done";
+        expect(request.sessionId).toBeUndefined();
+        expect(request.readOnlyPlanning).toBe(true);
+        return JSON.stringify({ kind: "quick", summary: "Update README" });
       },
     };
     const opencode: Unregistered = {
@@ -185,9 +182,10 @@ server.listen(0,"127.0.0.1",()=>console.log(JSON.stringify({url:"http://127.0.0.
         models: ["opencode-go/glm"],
         quota: { status: "ok", windows: [] },
       }),
-      run: async (request) => {
+      run: async (request, emit) => {
         goRuns.push(request);
-        return "Worker done";
+        emit({ type: "session", id: "worker-session" });
+        return JSON.stringify({ kind: "done", answer: "Worker done" });
       },
     };
     const make = () =>
@@ -201,7 +199,7 @@ server.listen(0,"127.0.0.1",()=>console.log(JSON.stringify({url:"http://127.0.0.
       await controller.select(dir);
       expect(() => controller.saveModelDefaults({ root: f.dir, settings })).toThrow(/切换/);
       expect(controller.saveModelDefaults({ root: dir, settings }).modelSettings).toEqual(settings);
-      const first = await controller.start({ task: "First", primary: "codex" });
+      const first = await controller.start({ task: "First", primary: "auto" });
       await vi.waitFor(() => expect(controller.detail(first).status).toBe("succeeded"), {
         timeout: 5000,
       });
@@ -209,7 +207,7 @@ server.listen(0,"127.0.0.1",()=>console.log(JSON.stringify({url:"http://127.0.0.
       expect(goRuns[0]).toMatchObject({ model: "opencode-go/glm", effort: "high" });
       const next = await controller.start({
         task: "Switch model",
-        primary: "codex",
+        primary: "auto",
         followUp: first,
         modelSettings: {
           ...settings,
@@ -220,16 +218,13 @@ server.listen(0,"127.0.0.1",()=>console.log(JSON.stringify({url:"http://127.0.0.
       await vi.waitFor(() => expect(controller.detail(next).status).toBe("succeeded"), {
         timeout: 5000,
       });
-      expect(codexRuns[1]).toMatchObject({
-        sessionId: "codex-session",
-        role: "plan",
-        model: "sol",
-        effort: "ultra",
-      });
-      expect(codexRuns[2]).toMatchObject({
-        model: "luna",
-        effort: "max",
-        sessionId: "codex-session",
+      expect(codexRuns[1]).toMatchObject({ role: "plan", model: "luna", effort: "max" });
+      expect(codexRuns[1]?.sessionId).toBeUndefined();
+      expect(goRuns[1]).toMatchObject({
+        role: "implement",
+        sessionId: "worker-session",
+        model: "opencode-go/glm",
+        effort: "high",
       });
       expect(controller.detail(next).modelSettings).toMatchObject({
         models: { codex: "luna" },

@@ -131,8 +131,8 @@ export function mountReviews(
             ? t("确认清理")
             : t("清理工作树");
     const tips = {
-      local: t("本机会话共享主目录。这里显示当前未提交的改动。"),
-      empty: t("该工作树还没有可合并的改动。"),
+      local: view?.files.length ? t("未提交的改动由本机会话共享。") : "",
+      empty: "",
       pending: confirming
         ? t("将所有待提交文件写入会话分支，包含未跟踪文件。")
         : t("先提交会话改动，再检查合并冲突。也可在 Git 图谱中逐个暂存。"),
@@ -327,14 +327,20 @@ export function mountReviews(
     files.replaceChildren();
     message.value = chatTitle(chat()?.conversationTitle ?? "");
     dialog.dataset.state = view?.state ?? "loading";
+    dialog.dataset.empty = String(view?.files.length === 0);
+    if (filter) {
+      if (view && !view.files.length) filter.value = "";
+      filter.hidden = !view || (view.files.length < 2 && !filter.value);
+    }
     const branches = element("review-branches");
     branches.textContent = view
       ? view.source + (view.state === "local" ? "" : "  →  " + view.target)
       : t("正在读取分支…");
     branches.title = branches.textContent;
-    element("review-state").textContent = view
-      ? states[view.state] + (view.commit ? " · " + view.commit.slice(0, 8) : "")
-      : "";
+    element("review-state").textContent =
+      view && view.state !== "local" && view.state !== "empty"
+        ? states[view.state] + (view.commit ? " · " + view.commit.slice(0, 8) : "")
+        : "";
     element("review-count").textContent = t("改动文件") + (view ? " · " + view.files.length : "");
     if (view) {
       for (const item of view.files) {
@@ -360,7 +366,10 @@ export function mountReviews(
       );
       const first = visible.find((item) => item.path === path) ?? visible[0] ?? view.files[0];
       if (first) void selectFile(first.path);
-      else patch.append(node("p", t("没有文件改动")));
+      else
+        patch.append(
+          node("p", view.state === "local" ? t("主目录没有未提交的改动") : t("没有文件改动")),
+        );
     }
     update();
   }

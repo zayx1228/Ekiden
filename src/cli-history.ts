@@ -1,11 +1,15 @@
 import { cliText } from "./cli-language.js";
 import type { Command } from "commander";
 
-import { formatCruiseHistory, formatCruiseList, formatRunDetail, formatRunList } from "./report.js";
+import { formatCruisePage, formatRunDetail, formatRunList } from "./report.js";
 import { diagnostics } from "./diagnostics.js";
 import { logTimeWindow } from "./run-logs.js";
 import { runStatuses, type Status } from "./run-status.js";
 import { Store } from "./store.js";
+import { statusHistory } from "./cruise-terminal.js";
+import { cruiseContext } from "./cli-cruise-ending.js";
+import { chatAddress } from "./chat-orchestration.js";
+import { featureProgress } from "./cruise-feature-map.js";
 
 type StatusOptions = {
   json?: boolean;
@@ -198,21 +202,70 @@ export function registerHistory(program: Command, directory: () => string) {
       }
       const { limit, offset, statuses } = statusFilters(id, opts);
       read((store) => {
-        if (opts.cruiseHistory !== undefined) {
+        if (!opts.json && (opts.cruiseHistory !== undefined || opts.cruises)) {
+          // Human labels need the saved round. Stream the same filtered page
+          // without loading any additional runs or adding fields to JSON.
+          const filter =
+            opts.cruiseHistory === undefined
+              ? { cwd: opts.workspace }
+              : { cruiseId: opts.cruiseHistory, onlyWithCommit: opts.withCommit };
+          const runs = store?.cruiseRuns(limit, offset, statuses, filter) ?? [];
+          console.log(formatCruisePage(runs, opts.cruiseHistory !== undefined));
+        } else if (opts.cruiseHistory !== undefined) {
           const rows =
             store?.cruiseHistory(opts.cruiseHistory, limit, offset, statuses, opts.withCommit) ??
             [];
-          console.log(opts.json ? JSON.stringify(rows, null, 2) : formatCruiseHistory(rows));
+          console.log(JSON.stringify(rows, null, 2));
         } else if (opts.cruises) {
           const rows = store?.cruises(limit, offset, statuses, undefined, opts.workspace) ?? [];
-          console.log(opts.json ? JSON.stringify(rows, null, 2) : formatCruiseList(rows));
+          console.log(JSON.stringify(rows, null, 2));
         } else if (id) {
           if (!store) throw new Error(cliText("Run not found: ") + id);
           const run = store.describe(id);
           const attempts = store.attempts(id);
+          const steer =
+            run.orchestration &&
+            chatAddress(
+              run.id,
+              run.orchestration,
+              store.cruiseLive(run, (agent) => ({ label: agent })),
+            );
+          const context = cruiseContext(store, run);
+          if (opts.json) {
+            console.log(
+              JSON.stringify(
+                {
+                  run,
+                  attempts,
+                  steer,
+                  features: featureProgress(run),
+                  pendingTasks: context?.pendingTasks,
+                },
+                null,
+                2,
+              ),
+            );
+            return;
+          }
+          const { earlier, usage } = statusHistory(store, run, attempts, context);
           console.log(
-            opts.json ? JSON.stringify({ run, attempts }, null, 2) : formatRunDetail(run, attempts),
+            formatRunDetail(
+              run,
+              attempts,
+              earlier,
+              store.cruiseApprovalExpiry(run.id),
+              context,
+              usage,
+            ),
           );
+          if (steer)
+            console.log(
+              cliText(
+                'Send guidance · steer {0} "MESSAGE" --attempt {1}',
+                steer.runId,
+                steer.attemptId,
+              ),
+            );
         } else {
           const rows = store?.list() ?? [];
           console.log(opts.json ? JSON.stringify(rows, null, 2) : formatRunList(rows));

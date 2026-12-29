@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import { DesktopController } from "../src/desktop/controller.js";
+import { cruiseDeadlineHint } from "../src/desktop/cruise-deadline.js";
+import { cruiseScene } from "../src/desktop/cruise-scene.js";
 import { Store } from "../src/store.js";
 import { workspaceKey } from "../src/workspace.js";
 import { add, workspace } from "./helpers/cruise-history.js";
@@ -18,6 +20,7 @@ function setup() {
   const ui = new DesktopController(new Store(worker.directory), {}, { cwd, root: cwd });
   const cruiseId = randomUUID();
   const run = add(worker, cwd, cruiseId, 1, {}, "running", false, workspace(workspaceKey(cwd)));
+  run.options.collaboration = "auto";
   run.phase = "implement";
   run.activeAgent = "opencode";
   const attemptId = worker.begin(run, "opencode").id;
@@ -58,8 +61,13 @@ it("addresses only a connected attempt, keeps the writer visible, and never repl
   expect(() => ui.interveneCruise(action)).toThrow();
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
   disconnect();
+  expect(member()?.canSteer).toBe(false);
+  expect(current()?.stage?.agent).toBeUndefined();
+  expect(() => ui.interveneCruise(action)).toThrow();
   const next = vi.fn(async () => {});
   writer.connect(next);
+  expect(member()?.canSteer).toBe(true);
+  expect(current()?.stage?.agent?.label).toBe("OpenCode");
   first.resolve();
   ui.interveneCruise({ ...action, text: "New guidance." });
   await vi.waitFor(() =>
@@ -72,6 +80,103 @@ it("addresses only a connected attempt, keeps the writer visible, and never repl
   writer.close();
   expect(() => ui.interveneCruise(action)).toThrow();
   expect(current()?.live?.members.map((m) => m.role)).toEqual(["lead"]);
+  lead.report("up", "Private coordination note");
+  const listed = ui.cruises({ page: 0 }).cruises[0]!;
+  const detail = current()!;
+  expect(detail.live?.messages.at(-1)?.text).toBe("Private coordination note");
+  expect(listed.live).toBeUndefined();
+  expect(JSON.stringify(listed)).not.toContain("Private coordination note");
+  expect(JSON.stringify(listed)).not.toContain(leadAttempt.id);
+  const now = Date.now();
+  const scene = cruiseScene(listed, cruiseDeadlineHint(listed, now), now);
+  expect(scene.title).toContain("Codex 仍在工作（只读）");
+  expect(scene).toEqual(cruiseScene(detail, cruiseDeadlineHint(detail, now), now));
+  expect(current()?.stage?.agent).toBeUndefined();
+  expect(
+    current()?.stage?.lineup?.find((item) => item.phase === "implement")?.active,
+  ).toBeUndefined();
+  lead.close();
+  expect(current()?.live).toBeUndefined();
+  expect(current()?.stage?.agent).toBeUndefined();
+  expect(worker.describe(run.id).activeAgent).toBe("opencode");
+});
+
+it("expires both channels on a phase change even if it switches back before polling", () => {
+  const { worker, run, writer, current, abort, ui, target } = setup();
+  const attempt = worker.begin(run, "codex", undefined, undefined, undefined, "agent");
+  const lead = worker.openLive(run, attempt.id, "codex", "lead", abort.signal);
+  lead.connect(async () => {});
+  const disconnect = writer.connect(async () => {});
+  const steer = (attemptId: string) =>
+    ui.interveneCruise({ ...target, attemptId, action: "steer", text: "For this turn only" });
+  expect(current()?.stage?.agent?.label).toBe("OpenCode");
+  expect(current()?.live?.members.map((m) => m.role)).toEqual(["implement", "lead"]);
+  steer(target.attemptId);
+  run.phase = "review";
+  worker.save(run);
+  expect(worker.liveLeases([run.id]).get(run.id)).toEqual([]);
+  expect(worker.cruiseLive(run, (label) => ({ label }))).toBeUndefined();
+  expect(current()?.live).toBeUndefined();
+  expect(current()?.stage?.agent).toBeUndefined();
+  expect(() => steer(attempt.id)).toThrow();
+  expect(() =>
+    worker.openLive(run, target.attemptId, "opencode", "implement", abort.signal),
+  ).toThrow("Inactive attempt");
+  run.phase = "implement";
+  worker.save(run);
+  expect(current()?.live).toBeUndefined();
+  expect(() => steer(attempt.id)).toThrow();
+  disconnect();
+  writer.connect(async () => {});
+  expect(worker.liveLeases([run.id]).get(run.id)).toEqual([]);
+  expect(current()?.live).toBeUndefined();
+  expect(current()?.stage?.agent).toBeUndefined();
+  expect(() => steer(target.attemptId)).toThrow();
+  expect(() => steer(attempt.id)).toThrow();
+
+  writer.close();
+  lead.close();
+  for (const old of worker.attempts(run.id))
+    worker.checkpoint(run, { ...old, state: "interrupted" });
+  const next = worker.begin(run, "opencode");
+  const fresh = worker.openLive(run, next.id, "opencode", "implement", abort.signal);
+  expect(current()?.stage?.agent).toBeUndefined();
+  expect(() => steer(next.id)).toThrow();
+  const offline = ui.cruises({ page: 0 }).cruises[0]!;
+  expect(offline.stage?.teamActivity).toBe("offline");
+  expect(current()?.stage).toEqual(offline.stage);
+  fresh.connect(async () => {});
+  expect(current()?.stage?.agent?.label).toBe("OpenCode");
+  expect(current()?.live?.members).toEqual([
+    expect.objectContaining({ attemptId: next.id, canSteer: true }),
+  ]);
+  expect(current()?.live?.messages).toEqual([]);
+  steer(next.id);
+  expect(() => steer(target.attemptId)).toThrow();
+});
+
+it("never silently drops a shared condition, and keeps private steering available when full", async () => {
+  const { writer, target, ui, member } = setup();
+  const send = vi.fn(async () => {});
+  writer.connect(send);
+  const share = (text: string, shareWithReview = true) =>
+    ui.interveneCruise({
+      ...target,
+      action: "steer",
+      text,
+      ...(shareWithReview && { shareWithReview: true }),
+    });
+  const conditions = ["Keep shortcuts", "Keep locales", "Keep themes", "Preserve old exports"];
+  for (const text of conditions) {
+    share(text);
+    await vi.waitFor(() => expect(member()?.pending).toBeFalsy());
+  }
+  expect(member()?.sharingFull).toBe(true);
+  expect(() => share("Keep the rest")).toThrow(/4/);
+  share("Private note", false);
+  await vi.waitFor(() => expect(member()?.pending).toBeFalsy());
+  expect(send).toHaveBeenCalledTimes(5);
+  expect(writer.sharedGuidance).toEqual(conditions);
 });
 
 it("binds the single decision to the current project, exact command and active worker", async () => {
@@ -82,6 +187,9 @@ it("binds the single decision to the current project, exact command and active w
   const request = member()?.approval;
   expect(member()?.label).toBe("OpenCode");
   expect(request).toMatchObject({ command, cwd });
+  const list = JSON.stringify(ui.cruises({ page: 0 }));
+  expect(list).not.toContain(command);
+  expect(list).not.toContain(request!.id);
   expect(ui.view().cruiseApproval).toBe(target.cruiseId);
   const filtered = ui.cruiseHistory({
     cruiseId: target.cruiseId,
@@ -166,6 +274,7 @@ it("pauses new input without losing a pending delivery receipt during approval",
   await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
   writer.setPaused(true);
   expect(member()?.canSteer).toBe(false);
+  expect(current()?.stage?.agent?.label).toBe("OpenCode");
   receipt.resolve();
   await vi.waitFor(() => expect(member()?.pending).toBeFalsy());
   expect(current()?.live?.messages.at(-1)?.direction).toBe("user");

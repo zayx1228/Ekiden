@@ -9,6 +9,13 @@ import type { MenuAction } from "./sheet.js";
 import { hasFencedCode, markdownBody } from "./markup.js";
 import { chatTitle, statusLabels as states } from "./ui-text.js";
 import { checkSummary } from "./protection-view.js";
+import {
+  appendChatPlan,
+  appendReportedChecks,
+  chatProgress,
+  currentChatPlan,
+  separateChatProgress,
+} from "./chat-plan.js";
 import { disposeCodeCopiesWhere } from "./code-copy.js";
 import {
   ToolOutputRegistry,
@@ -28,14 +35,17 @@ function usageLabel(tokens: number | undefined, running: boolean) {
 function routeSummary(turn: ConversationTurn, agentLabel: AgentLabel) {
   const route = turn.routing;
   if (!route) return;
+  const { planner, executor } = turn.orchestration ?? {};
   const transfer = turn.transfer;
   const details = node("details");
   details.className = "turn-route";
   details.dataset.turn = turn.id;
   const path =
-    route.previous && route.previous !== turn.primary
-      ? agentLabel(route.previous) + " → " + agentLabel(turn.primary)
-      : agentLabel(turn.primary);
+    planner && executor && planner !== executor
+      ? agentLabel(planner) + " → " + agentLabel(executor)
+      : route.previous && route.previous !== turn.primary
+        ? agentLabel(route.previous) + " → " + agentLabel(turn.primary)
+        : agentLabel(turn.primary);
   const sync =
     transfer &&
     {
@@ -49,6 +59,7 @@ function routeSummary(turn: ConversationTurn, agentLabel: AgentLabel) {
   const mode = route.fallbackFrom ? t("候补切换") : route.automatic ? t("自动") : t("指定");
   const showTransfer = transfer && transfer.mode !== "new" && transfer.mode !== "resume";
   const label = [route.fallbackFrom && mode, showTransfer && sync && sync + count];
+  if (planner && !executor && turn.status === "succeeded") label.push(t("只读回答"));
   if (transfer?.shortened || transfer?.omitted) label.push(t("已精简"));
   const type = {
     general: t("对话"),
@@ -162,6 +173,12 @@ export function mountTranscript(
         (row) => row.dataset.turn,
       ),
     );
+    const expandedChatDetails = new Set(
+      Array.from(
+        transcript.querySelectorAll<HTMLDetailsElement>(".chat-detail[open]"),
+        (row) => row.dataset.detail ?? "",
+      ),
+    );
     const turns = view.conversation.map((turn) => {
       const agentLabel = (id: string) => turn.accountLabels?.[id] ?? label(id);
       const pair = node("section");
@@ -187,6 +204,7 @@ export function mountTranscript(
         route.open = expanded.has(turn.id);
         pair.append(route);
       }
+      appendChatPlan(pair, turn, expandedChatDetails);
       const summary = delivered && turn.status !== "running" ? node("details") : undefined;
       if (summary) {
         summary.className = "task-record";
@@ -218,8 +236,9 @@ export function mountTranscript(
           node(
             "summary",
             [
-              (turn.mode === "agent" ? agentLabel(turn.primary) + " → " : "") +
-                (worker.agent ? agentLabel(worker.agent) : t("项目检查")),
+              (turn.mode === "agent" && !turn.orchestration
+                ? agentLabel(turn.primary) + " → "
+                : "") + (worker.agent ? agentLabel(worker.agent) : t("项目检查")),
               role,
               state,
             ].join(" · "),
@@ -228,10 +247,13 @@ export function mountTranscript(
         if (worker.model) row.append(node("small", worker.model));
         if (worker.reason) row.append(node("p", worker.reason));
         if (worker.observation) row.append(node("p", t("执行者反馈 · ") + worker.observation));
-        record.append(row);
+        // Planner and executor are stages of this turn. Keep their attempt
+        // records in its routing details instead of drawing delegated jobs.
+        (turn.orchestration && route ? route : record).append(row);
       }
+      const activity = turn.activity ?? (turn.id === view.id ? view.activity : []);
       const toolCalls = toolCallsFromActivity(
-        turn.activity ?? (turn.id === view.id ? view.activity : []),
+        turn.orchestration ? separateChatProgress(route ?? record, activity) : activity,
         { turnId: turn.id, turnStatus: turn.status, agentLabel },
       );
       if (toolCalls.length) {
@@ -242,7 +264,8 @@ export function mountTranscript(
           tools.append(renderToolCall(call, { scope, state: toolOutputState }));
         record.append(tools);
       }
-      const inlineRoute = !turn.workers.length && !toolCalls.length ? route : undefined;
+      const inlineRoute =
+        (!turn.workers.length || turn.orchestration) && !toolCalls.length ? route : undefined;
       const answers = [
         [agentLabel(turn.primary), turn.answer],
         [t("实施结果"), turn.implementation],
@@ -306,6 +329,8 @@ export function mountTranscript(
           byline.append(actions(turn.id, turn.request, !!turn.sampleOnly, more));
         }
         answer.append(byline, markdownBody(text));
+        if (index === 0 && turn.reportedChecks !== undefined)
+          appendReportedChecks(answer, turn.reportedChecks);
         if (index === 0 && turn.checksByRule?.length) {
           const info = node("details");
           info.className = "message-checks";
@@ -317,7 +342,13 @@ export function mountTranscript(
       if (!answers.some(([, text]) => text) && turn.status !== "running")
         pair.append(node("small", states[turn.status]));
       if (turn.id === view.id && !view.fork?.pending) {
-        if (canPass && task) {
+        const proposed =
+          !turn.orchestration ||
+          (!turn.orchestration.executor &&
+            (turn.intent === "discuss" ||
+              turn.routing?.taskType === "planning" ||
+              turn.routing?.taskType === "review"));
+        if (canPass && task && proposed) {
           const handoff = node("div");
           handoff.className = "reply-actions";
           handoff.append(
@@ -375,6 +406,7 @@ export function mountTranscript(
     const label = (id: string) => view.accountLabels?.[id] ?? agentLabel(id);
     const progress = element("agent-progress");
     progress.hidden = view.status !== "running";
+    const state = currentChatPlan(view);
     const last = view.activity.findLast((item) =>
       ["progress", "delegate", "delegate-message", "delegate-result", "fallback", "stage"].includes(
         item.event,
@@ -382,19 +414,21 @@ export function mountTranscript(
     );
     progress.textContent = view.approval
       ? t("等待确认命令")
-      : last
-        ? (delegationSummary(last, label) ?? last.message)
-        : label(view.primary) + t(" 正在回复…");
-    const agentAttempt = view.attempts.findLast((item) => item.phase === "agent");
+      : state
+        ? view.cancelRequested
+          ? t("正在等待当前步骤停止…")
+          : chatProgress(state, label, view.activity.at(-1))
+        : last
+          ? (delegationSummary(last, label) ?? last.message)
+          : label(view.primary) + t(" 正在回复…");
+    const agentAttempt = view.attempts.findLast((item) =>
+      state ? !!item.agent : item.phase === "agent",
+    );
     const tokens =
       view.tokenSum !== undefined || !current
         ? usageLabel(view.tokenSum, view.status === "running")
         : "";
-    element("task-status").textContent = view.fork?.pending
-      ? t("等待新消息")
-      : view.light && view.status === "succeeded"
-        ? ""
-        : states[view.status];
+    element("task-status").textContent = states[view.status];
     if (head?.cruiseOutcome)
       element("task-status").textContent = {
         "no-task": t("未进入实施"),
@@ -410,8 +444,11 @@ export function mountTranscript(
       .join(" · ");
     element("task-summary").hidden = !!view.outcome;
     element("task-status").hidden =
+      (!!state && view.status === "running") ||
       (!!view.outcome && view.phase === "done") ||
-      (current && view.status === "succeeded" && !view.fork?.pending);
+      !!view.fork?.pending ||
+      (current && view.status === "succeeded") ||
+      (!!view.light && view.status === "succeeded" && !head?.cruiseOutcome);
     element("resume").hidden =
       !!head?.cruiseId ||
       current ||

@@ -50,14 +50,15 @@ function navigation({ t, file, zh }, base, peer, isHome) {
   const link = (path, en, cn) => `<a href="${base + file(path)}">${t(en, cn)}</a>`;
   const guide = link("docs/DESKTOP", "User guide", "使用手册");
   const cases = link("examples/README", "Examples", "案例库");
-  const get = isHome ? "#download" : base + file("index") + "#download";
-  const updates = link("CHANGELOG", "What’s new", "更新日志");
+  const index = isHome ? "" : base + file("index");
+  const tour = `<a href="${index}#tour">${t("Product tour", "界面导览")}</a>`;
+  const get = index + "#download";
   const areas = [
     ["docs/guide/quickstart", "Quick start", "快速上手"],
+    ["docs/guide/autopilot", "Autopilot", "自主巡航"],
     ["docs/guide/chats", "Switch agents", "切换 Agent"],
     ["docs/guide/branching", "Branch a chat", "对话分支"],
     ["docs/guide/accounts", "Account failover", "多账号接力"],
-    ["docs/guide/autopilot", "Autopilot", "自主巡航"],
     ["docs/guide/quick-tasks", "Quick tasks", "轻任务"],
     ["docs/guide/worktrees", "Parallel worktrees", "并行工作树"],
   ]
@@ -66,32 +67,38 @@ function navigation({ t, file, zh }, base, peer, isHome) {
   const more =
     link("docs/COMPATIBILITY", "Compatibility", "兼容性") +
     link("docs/CLI", "CLI reference", "命令行手册") +
-    link("PRIVACY", "Privacy", "隐私说明");
+    link("PRIVACY", "Privacy", "隐私说明") +
+    link("CHANGELOG", "What’s new", "更新日志") +
+    `<a href="${index}#questions">${t("FAQ", "常见问题")}</a>`;
   return `<header class="nav">
-    <a class="skip" href="#main">${isHome ? t("Skip to desktop overview", '跳到正文 · <span lang="en">Skip to Ekiden overview</span>') : t("Skip to content", "跳到正文")}</a>
+    <a class="skip" href="#main">${t("Skip to content", "跳到正文")}</a>
     <nav aria-label="${t("Main", "主导航")}" class="nav__bar wrap">
-      <a class="brand" href="${base + file("index")}">Ekiden</a>
+      <a class="brand" aria-label="${t("Ekiden home", "Ekiden 首页")}" href="${base + file("index")}">Ekiden</a>
       <div class="nav__links">
         <details class="product-menu"><summary>${t("Product", "产品")}${icon(ChevronDown, 15)}</summary>
           <div class="menu-panel"><div>${areas}</div><div>${more}</div></div>
         </details>
-        ${guide}${cases}${updates}
+        ${tour}${guide}${cases}
       </div>
       <div class="nav__end">
         <a class="github" href="${repository}">GitHub ${icon(ArrowUpRight, 15)}</a><a class="language" lang="${zh ? "en" : "zh-CN"}" hreflang="${zh ? "en" : "zh-CN"}" href="${peer}">${icon(Languages, 17)}${zh ? "English" : "中文"}</a>
-        <a class="nav__cta" href="${get}">${icon(Download, 16)}${t("Downloads", "客户端下载")}</a>
+        <a class="nav__cta" href="${get}">${icon(Download, 16)}${t("Download", "下载")}</a>
         <details class="mobile-menu"><summary>${icon(Menu, 20)}${icon(X, 20)}${t("Menu", "菜单")}</summary>
-          <div class="menu-panel">${guide}${cases}${updates}${areas}${more}<a href="${repository}">GitHub ${icon(ArrowUpRight, 16)}</a><a href="${get}">${t("Download Ekiden", "下载 Ekiden")}${icon(ArrowUpRight, 16)}</a></div>
+          <div class="menu-panel">${tour}${guide}${cases}${areas}${more}<a href="${repository}">GitHub ${icon(ArrowUpRight, 16)}</a><a href="${get}">${t("Download Ekiden", "下载 Ekiden")}${icon(ArrowUpRight, 16)}</a></div>
         </details>
       </div>
     </nav>
   </header>`;
 }
 
-export function documentPage(locale, { base = "", title, description, peer, body, home = false }) {
+export function documentPage(
+  locale,
+  { base = "", title, description, peer, body, home = false, film = home },
+) {
   const { lang } = locale;
   const policy =
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'" +
+    (film ? "; media-src 'self'" : "");
   return `<!doctype html>
 <html lang="${lang}" data-type="software" data-radius="soft" data-buttons="solid" data-ground="sky">
 <head>
@@ -106,7 +113,8 @@ export function documentPage(locale, { base = "", title, description, peer, body
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Ekiden">
 <meta property="og:locale" content="${lang === "en" ? "en_US" : "zh_CN"}">
-<meta property="og:image" content="${repository}/raw/main/docs/assets/social.png">
+<meta property="og:image" content="${repository}/raw/main/docs/assets/social${lang === "en" ? "" : "-zh-CN"}.png">
+<meta property="og:image:alt" content="${lang === "en" ? "Ekiden. Two runners pass a red relay sash beneath Mount Fuji." : "Ekiden 驿传。富士山下，两名跑者沿湖交接红色绶带。"}">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">

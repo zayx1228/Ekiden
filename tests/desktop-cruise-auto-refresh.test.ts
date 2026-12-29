@@ -93,6 +93,7 @@ describe("cruise dialog auto refresh", () => {
       "cruise-resume",
       "cruise-resume-stage",
       "cruise-resume-hint",
+      "cruise-answer",
       "cruise-stop-error",
     ]);
     const api = { acknowledge: vi.fn(), resumeCruise: vi.fn() };
@@ -126,6 +127,77 @@ describe("cruise dialog auto refresh", () => {
     click();
     await flush();
     expect(api.resumeCruise).toHaveBeenCalledExactlyOnceWith({ runId: "latest", cancelVersion: 3 });
+    controller.close();
+  });
+
+  it("keeps an answer on refresh and rejects a confirmation made for an older question on the same run", async () => {
+    const fake = createFakeApi();
+    const controller = new CruiseDialogController(fake.api);
+    const { elements } = installFakeDocument([
+      "cruise-resume-card",
+      "cruise-resume",
+      "cruise-resume-stage",
+      "cruise-resume-hint",
+      "cruise-answer",
+      "cruise-stop-error",
+    ]);
+    const answer = elements.get("cruise-answer")!;
+    const button = elements.get("cruise-resume")!;
+    const api = { acknowledge: vi.fn(), resumeCruise: vi.fn() };
+    const show = mountCruiseRecovery(
+      elements.get("cruise-resume-card")! as unknown as HTMLElement,
+      api,
+      controller,
+    );
+    const load = async (index: number) => {
+      const current = cruise("relay", "latest", "blocked", {
+        resumeVersion: 0,
+        decision: { phase: "review", index, question: "Choice " + index },
+      });
+      nextHistory(fake).resolve({ ...historyPage("relay", 0, []), current });
+      await flush();
+      show(current);
+    };
+    controller.open(false, "relay");
+    await load(0);
+    expect(answer.hidden).toBe(false);
+    expect(button.disabled).toBe(true);
+    answer.value = "🟦".repeat(400);
+    answer.oninput!();
+    expect(button.disabled).toBe(false);
+    answer.value += "a";
+    answer.oninput!();
+    expect(button.disabled).toBe(true);
+    expect(answer.ariaInvalid).toBe("true");
+    answer.value = "Keep the filters";
+    answer.oninput!();
+    controller.refreshHistory();
+    await load(0);
+    expect(answer.value).toBe("Keep the filters");
+    const confirmation = Promise.withResolvers<boolean>();
+    const confirm = vi.spyOn(sheet, "confirmAction").mockReturnValueOnce(confirmation.promise);
+    button.onclick!();
+    controller.refreshHistory();
+    await load(1);
+    confirmation.resolve(true);
+    await flush();
+    expect(api.resumeCruise).not.toHaveBeenCalled();
+    expect(answer.value).toBe("");
+    answer.value = "  Keep the keyboard shortcut.  ";
+    answer.oninput!();
+    confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
+    button.onclick!();
+    await flush();
+    expect(api.resumeCruise).not.toHaveBeenCalled();
+    expect(answer.value.trim()).toBe("Keep the keyboard shortcut.");
+    button.onclick!();
+    await flush();
+    expect(api.resumeCruise).toHaveBeenCalledExactlyOnceWith({
+      runId: "latest",
+      cancelVersion: 0,
+      answer: { index: 1, text: "Keep the keyboard shortcut." },
+    });
+    expect(answer.value).toBe("");
     controller.close();
   });
 

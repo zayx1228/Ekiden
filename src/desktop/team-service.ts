@@ -16,6 +16,7 @@ import {
   requireTeam,
   teamName,
   teamRef,
+  teamSelection,
   type AgentTeam,
   type TeamProfile,
 } from "../teams.js";
@@ -109,7 +110,8 @@ export function teamSummaries(
   // for saved members no longer installed in this workspace.
   const label = (id: string) =>
     previewLabel((specOf(adapters, id) ?? knownSpec(id))?.label ?? id, id);
-  return teams.map(({ id, revision, name, acceptance, madRun, members, mounts }) => {
+  return teams.map((team) => {
+    const { acceptance, madRun, members, mounts } = team;
     const roles = {} as TeamSummary["members"];
     for (const role of workflowRoles) {
       const { agent, model, effort, fallbacks } = members[role];
@@ -127,9 +129,7 @@ export function teamSummaries(
       }
     }
     return {
-      id,
-      revision,
-      name,
+      ...teamSelection(team),
       acceptance,
       madRun,
       members: roles,

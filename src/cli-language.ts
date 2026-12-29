@@ -4,6 +4,53 @@ import { Store } from "./store.js";
 import { preferenceFields } from "./preferences.js";
 
 const chinese: Record<string, string> = {
+  "Use a direct session without automatic planning, workers or fallback":
+    "直接使用单人会话，关闭自动规划、委派和候补",
+  "Load a feature map from JSON (requires --task and testCommands)":
+    "从 JSON 加载功能清单和依赖（需要 --task 和 testCommands）",
+  "--feature-map requires --task and configured testCommands":
+    "使用 --feature-map 需指定 --task 并配置 testCommands",
+  "Cannot read --feature-map. Use a local JSON file with unique IDs, valid dependencies and acceptance criteria.":
+    "无法加载 --feature-map。请检查本地 JSON 文件、唯一编号、依赖和验收条件。",
+  "Feature map invalid. Inspect the saved round before continuing.":
+    "功能清单无效。请先检查已保存的回合。",
+  "Features · {0}/{1} verified · {2} pending · {3} blocked":
+    "功能清单 · 已验收 {0}/{1} · 待完成 {2} · 受阻 {3}",
+  "Active feature · {0}": "正在处理 · {0}",
+  "Next eligible feature · {0}": "下一项可做 · {0}",
+  "Requires · {0}": "依赖 · {0}",
+  "Blocked by · {0}": "受阻于 · {0}",
+  "feature map complete": "功能清单全部验收",
+  "feature map blocked": "功能清单受阻",
+  "verified without edits": "无需修改，已验收",
+  verified: "已验收",
+  active: "进行中",
+  ready: "可开始",
+  waiting: "等待依赖",
+  "Stop the addressed chat attempt and replan with a new user message":
+    "中断指定的对话步骤，带着新消息重新规划",
+  "Current attempt ID from status --json": "由 status --json 获取当前尝试 ID",
+  "Check the run ID, attempt ID and message. Do not include credentials.":
+    "请核对运行 ID、尝试 ID 和消息，禁止包含凭据。",
+  "Select the project of the active orchestrated chat.": "请选择正在自动编排的会话所属项目。",
+  "Message queued. Replanning waits for a confirmed stop.":
+    "已收到消息，确认当前步骤停止后将重新规划。",
+  "Read-only planner · {0}": "只读规划者 · {0}",
+  "Plan · {0}": "计划 · {0}",
+  "Files · {0}": "文件 · {0}",
+  "Planned check · {0}": "计划验证 · {0}",
+  "Replan if · {0}": "重新规划条件 · {0}",
+  "Progress review · {0}": "进度复核 · {0}",
+  "reported by the executor": "执行者自报",
+  'Send guidance · steer {0} "MESSAGE" --attempt {1}':
+    '补充要求 · steer {0} "新消息" --attempt {1}',
+  "goal unverified": "目标尚未验证",
+  "priority unresolved": "追加任务尚未解决",
+  "User tasks still queued · {0}": "尚未开始的追加任务 · {0}",
+  "No successful read-only inspection was recorded for this feature review":
+    "本轮功能审查没有成功的只读检查记录。",
+  "Feature review lacks a numbered observation for each required criterion":
+    "功能审查缺少逐项编号的验收依据。",
   "No runs.": "暂无运行记录。",
   "No cruises.": "暂无巡航。",
   "No cruise history.": "暂无巡航历史。",
@@ -34,15 +81,228 @@ const chinese: Record<string, string> = {
   "State: ": "状态 · ",
   " · phase ": " · 阶段 ",
   "usage not reported": "未报告用量",
+  "this round usage not reported": "本轮未报告用量",
+  "this round reported {0} tokens": "本轮上报 {0} Token",
+  "Cruise usage: ": "全程用量 · ",
   " tokens": " Token",
   "CWD: ": "工作目录 · ",
   "Autopilot: round ": "巡航轮次 · ",
   " · until ": " · 截止 ",
   "Local commit: ": "本地提交 · ",
+  "Previous delivery: ": "上一轮交付 · ",
+  "Linked delivery (round {0}): ": "已关联交付（第 {0} 轮）· ",
+  "Acceptance: still pending · execution {0} · user acceptance not confirmed":
+    "验收 · 仍待核对 · 执行{0} · 尚未确认用户验收",
+  "Acceptance: unknown · execution {0} · previous criteria could not be linked reliably":
+    "验收 · 未知 · 执行{0} · 无法可靠关联上轮验收条件",
+  "Previous review · all criteria had evidence. Current round still in progress.":
+    "上轮审查 · 各项均有依据。本轮仍在进行。",
+  "Acceptance: no open criteria in the latest linked review · execution {0}":
+    "验收 · 最新已关联复核没有待核对条件 · 执行{0}",
+  "Previous open criteria (numbers follow nonempty lines of your acceptance):":
+    "上轮待核对条件（编号按你的验收条件非空行）：",
+  "manual check": "需人工核对",
+  "missing evidence": "缺少依据",
+  "unknown category": "类别未知",
+  "criterion text unavailable": "条件原文未知",
+  "commit unknown": "提交未知",
+  unknown: "未知",
+  "  - [{0}] {1} · commit {2} · {3}": "  - [{0}] {1} · 提交 {2} · {3}",
+  "  - [{0}] {1} · {2} · {3}": "  - [{0}] {1} · {2} · {3}",
+  "  - unknown condition reference · commit {0} · {1}": "  - 条件编号未知 · 提交 {0} · {1}",
+  "Previous delivery record does not match this round or starting commit; its open criteria are unknown.":
+    "上一轮交付记录与本轮或起始提交不匹配，其待核对条件未知。",
+  "Previous criteria references are invalid; their status is unknown.":
+    "上一轮验收条件引用无效，其状态未知。",
+  "Previous delivery did not carry linked acceptance notes; open criteria are unknown.":
+    "上一轮交付未携带已关联的验收说明，待核对条件未知。",
+  "Confirmed handoff · {0} · round {1} · {2} → {3}{4}":
+    "已确认交接 · {0} · 第 {1} 轮 · {2} → {3}{4}",
+  "replacement replied after failed repairs": "返修未通过，接手方已回复",
+  "replacement replied after a quota or rate limit": "额度或速率受限，接手方已回复",
+  " · at {0}": " · 时间 {0}",
+  "Handoff unconfirmed · incomplete history": "交接未确认 · 历史记录不完整",
+  "original Agent": "原 Agent",
+  "Your criteria · reviewer notes": "你的验收条件 · 审查说明",
+  "Step criteria · reviewer notes": "本轮验收条件 · 审查说明",
+  "Manual check · ": "需手动核对 · ",
+  "No itemized evidence": "未提供逐项依据",
+  "Project checks required after every edit": "每次改动后都须通过项目检查",
+  "Decision {0} needed · {1}": "等待你的第 {0} 个决定 · {1}",
+  'Continue with resume {0} --answer "{1}=your decision"':
+    '继续本轮请用 resume {0} --answer "{1}=你的决定"',
+  "Answer the pending cruise question shown by status and continue the same round":
+    "答复 status 中列出的待决问题并继续当前轮次",
+  "Check status for the current run and its question number before using --answer":
+    "使用 --answer 前请用 status 核对运行 ID、问题编号和截止时间",
+  "Use one decision of 1 to 400 characters without sensitive content":
+    "请填写 1 到 400 字的单行决定，不要包含敏感内容",
+  "Command approval: waiting for you · expires {0} · Allow or deny in the Ekiden desktop app under Live team":
+    "命令审批 · 等待你处理 · 有效截止 {0} · 请在 Ekiden 桌面端的「本轮协作」选择「允许一次」或「拒绝」",
   "Cancellation: requested": "已请求取消",
   "Stop unconfirmed: the workspace may still change. Inspect it before resume --acknowledge-unknown.":
     "尚未确认停止，工作区可能仍在变化。请先检查再运行 resume --acknowledge-unknown。",
   "Message: ": "消息 · ",
+  "Live team: ": "本轮协作 · ",
+  "{0} ({1}, {2})": "{0}（{1}，{2}）",
+  ", ": "，",
+  lead: "协调者",
+  inspect: "只读分析",
+  "can receive messages": "可接收消息",
+  "live input unsupported": "不支持即时消息",
+  "input paused": "暂停接收消息",
+  "activity unconfirmed": "活动未确认",
+  "not connected": "未连接",
+  "sending, cannot receive new messages": "正在发送，暂不接收新消息",
+  "waiting for approval": "等待审批",
+  "Decision needed: {0}": "等待你的决定 · {0}",
+  "Stop unconfirmed: the workspace may still change.": "尚未确认停止，工作区可能仍在变化。",
+  "Could not confirm the current operation stopped. ": "当前操作是否停止仍待确认。",
+  "The previous orchestrator process exited. Inspect its last attempt before resuming.":
+    "上一个协调进程已退出。请先检查最后一次尝试，再考虑恢复。",
+  "Inspect the workspace and stop any remaining processes before you consider --acknowledge-unknown.":
+    "请检查工作区，停止残留进程，确认安全后再考虑使用 --acknowledge-unknown。",
+  "Workspace changed after verification": "验证后工作区发生了变化",
+  "No runnable subtask remains": "没有可继续的子任务",
+  "The correction discarded the entire implementation": "整改丢弃了全部实现",
+  "The correction reverted to the workspace that failed review": "整改退回到了未通过审查的工作区",
+  "Verification failed after one repair for subtask {0}": "子任务 {0} 返修一次后验证仍未通过",
+  "Verification failed after the verification repair for subtask {0}":
+    "子任务 {0} 针对验证问题返修后仍未通过",
+  "Verification failed after exhausting the configured repair candidates":
+    "已用尽配置的返修候选，验证仍未通过",
+  "Review evidence check failed": "审查要求的补充验证未通过",
+  "Verification failed after the workspace changed": "工作区变化后验证未通过",
+  "Uncommitted changes preserved. Inspect the workspace before restarting.":
+    "已保留未提交的改动。请先检查工作区再重新启动。",
+  "The read-only review changed the workspace. Inspect the changes before continuing.":
+    "只读审查改动了工作区。请先检查改动再继续。",
+  "Round {0} failed: {1}": "第 {0} 轮失败 · {1}",
+  "Cruise · {0} · {1} ({2})": "巡航 · {0} · {1}（{2}）",
+  "No independently verifiable improvement was found.": "未找到可独立验证的改进。",
+  "Review passed without a workspace change.": "审查通过，工作区没有改动。",
+  "Run timed out": "本轮执行超时",
+  "Round timer · about {0}s remaining across all stages": "本轮约剩 {0} 秒，所有阶段共用",
+  "Round timer elapsed · waiting for an update": "本轮计时已到，等待状态更新",
+  "Cruise deadline reached before first plan": "到达截止时间，尚未开始首次规划",
+  "Cruise deadline reached before setup": "到达截止时间，尚未完成工作树准备",
+  "Review returned no standalone PASS or BLOCK verdict":
+    "审查没有给出独立一行的 PASS 或 BLOCK 结论",
+  "Inspect the preserved work, then run resume {0} to retry review.":
+    "请检查保留的改动，再运行 resume {0} 重新审查。",
+  "The cruise window has closed. Inspect the preserved work. No new rounds can start.":
+    "巡航时限已过，无法再开始新轮次。请检查保留的改动。",
+  "Review reported a blocking issue": "审查报告了阻塞问题",
+  "No changes after blocking review": "审查阻塞后没有改动",
+  "No changes after failed verification": "验证失败后没有改动",
+  "Stop reason: ": "停止原因 · ",
+  "Next step: ": "下一步 · ",
+  "Verification: not run · no task was selected in this round": "验证 · 未执行 · 本轮未选中任务",
+  "Empty plan · no independently verifiable improvement was found; no verification ran in this round.":
+    "空计划 · 本轮未找到可独立验证的改进，未执行验证。",
+  "Read-only recheck · the review passed without a workspace change; no new commit was created.":
+    "只读复核 · 审查通过且工作区没有改动，未产生新提交。",
+  "No-change round · this round ended without creating a new commit.":
+    "无改动轮次 · 本轮结束，没有产生新提交。",
+  "Open acceptance criteria remain; user acceptance is not confirmed.":
+    "仍有验收条件待核对，尚未确认用户验收。",
+  "Earlier acceptance criteria could not be linked reliably.": "上轮验收条件无法可靠关联。",
+  "The cruise stopped early; no need to wait.": "巡航已提前停止，无需等待。",
+  'To continue, start a new cruise with autopilot --cwd <path> --for 1h --task "<goal>" (add --acceptance if needed).':
+    '如需继续，请重新运行 autopilot --cwd <path> --for 1h --task "<goal>" 开始新巡航（如需验收条件可补充 --acceptance）。',
+  "Check the newest round of this cruise for its current state.":
+    "请查看该巡航最新一轮的当前状态。",
+  "This cruise is still active; check the newest round instead of starting another.":
+    "巡航仍在进行，请查看最新一轮，不要重复启动。",
+  "Cancelled · the cruise stopped before completing.": "已取消 · 巡航未完成就停止了。",
+  "Cancellation requested · the stop is not confirmed yet.": "已请求取消 · 尚未确认停止。",
+  "Wait for the cruise to stop and inspect the workspace before starting another.":
+    "请等待巡航停止并检查工作区，再决定是否重新开始。",
+  "Deadline reached · no new rounds can start.": "已到截止时间 · 不会再开始新轮次。",
+  "Round timed out · the active round exceeded its time limit.":
+    "本轮超时 · 当前轮超过了单轮时限。",
+  "Waiting for your decision · the response window has closed.": "等待你的决定 · 答复期限已过。",
+  "Verification failed · this round did not produce an accepted result.":
+    "验证失败 · 本轮未产出可接受的结果。",
+  "Review blocked · this round was not approved.": "审查未通过 · 本轮未获批准。",
+  "Round failed · see the message above.": "本轮失败 · 请查看上方消息。",
+  "Round blocked · see the message above.": "本轮已阻塞 · 请查看上方消息。",
+  "Round limit reached · no further rounds will start.": "已达轮数上限 · 不会再开始后续轮次。",
+  "The reviewed version could not be confirmed.": "无法确认本次复核所对应的版本。",
+  "Queued notes remain. Check the newest round.": "还有排队中的待办，请查看最新一轮。",
+  "Run status {0} to check acceptance criteria.": "运行 status {0} 查看验收条件。",
+  "Review the open criteria shown above before accepting.":
+    "请先核对上方列出的待办，再决定是否验收。",
+  "Check the earlier round before accepting.": "请先核对上一轮的验收情况。",
+  "Inspect preserved work.": "请检查保留的工作。",
+  "Inspect the preserved result.": "请检查保留的成果。",
+  "Inspect the preserved result; the original deadline is not extended.":
+    "请检查保留的成果，原截止时间不会延长。",
+  "Inspect the last attempt and workspace before you run resume {0}.":
+    "请先核对上次尝试和工作区，确认后可运行 resume {0}。",
+  "Review the question and preserved work.": "请检查提出的问题和保留的工作。",
+  "Inspect the failed checks and preserved workspace.": "请查看失败的检查和保留的工作区。",
+  "Inspect the review and preserved workspace.": "请查看审查意见和保留的工作区。",
+  "Check the workspace and address the cause before continuing.":
+    "请先检查工作区，解决问题后再继续。",
+  "Round {0}": "第 {0} 轮",
+  "checks failed": "检查未通过",
+  "repair failed": "返修失败",
+  "Repair failed · the last edit did not produce a valid correction.":
+    "返修失败 · 最后一次修改没有留下有效的修复。",
+  "Inspect the last repair and the workspace before deciding what to keep.":
+    "请先核对最后一次返修和工作区，再决定保留哪些改动。",
+  "preserved worktree · {0}": "保留的工作树 · {0}",
+  "Local commits": "本地提交",
+  "Incomplete history. Earlier delivery and acceptance are unknown. See status --cruise-history {0}.":
+    "轮次记录不完整，先前的交付和验收未知。请查看 status --cruise-history {0}。",
+  "Review the available history before accepting.": "请先核对现有记录，再决定是否验收。",
+  "no acceptance criteria specified": "未指定验收条件",
+  "Acceptance pending": "验收 · 仍有条件待核对",
+  "Acceptance unknown · check the original records": "验收 · 未知，请查看原始记录",
+  "Acceptance · no open criteria in the linked reviews. Final acceptance is yours.":
+    "验收 · 已关联的复核没有待核对条件，最终由你验收。",
+  "Not delivered": "未交付",
+  "Inspect the last round with status {0}.": "用 status {0} 核对最后一轮。",
+  "1 round": "1 轮",
+  "{0} rounds": "{0} 轮",
+  "Through this round": "截至本轮",
+  "{0} skipped": "跳过 {0} 项",
+  "1 local commit": "1 次本地提交",
+  "{0} local commits": "{0} 次本地提交",
+  "Inspect the undelivered work above before starting another cruise.":
+    "先用上方的 status 命令检查未交付的工作，再决定是否继续。",
+  "Review the open criteria above before accepting.": "验收前请核对上方的条件。",
+  "Inspect the listed commits before accepting.": "请检查上方的本地提交，再决定是否验收。",
+  "preserved worktree": "工作树已保留",
+  permission: "权限不足",
+  configuration: "配置有误",
+  quota: "额度不足",
+  rate_limit: "触发速率限制",
+  timeout: "超时",
+  transport: "连接异常",
+  auth: "登录异常",
+  session: "会话异常",
+  session_missing: "会话丢失",
+  "no work": "无新任务",
+  deadline: "已到截止时间",
+  maxRounds: "已达轮数上限",
+  "needs input": "等待你的决定",
+  "review blocked": "审查未通过",
+  "review could not inspect files": "审查者无法核对文件",
+  "The reviewer could not inspect the required files.": "审查者无法核对所需文件。",
+  "Check the preserved work and choose a reviewer with read access.":
+    "请核对保留的现场，选择能只读查看文件的审查者。",
+  "workspace changed": "工作区有未提交改动",
+  "round ended": "本轮已结束",
+  "round not resumable": "本轮无法继续",
+  "stop unconfirmed": "尚未确认停止",
+  "decision changed": "决定已变化",
+  "already running": "仍在运行",
+  "worktree setup": "工作树准备",
+  "worktree setup failed": "工作树准备失败",
+  "3 consecutive failures": "连续失败 3 次",
+  "Stopped after {0} · {1} ({2})": "已停止 · {0} · {1}（{2}）",
   "Agent: ": "Agent · ",
   "Route: ": "路由 · ",
   "fallback from ": "接手自 ",
@@ -58,6 +318,8 @@ const chinese: Record<string, string> = {
   " · shortened": " · 已缩短",
   "Verification: ": "验证 · ",
   "Executor: ": "执行者 · ",
+  "Previous executor: ": "上次执行者 · ",
+  "Previous verification: ": "上次验证 · ",
   "Active subtask: ": "当前子任务 · ",
   "Subtasks:": "子任务",
   "Attempts:": "尝试记录",
@@ -97,8 +359,8 @@ const chinese: Record<string, string> = {
   "reported tokens ": "已报告 Token 数 ",
   "no tokens reported": "未报告用量",
   "Override the local SQLite and logs directory": "指定 SQLite 数据库和日志所在目录",
-  "Send a message to the coding agent, with optional cross-agent delegation":
-    "向 Agent 发送消息，可按需委派给其他 Agent",
+  "Ask a question or give a task. Chat starts with a read-only planner":
+    "提问或交代任务，默认先由规划者只读检查",
   "Message to the agent": "发给 Agent 的消息",
   "Project location": "项目位置",
   "Read explicit project configuration JSON": "读取指定的项目配置 JSON",
@@ -117,8 +379,18 @@ const chinese: Record<string, string> = {
   "--fork is available in agent mode": "--fork 只适用于 agent 模式",
   "Task is empty": "任务不能为空",
   "Run ": "运行 ",
-  "Plan and implement changes in a clean Git project, with agent-directed checks, review and local commits":
-    "在干净的 Git 项目中规划和实施改动，由 Agent 决定检查方式，审查通过后本地提交",
+  "Let agents plan, implement, check and review one change per round, then commit locally":
+    "让 Agent 逐轮规划、实施、检查和审查，每轮通过后在本地提交",
+  "Goal and constraints for this cruise, shared across all rounds":
+    "这趟巡航的目标和约束，贯穿每一轮",
+  "Acceptance criteria shared by every role": "所有角色都要核对的验收条件",
+  "Run in a separate worktree at committed HEAD and leave the original checkout untouched":
+    "从最新提交创建独立工作树，保留原工作区",
+  "Require configured testCommands to pass before every local commit":
+    "每轮必须通过已配置的 testCommands 才能本地提交",
+  "--task needs a goal of 1 to 4000 characters": "--task 需要 1 到 4000 字的巡航目标",
+  "--acceptance needs 1 to 800 characters without secrets":
+    "--acceptance 需要 1 到 800 字的验收条件，请勿填入密钥",
   "Time to start new rounds, e.g. 5h, 24h, 90m or 60s":
     "允许开始新轮次的时长，如 5h、24h、90m 或 60s",
   "Stop after this many rounds": "达到指定轮数后停止",
@@ -126,6 +398,8 @@ const chinese: Record<string, string> = {
     "仅本次巡航使用的审查者，可运行 doctor 查看 ID",
   "Standby reviewer if the review stops on quota or rate limiting":
     "审查因额度或限流停止时接手的备用审查者",
+  "Condense progress and disable interactive command approvals. Keep permissions and checks unchanged":
+    "无人值守，精简进度输出，关闭交互式命令申请，权限和项目检查保持不变",
   "Coordinate live during implementation (extra agent calls, approvals in desktop)":
     "执行时启用实时协作，会增加 Agent 调用，命令请在桌面端审批",
   "Retry transient failures, restore lost sessions, relay to role candidates and repair failed checks":
@@ -334,6 +608,10 @@ export function cliText(message: string, ...values: unknown[]) {
   return values.length
     ? label.replace(/\{(\d+)\}/gu, (_, index: string) => String(values[Number(index)]))
     : label;
+}
+
+export function activeCliLanguage() {
+  return active ? locale : undefined;
 }
 
 /** Help is built before Commander runs actions. Only inspect language and state

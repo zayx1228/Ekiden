@@ -49,6 +49,12 @@ pnpm start run --config examples/agent.json --cwd ../my-project --agent local-cu
 
 `--solo` pins the test to one agent without delegation or fallback. For a handoff test use a fresh chat, switch agents and verify that the second agent receives the agreed task and constraints. A session ID belongs to its original provider. On a branch, verify that turns after the branch point are absent. Test a refusal and a disconnect before enabling retries. The previous writer must be confirmed stopped.
 
+A project chat planner must enforce `readOnlyPlanning` before the first model request. Only a native implementation can advertise this capability. ACP configuration cannot grant it. Call `assertPlanningRequest` before spawning, isolate the probe as well as the turn, and verify the effective tool set before submitting input. Never attach an existing session, approval channel, delegation or extra tools. Fail closed if the CLI cannot confirm isolation. A role called “plan” alone provides no protection.
+
+Emit `{ type: "progress", text: "…", inspection: true }` only for a successful isolated project inspection matched to the active request. Do not attach file contents or paths. Failures, cancellation and unrelated or duplicate receipts do not qualify. See [adapter tests](../tests/planning-adapters.test.ts).
+
+After the native handshake and quota checks, call `assertSubmission(request.beforeSubmit, signal)` when the hook is present. The host can withdraw the turn if the user intervened or the checkout changed. Keep cancellation distinct from native steering. Managed chat stops the current attempt and waits for a confirmed exit before another planning pass.
+
 For a native adapter, declare `delegate` only when it can host the supplied tools. Declare `steer` only when a new message can reach a specific running turn without starting another one. Call `request.channel?.connect` after confirming the turn ID, acknowledge delivery and disconnect on every exit. Use `post` for explicit reports and questions. Keep logs, tool output and command approvals separate. An adapter without a live channel can still return its result normally. See the [message tests](../tests/delegation.test.ts) and [approval tests](../tests/delegated-approval.test.ts).
 
 ## 4. Decide what belongs upstream

@@ -1,46 +1,13 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile, lstat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { reviewTarget, reviewVerdict } from "../autopilot-round.js";
+import { certified } from "../cruise-receipt.js";
+export { certified };
 import { t } from "../i18n.js";
 import { windowsPathAlias } from "../project-files.js";
-import { rulesSatisfied } from "../protections.js";
-import type { RunView } from "../run.js";
 import type { Store } from "../store.js";
 import { gitResult } from "../worktree.js";
 import { workspaceKey } from "../workspace.js";
-import type { Delivery, DeliveryWindow } from "./contracts.js";
-
-export function certified(run: RunView): Delivery | undefined {
-  const round = run.autopilot;
-  const receipt = round?.delivery;
-  const target = reviewTarget(run);
-  if (
-    !receipt ||
-    !rulesSatisfied(run) ||
-    !round?.id ||
-    !round.commit ||
-    run.status !== "succeeded" ||
-    !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(round.commit) ||
-    !Number.isSafeInteger(receipt.at) ||
-    !Number.isSafeInteger(round.deadline) ||
-    !target ||
-    target !== run.checkpoint?.fingerprint ||
-    target !== round.reviewedFingerprint ||
-    target !== run.subtasks?.[0]?.implemented ||
-    reviewVerdict(run.review) !== "PASS" ||
-    (run.verification !== "agent" && run.verification !== "passed")
-  )
-    return;
-  return {
-    runId: run.id,
-    round: round.round,
-    commit: round.commit,
-    at: receipt.at,
-    retained: receipt.retained,
-    checks: run.verification,
-    late: receipt.at > round.deadline,
-  };
-}
+import type { DeliveryWindow } from "./contracts.js";
 
 export function deliveryWindow(store: Store, root: string, cruiseId: string) {
   const result: DeliveryWindow = {};

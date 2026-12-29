@@ -4,14 +4,14 @@
 
 ## Choose a way to work
 
-Write the goal once in a project chat. Switching modes keeps the draft. A reminder on the project home screen takes you back to an approval, a paused task or a result waiting for review. Opening a reminder never starts work.
+Choose a mode above the composer. Switching modes keeps the draft. **Use in cruise** opens the setup form for review before starting. A reminder on the project home screen takes you back to an approval, a paused task or a result waiting for review. Opening a reminder never starts work.
 
 | Mode | When to use it |
 | --- | --- |
-| **Chat & edit** | Ask follow-up questions or make changes. The primary can delegate when allowed. |
-| **Discuss** | Ask for a read-only analysis or plan. |
+| **Chat** | Start with a read-only answer or plan. An executor makes changes and returns blockers to the planner. |
+| **Read-only** | Ask for a read-only analysis or plan. |
 | **One task** | Plan a change, implement it, run configured checks and get an independent review. Ekiden then stops without committing. |
-| **[Autopilot](./autopilot.md)** | Work through a goal for a set time, with a local commit for each eligible reviewed change. |
+| **[Use in cruise](./autopilot.md)** | Work through a goal for a set time, with a local commit for each eligible reviewed change. |
 
 **One task** sends the current draft. To continue from the last answer, choose **Use previous plan**. Expand the plan to edit it or remove it while keeping your own notes. A hidden reference stays out of chat messages.
 
@@ -30,7 +30,7 @@ After a passing review, **Accept result** checks that the workspace still matche
 | What do you want to change? | Choose |
 | --- | --- |
 | Who answers next | [Switch agents](#switch-agents) in the same chat. |
-| Who helps with the current request | [Delegate part of the work](#work-together-in-one-reply). |
+| How the current request proceeds | [Check the plan or send a correction](#work-together-in-one-reply). |
 | Where the conversation continues | [Branch from an earlier reply](./branching.md). Both versions stay available. |
 | What the next agent receives | [Review the handoff](#control-the-handoff) and edit the excerpt. |
 | The files an agent can edit independently | [Use a separate worktree](./worktrees.md). |
@@ -38,14 +38,16 @@ After a passing review, **Accept result** checks that the workspace still matche
 
 ## Use a suggested follow-up
 
+Follow-up suggestions are available for native replies such as Solo chat. Managed planning, execution and progress reviews skip suggestions and any separate sampling call.
+
 After a successful reply, a useful next question may appear in faint text in the empty composer. Press `Tab` or click the Tab hint to fill a draft. Edit it and send it yourself. Press `Esc` or start typing to dismiss it. Switching agents in the same chat preserves the preview. A new branch starts without it. Existing drafts take priority.
 
-Open **Settings → General → Follow-up suggestions**. **With the reply** asks for an optional line in the same response. **Off** stops asking for suggestions. **Codex sampling** requests a separate suggestion from the same Codex conversation and can use additional quota. Unsupported Codex versions, unavailable quota or a timeout can leave the composer empty. Other agents keep using the original reply. These options apply to chat only.
+Open **Settings → General → Follow-up suggestions**. **With the reply** asks for an optional line in the same response. **Off** stops asking for suggestions. **Codex (extra usage)** requests a separate suggestion from the same Codex conversation and can use additional quota. Unsupported Codex versions, unavailable quota or a timeout can leave the composer empty. Other agents keep using the original reply. These options apply to chat only.
 
 ## Switch agents
 
 1. Ask your first question. When the reply finishes, stay in the chat and open **Primary agent** under the composer.
-2. Choose an agent for the next message or use **Auto team** and [set your role preferences](./agents.md). For a specific model, open **Model and reasoning** in the routing menu and choose **Apply to chat**.
+2. Choose an agent for the next message or use **Auto-select** and [set your role preferences](./agents.md). For a specific model, open **Plan first → Model settings** and choose **Apply to chat**.
 3. Send the follow-up and expand its routing record. Switch back the same way. If you have both agents installed, try these messages on a project with a Markdown table of contents.
 
 | Agent | Message |
@@ -54,7 +56,7 @@ Open **Settings → General → Follow-up suggestions**. **With the reply** asks
 | OpenCode · DeepSeek | Implement that fix and add a test for a heading containing only spaces. |
 | Codex | Review the changes against the original issue. What did we miss? |
 
-Expand the routing record to check the agent, model, quota at dispatch, reported usage including cache reads, and excerpts from delegated work. The transfer label tells you what was sent.
+Expand the routing record to check the planner, executor, model, quota and reported usage including cache reads. If your chosen agent cannot restrict its planning tools, only configured backups can take that role. Without an eligible planner, the turn stops.
 
 | Transfer | What the agent receives |
 | --- | --- |
@@ -69,18 +71,33 @@ A [branch](./branching.md) starts with the available history through the selecte
 
 ## Work together in one reply
 
-In **Chat & edit**, choose **Auto team** or select an agent and allow delegation. With a primary that supports delegation and an available worker, try “Delegate the fix for empty headings and its tests. Check the links yourself and review the diff before replying.”
+**Chat** defaults to **Plan first**. Each message starts with a read-only planner. Install a version of Codex or OpenCode that supports tool isolation. Even when one agent fills both roles, planning always starts in a separate session with no write, terminal or delegation tools.
 
-The arrow between agent names shows a change of primary between replies. Within one reply, expand each delegated task to see progress and messages marked **Coordinator guidance** or **Worker report**.
+| Your message | What happens |
+| --- | --- |
+| Why do old results reappear when I clear search? | The planner inspects the code, answers and ends the turn. |
+| Change the placeholder to “Search projects”. | A short plan goes straight to the executor. |
+| Refactor search state, fix the race and add a regression test. | Expand **Implementation plan** for steps, files, planned checks and triggers for replanning. The executor works within existing tool permissions. |
 
-- The worker starts a separate session with its assignment, applicable constraints and acceptance criteria. Ekiden does not automatically forward the full chat, private attachments or other workers' reports. The agents share the checkout, so each can see changes to files.
-- The coordinator can keep inspecting while the worker edits. Only one agent can write at a time. For independent edits in parallel, use [separate worktrees](./worktrees.md).
-- Where supported, agents exchange updates while working. Otherwise the primary can review the result after the worker finishes.
-- The primary can start up to three jobs per turn, counting each resumed job as another start. Workers cannot delegate further. Worker calls and follow-up reviews can consume quota. In **Team**, choose **Pick one** to let Ekiden select one agent per turn. With a named primary, choose **Only this agent** to prevent delegation and provider switches.
+![A scripted agent follows an expanded plan as the user drafts a keyboard requirement](../assets/chat-planning-en.png)
+
+After building from source, try [`pnpm example:chat`](../../examples/README.md#run-an-example-offline) for a live correction and a revised plan offline.
+
+Before a full plan or a new handoff after execution, Ekiden checks that this planner made a successful read, directory listing or search. A log line or an earlier attempt cannot supply that record. An empty directory or a search with no matches still counts as an inspection.
+
+One chat carries the relevant history, request and plan across roles. Only a compatible execution session can resume. Each workspace has one writer. Planning, execution and progress reviews each use provider quota. Use [separate worktrees](./worktrees.md) for independent changes in parallel.
 
 ### Guide work in progress
 
-When **Additional requests** appears, select a connected agent and send a short instruction. In chat, the primary and eligible workers can receive messages. In **One task**, only the implementer can receive them during implementation or repair. Check the receipt. Messages target one attempt and grant no permissions. If the recipient changes, you can copy or remove the unsent draft. Put lasting constraints in the original request.
+When **Send and replan** appears, type a correction such as “Keep arrow navigation and preserve the search API.” Your message stays in the turn. Pending command approvals expire. After a confirmed stop, the planner receives the observed edits, progress and outstanding checks. If the interruption left no complete report, it must inspect the checkout first. You can draft during transitions. An unconfirmed stop prevents another writer from starting in that workspace.
+
+A blocker, interface mismatch, failed verification or an edit outside the planned file list brings work back to the planner. Plans longer than three steps are divided into passes of up to three steps. Each revision allows up to two automatic returns for problems and three progress reviews. At the limit, inspect the files and activity before continuing. If an essential decision is missing, answer the planner's question to continue.
+
+If you need time, say “Stop working. Wait for my confirmation.” After an intervening explanation, say “Continue the original task” to pick up outstanding checks. “Keep explaining” stays in the discussion. A no-delegation restriction follows the interrupted work.
+
+**Check the outcome.** Chat labels checks reported by the executor. To request an exact check, write “Run `pnpm test`”. A different passing command leaves the request unverified. Inspect the files and results if an expected edit or required check is missing. Choose **One task** or [Autopilot](./autopilot.md) for project commands run by Ekiden and independent review.
+
+**Solo** goes directly to one native agent, skipping automatic planning and cross-agent fallback. Use **Read-only** for enforced read-only access. Custom handoffs and Quick tasks have separate access rules. **Additional requests** in **One task** reach only the active implementer and grant no command permissions.
 
 ## Control the handoff
 
@@ -103,7 +120,7 @@ Press `Ctrl+K` (`⌘K` on Mac) or select **Search**. Use ↑ and ↓ to choose a
 | Chat | Project names and conversation titles, including archived chats. |
 | Text | Type a phrase to find questions and replies in the current project's 300 most recent eligible turns. Select one of the 40 newest matches to jump to the question or reply. The search runs locally and skips archived chats, removed worktrees, drafts and tool logs. A shared prefix appears under its original chat. |
 | Tasks | See approvals, uncertain stops, deliveries awaiting acceptance and running work across projects. The title bar prioritizes urgent requests. Select a reminder to open its project or the task list. Opening a task never grants permission or starts another run. |
-| Actions | Find files, source control, models, teams, skills or a settings page. `Ctrl+Shift+P` (`⇧⌘P` on Mac) opens Actions directly. |
+| Actions | Create or open a project. Find files, source control, models or a settings page. `Ctrl+Shift+P` (`⇧⌘P` on Mac) opens Actions directly. |
 
 The top arrows move between chats in a window. `Ctrl+B` toggles the sidebar. Pinned chats appear above the projects. **Recent chats** works across projects.
 
@@ -116,8 +133,8 @@ While a reply streams you can switch chats, stop the turn or type the next draft
 ## Permissions and interruptions
 
 - **Review a command.** An orange dot indicates an approval request. Check the agent, full command and working directory. Choose **Allow once** or **Deny**. It expires after two minutes, cancellation or window close. One-click approvals are limited to supported commands in writable desktop turns. Refusal preserves any final reply and prevents retries through other agents.
-- **Approval scope.** A supported primary or worker can request one-time approval in a writable chat. The implementer in **One task** can also ask during implementation or repair. In [live cruises](./autopilot.md#live-collaboration), respond in cruise history. Read-only roles receive no command approval from this control. Configured project checks follow their own approval rules.
-- **Stop a turn.** Select **Stop response** in that chat. Check its status and the files that already changed. Closing a project window requests cancellation of its foreground chats. [Stop a cruise](./autopilot.md#mad-run-and-recovery) separately.
+- **Approval scope.** A supported executor or direct agent can request one-time approval in a writable chat. The implementer in **One task** can also ask during implementation or repair. In [live cruises](./autopilot.md#live-collaboration), respond in cruise history. Read-only roles receive no command approval from this control. Configured project checks follow their own approval rules.
+- **Stop a turn.** Select **Stop response** in that chat. Check its status and the files that already changed. Closing a project window requests cancellation of its foreground chats. [Stop a cruise](./autopilot.md#auto-recovery-and-interruptions) separately.
 - **Recover a paused task.** If the stop is uncertain, check the actual agent processes, workspace and logs first. Use **Confirm stopped** only once no writer remains. For a paused workflow, choose **Resume task** when offered. Terminal commands need fresh approval. To try another approach and keep the option to resume a paused One task run, choose **New draft**. Sending a new message in the same chat supersedes the checkpoint.
 
 [Choose models and roles](./agents.md) · [Manage skills](./skills.md) · [Troubleshoot a stopped task](./troubleshooting.md)

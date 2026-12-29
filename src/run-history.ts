@@ -1,3 +1,4 @@
+import { chatRequest } from "./chat-orchestration.js";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { AgentId } from "./adapters/types.js";
@@ -336,7 +337,8 @@ export function lastPrimary(db: DatabaseSync, run: Run, agent: AgentId): Run | u
         AND COALESCE(json_extract(r.data, '$.conversation.id'), r.id) = ?
         AND r.id <> ? AND (? IS NULL OR r.rowid > (SELECT rowid FROM runs WHERE id = ?)) AND EXISTS (
           SELECT 1 FROM attempts a WHERE a.run_id = r.id
-          AND json_extract(a.data, '$.phase') = 'agent' AND json_extract(a.data, '$.agent') = ?
+          AND json_extract(a.data, '$.phase') = ? AND json_extract(a.data, '$.agent') = ?
+          AND (json_extract(r.data,'$.orchestration') IS NOT NULL) = ?
           AND json_extract(a.data, '$.beforeTurn') IS NOT 1
         )
       ORDER BY r.rowid DESC LIMIT 1
@@ -348,7 +350,9 @@ export function lastPrimary(db: DatabaseSync, run: Run, agent: AgentId): Run | u
       run.id,
       run.conversation.historyAfter ?? null,
       run.conversation.historyAfter ?? null,
+      run.orchestration ? "implement" : "agent",
       agent,
+      run.orchestration ? 1 : 0,
     );
   return row ? readStoredRun(String(row.data)) : undefined;
 }
@@ -392,7 +396,7 @@ export function transferHistory(db: DatabaseSync, run: Run, after?: string) {
       agent: item.activeAgent,
       request: item.options?.handoff?.body
         ? item.options.handoff.body + "\n" + item.request
-        : item.request,
+        : chatRequest(item),
       status: item.status,
       result:
         item.options.intent === "deliver"
@@ -481,13 +485,25 @@ export function* cruisePage(
   }
 }
 
+/** The latest round already carries the cumulative skipped list. Count that
+ * saved fact without summing older rounds or inferring isolation. */
+export function skippedTasks(run: RunView): number | undefined {
+  const skipped = run.autopilot?.skipped;
+  const count = Array.isArray(skipped) ? skipped.length : 0;
+  return count > 0 ? count : undefined;
+}
+
+export function cruiseCommits(cruise: AutopilotRunSeed) {
+  const previous = typeof cruise.commits === "number" ? cruise.commits : 0;
+  return previous + (cruise.commit ? 1 : 0);
+}
+
 export function cruiseListing(run: CruiseRun, includeWorkspace = false): CruiseListing {
   const cruise = run.autopilot;
   const deadline =
     typeof cruise.deadline === "number" && Number.isFinite(new Date(cruise.deadline).getTime())
       ? new Date(cruise.deadline).toISOString()
       : undefined;
-  const commits = typeof cruise.commits === "number" ? cruise.commits : 0;
   const cwd =
     typeof run.cwd === "string" && run.cwd.trim() !== "" && !run.cwd.includes("\0")
       ? run.cwd
@@ -501,7 +517,7 @@ export function cruiseListing(run: CruiseRun, includeWorkspace = false): CruiseL
     ...(typeof cruise.completedRounds === "number" && {
       completedRounds: cruise.completedRounds,
     }),
-    commits: commits + (cruise.commit ? 1 : 0),
+    commits: cruiseCommits(cruise),
     ...(deadline !== undefined && { deadline }),
     ...(includeWorkspace && cwd !== undefined && { cwd }),
     cancelRequested: Boolean(run.cancelRequested),

@@ -68,6 +68,8 @@ export interface SettleSubmittedDraft {
   persisted: () => string;
   submitted: string;
   local: string;
+  /** A live message does not start a run, so it must retire its own draft. */
+  clearSubmitted?: boolean;
   wait: (root: string, id: string) => Promise<void>;
   save: SaveDraft;
 }
@@ -79,10 +81,10 @@ export async function settleSubmittedDraft(
 ): Promise<{ edited: boolean }> {
   const edited = input.local !== input.submitted;
   await input.wait(input.projectRoot, input.origin);
-  if (edited)
-    await input.save(input.projectRoot, input.key, input.local, {
+  if (edited || input.clearSubmitted)
+    await input.save(input.projectRoot, input.key, edited ? input.local : "", {
       origin: input.origin,
-      expected: input.persisted(),
+      expected: edited ? input.persisted() : input.submitted,
     });
   return { edited };
 }

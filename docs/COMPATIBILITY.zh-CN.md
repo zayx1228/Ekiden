@@ -14,9 +14,15 @@
 
 源码构建使用 Node.js 24 LTS、pnpm 和 Git。桌面发行包已包含 Electron。目前没有单独的 Windows ARM 或 Intel Mac 发行包。参阅[安装说明](./guide/quickstart.zh-CN.md)和[检查流程](../.github/workflows/check.yml)。
 
+## macOS 只读规划实测
+
+2026-12-29 在 macOS 26.5.1 arm64、Node.js 24.24.0 上运行本机 Codex CLI `0.180.0-alpha.5.1` 和 OpenCode `2.6.4`，模型响应由本地回环服务按脚本提供。两个规划者的工具列表都排除了写入和命令执行。跨工具对话与两项巡航实际读写了文件，跑过项目检查、退回复修、再审和本地 Git 提交。验证范围限于协议和工具行为，不能据此判断线上模型质量、账号可用性或长时间无人值守的稳定性。
+
+OpenCode 在可写模式下还列出了移除工作树的工具，实测没有调用该工具。授予工作区写入前请核对原生策略。只需查看时选择「只读讨论」，要改文件时可用独立工作树隔离。自定义 ACP 命令不能担任自动编排对话的只读规划者。
+
 ## 实测版本与限制
 
-2026-12-28 在 Apple 芯片 Mac 上实测了 Codex CLI 0.180.0-alpha.5.1 和 OpenCode 2.6.4 的协作。前者规划和审查，后者实施，覆盖[单项验收](./guide/chats.zh-CN.md#验收单项任务)、单次命令授权和[巡航中断恢复](./guide/autopilot.zh-CN.md#疯跑模式与恢复)。其他 Agent 的可用功能取决于适配器。
+2026-12-28 在 Apple 芯片 Mac 上实测了 Codex CLI 0.180.0-alpha.5.1 和 OpenCode 2.6.4 的协作。前者规划和审查，后者实施，覆盖[单项验收](./guide/chats.zh-CN.md#验收单项任务)、单次命令授权和[巡航中断恢复](./guide/autopilot.zh-CN.md#自动恢复与中断)。其他 Agent 的可用功能取决于适配器。
 
 下表列出截至 2026-12-23 在 Windows 上记录的版本。各服务商支持的最低版本和最新版本请查阅各自的文档。
 
@@ -41,7 +47,7 @@
 
 复用会话还取决于上一轮是否成功、账号、工作区、权限、团队、技能和服务端支持。[从回复分支](./guide/branching.zh-CN.md)时会新建服务端会话。
 
-随回复生成建议需要 Agent 遵循可选的输出格式。[Codex 独立采样](./guide/chats.zh-CN.md#使用下一句建议)需要 CLI 支持 `thread/sample`，且可确认有剩余额度。独立采样默认关闭。
+随回复生成建议需要 Agent 遵循可选的输出格式。[Codex 采样（额外用量）](./guide/chats.zh-CN.md#使用下一句建议)需要 CLI 支持 `thread/sample`，且可确认有剩余额度。独立采样默认关闭。
 
 ## Agent Client Protocol 接入
 

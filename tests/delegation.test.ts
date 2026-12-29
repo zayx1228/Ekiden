@@ -8,7 +8,8 @@ import {
   type AgentAdapter,
   type RunRequest,
 } from "../src/adapters/types.js";
-import { agentTurn, createAgentTurn } from "../src/agent.js";
+import { agentTurn } from "../src/agent.js";
+import { createNativeTurn } from "./helpers/native-turn.js";
 import { declaredSpec } from "../src/agents/registry.js";
 import { configSchema } from "../src/config.js";
 import { readSkill } from "../src/skill-files.js";
@@ -55,7 +56,7 @@ function setup() {
     fallback: ["dev"],
   });
   const start = (task = "重构跨模块缓存。保留现有 API。主会话备注 violet。") => {
-    const run = createAgentTurn(adapters, store, { cwd, root: cwd }, task, config);
+    const run = createNativeTurn(adapters, store, { cwd, root: cwd }, task, config);
     return agentTurn(
       run,
       store,
@@ -66,12 +67,14 @@ function setup() {
       "private attachment",
     );
   };
-  return { lead, dev, reader, start, store, cwd, config };
+  return { lead, dev, reader, start, store, cwd, config, adapters, adapter };
 }
 const call = (req: RunRequest, name: string, input: unknown) =>
   req.tools!.find((t) => t.spec.name === name)!.invoke(input);
 const assign = (req: RunRequest, task = "实现缓存") =>
   call(req, "delegate_agent", { agent: "dev", role: "implement", task });
+const warnings = (store: Store) =>
+  store.logs(store.recent()[0]!.id, undefined, undefined, undefined, ["warning"]);
 const status = async (req: RunRequest, id = "job-1") =>
   JSON.parse((await call(req, "get_agent_status", { id })).text) as unknown;
 
@@ -203,6 +206,9 @@ it.each(["disconnect", "turn end"])(
     };
     expect(await f.start()).toMatchObject({ status: "succeeded", answer: "reviewed" });
     expect(turns).toBe(2);
+    const record = warnings(f.store);
+    expect(record.match(/job-1 · Delivery to coordinator unconfirmed/g)).toHaveLength(1);
+    expect(record).not.toContain("first result");
     expect(reports).toEqual([
       expect.stringContaining("first result"),
       expect.stringContaining("fresh result"),
@@ -210,37 +216,46 @@ it.each(["disconnect", "turn end"])(
   },
 );
 
-it("delivers new guidance after a worker reconnects without replaying unacknowledged input", async () => {
-  const f = setup();
-  const online = Promise.withResolvers<NonNullable<RunRequest["channel"]>>();
-  const receipt = Promise.withResolvers<void>();
-  const finish = Promise.withResolvers<void>();
-  const delivered: string[] = [];
-  f.dev.run = async (req) => {
-    online.resolve(req.channel!);
-    await finish.promise;
-    return "done";
-  };
-  let turns = 0;
-  f.lead.run = async (req) => {
-    if (++turns > 1) return "reviewed";
-    await assign(req);
-    const channel = await online.promise;
-    const disconnect = channel.connect(() => receipt.promise);
-    const guide = (message: string) => call(req, "send_input", { id: "job-1", message });
-    await guide("obsolete");
-    disconnect();
-    channel.connect(async (text) => {
-      delivered.push(text);
-    });
-    await guide("new decision");
-    receipt.resolve();
-    finish.resolve();
-    return "assigned";
-  };
-  expect((await f.start()).status).toBe("succeeded");
-  expect(delivered).toEqual([expect.stringContaining("new decision")]);
-});
+it.each(["disconnect", "rejection"])(
+  "delivers new guidance after %s without replaying unacknowledged input",
+  async (loss) => {
+    const f = setup();
+    const online = Promise.withResolvers<NonNullable<RunRequest["channel"]>>();
+    const receipt = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const delivered: string[] = [];
+    f.dev.run = async (req) => {
+      online.resolve(req.channel!);
+      await finish.promise;
+      return "done";
+    };
+    let turns = 0;
+    f.lead.run = async (req) => {
+      if (++turns > 1) return "reviewed";
+      await assign(req);
+      const channel = await online.promise;
+      const disconnect = channel.connect(() => {
+        if (loss === "rejection") throw new Error("obsolete error detail");
+        return receipt.promise;
+      });
+      const guide = (message: string) => call(req, "send_input", { id: "job-1", message });
+      await guide("obsolete");
+      disconnect();
+      channel.connect(async (text) => {
+        delivered.push(text);
+      });
+      await guide("new decision");
+      receipt.resolve();
+      finish.resolve();
+      return "assigned";
+    };
+    expect((await f.start()).status).toBe("succeeded");
+    expect(delivered).toEqual([expect.stringContaining("new decision")]);
+    const record = warnings(f.store);
+    expect(record.match(/job-1 · Delivery to worker unconfirmed/g)).toHaveLength(1);
+    expect(record).not.toContain("obsolete");
+  },
+);
 
 it("wakes an idle coordinator for a decision, then for review, and resumes only an explicitly named worker", async () => {
   const f = setup();
@@ -316,6 +331,81 @@ it.each([true, false])(
     expect(f.store.attempts(run.id)).toHaveLength(1);
   },
 );
+
+it("never transfers undelivered steering to an account picked after a stopped quota probe", async () => {
+  const f = setup();
+  const first = "codex-local-0123456789abcdef";
+  const ready = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  const connected = Promise.withResolvers<void>();
+  const fresh = Promise.withResolvers<void>();
+  const received: string[] = [];
+  const reports: string[] = [];
+  let writes = 0;
+  f.config.delegates = ["codex"];
+  f.config.localAccounts = {
+    codex: {
+      automatic: true,
+      order: [
+        { id: first, label: "First" },
+        { id: "codex", label: "Fallback" },
+      ],
+    },
+  };
+  const initial = f.adapter(first);
+  const replacement = f.adapter("codex");
+  Object.assign(f.adapters, { [first]: initial, codex: replacement });
+  initial.probe = async () => {
+    await ready.promise;
+    return {
+      authenticated: true,
+      version: "fake",
+      models: [],
+      quota: { status: "exhausted", windows: [] },
+    };
+  };
+  f.lead.run = async (req) => {
+    req.channel!.connect(async (text) => {
+      reports.push(text);
+      if (text.includes('"state":"succeeded"')) finished.resolve();
+    });
+    const assigned = await call(req, "delegate_agent", {
+      agent: "codex",
+      role: "implement",
+      task: "Implement caching",
+    });
+    expect(assigned.success).toBe(true);
+    expect(
+      (await call(req, "send_input", { id: "job-1", message: "First account only." })).success,
+    ).toBe(true);
+    ready.resolve();
+    await connected.promise;
+    expect(
+      (await call(req, "send_input", { id: "job-1", message: "Current account." })).success,
+    ).toBe(true);
+    await finished.promise;
+    return "Verified";
+  };
+  replacement.run = async (req) => {
+    writes++;
+    expect(req.prompt).toContain("Implement caching");
+    expect(req.prompt).not.toContain("First account only.");
+    req.channel!.connect(async (message) => {
+      received.push(message);
+      if (message.includes("Current account.")) fresh.resolve();
+    });
+    connected.resolve();
+    await fresh.promise;
+    return "done";
+  };
+  const run = await f.start();
+  expect(run.status).toBe("succeeded");
+  expect(writes).toBe(1);
+  expect(received).toEqual([expect.stringContaining("Current account.")]);
+  expect(reports).toHaveLength(1);
+  expect(reports.join(" ")).toMatch(/not delivered|unconfirmed/i);
+  expect(reports.join(" ")).not.toContain("First account only.");
+});
 
 it("drops undelivered guidance on resume, refuses unsupported commands and keeps failed wakeups from replaying work", async () => {
   const f = setup();

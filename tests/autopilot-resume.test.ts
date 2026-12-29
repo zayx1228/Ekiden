@@ -13,11 +13,14 @@ import {
 } from "../src/autopilot.js";
 import { optionsSchema } from "../src/config.js";
 import type { Suggestion } from "../src/next-steps.js";
+import { desktopCruises } from "../src/desktop/cruise-detail.js";
+import { formatCruiseClosing, formatRunDetail } from "../src/report.js";
+import { formatCruiseTerminalSummary } from "../src/cruise-terminal.js";
 import { Store } from "../src/store.js";
 import { workflow } from "../src/workflow.js";
 import { snapshot } from "../src/workspace.js";
 import { canRetrySetup } from "../src/worktree-setup.js";
-import { checkingAgents, type Unregistered } from "./helpers/agents.js";
+import { checkingAgents, specFor, type Unregistered } from "./helpers/agents.js";
 import { reuseCruiseProbes } from "./helpers/cruise-probes.js";
 import { cruiseDirectory, cruiseRepository } from "./helpers/cruise-repository.js";
 
@@ -88,6 +91,92 @@ function project() {
 }
 
 describe("autopilot cruise resume", () => {
+  it("restarts a capable planner with restricted tools and no inherited session", async () => {
+    const f = project();
+    f.planner.run = async (_, emit) => {
+      emit({ type: "session", id: "legacy-plan" });
+      return JSON.stringify({ subtasks: [], needsInput: "Which view?" });
+    };
+    expect((await f.run()).stopReason).toBe("needs input");
+    const [run] = f.reopen().recent();
+    expect(run?.sessions.plan?.zcode).toBe("legacy-plan");
+    const spec = specFor("zcode");
+    const isolated = {
+      ...spec,
+      capabilities: { ...spec.capabilities, readOnlyPlanning: true },
+    };
+    f.planner.run = async (request, emit) => {
+      expect(request.readOnlyPlanning).toBe(true);
+      for (const key of [
+        "sessionId",
+        "tools",
+        "channel",
+        "sample",
+        "confirmCommand",
+        "onCommandSuccess",
+      ])
+        expect(request).not.toHaveProperty(key);
+      expect(request.prompt).toContain("Search view");
+      emit({ type: "session", id: "unexpected-native-session" });
+      return plan("Update search");
+    };
+    f.worker.run = async (request) => {
+      expect(request.readOnlyPlanning).toBeUndefined();
+      f.write("note.txt", "search");
+      return "Done";
+    };
+    const result = await resumeAutopilot({
+      run: run!,
+      store: f.store,
+      adapters: checkingAgents({
+        zcode: { ...f.planner, spec: isolated },
+        opencode: f.worker,
+        codex: f.reviewer,
+      }),
+      signal: AbortSignal.timeout(35_000),
+      publish: () => {},
+      answer: { index: 0, text: "Search view" },
+    });
+    expect(result.commits).toBe(1);
+    expect(f.store.get(run!.id).sessions.plan?.zcode).toBeUndefined();
+    expect(JSON.stringify(f.store.attempts(run!.id))).not.toContain("unexpected-native-session");
+  });
+
+  it("shows the shared round timer at review without extending it after a repair", async () => {
+    const f = project();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const observed: string[] = [];
+    const cutoffs: (number | undefined)[] = [];
+    function inspect() {
+      const [row] = f.store.cruiseRuns(1, 0, undefined, {});
+      const attempts = f.store.attempts(row!.id);
+      observed.push(formatRunDetail(row!, attempts));
+      cutoffs.push(desktopCruises(f.store, [row!])[0]!.stage?.roundExpiresAt);
+    }
+    let calls = 0;
+    f.worker.run = async () => {
+      inspect();
+      vi.advanceTimersByTime(++calls === 1 ? 6_000 : 2_000);
+      f.write("note.txt", "draft " + calls);
+      return "changed";
+    };
+    let reviews = 0;
+    f.reviewer.run = async () => {
+      inspect();
+      return ++reviews === 1 ? "BLOCK\nAdd an example" : "PASS";
+    };
+    expect((await f.run({ config: config({ timeoutSeconds: 10 }), madRun: true })).commits).toBe(1);
+    inspect();
+    expect(cutoffs).toEqual([now + 10_000, now + 4_000, now + 4_000, now + 2_000, undefined]);
+    for (const [index, seconds] of [10, 4, 4, 2].entries()) {
+      expect(observed[index]).toContain("Round timer · about " + seconds + "s remaining");
+      expect(observed[index]).toContain(new Date(now + parseDuration("5h")).toISOString());
+    }
+    expect(observed.at(-1)).not.toContain("Round timer");
+  });
+
   it.each(["test", "retest"] as const)(
     "never replays a previously inferred package script when resuming %s",
     async (phase) => {
@@ -150,6 +239,243 @@ describe("autopilot cruise resume", () => {
         phase === "test" ? ["review", "commit"] : [],
       );
       expect(store.get(run.id).verification).toBe(phase === "test" ? "agent" : "failed");
+    },
+  );
+
+  it.each(["supervised", "manual", "interactive", "unsafe", "permission", "modified"] as const)(
+    "distinguishes an interrupted read-only review from a verdict (%s)",
+    async (mode) => {
+      const f = project();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const plans = vi
+        .spyOn(f.planner, "run")
+        .mockResolvedValueOnce(plan("Improve index"))
+        .mockResolvedValueOnce(mode === "manual" ? '{"subtasks":[]}' : plan("Keyboard guide"));
+      const edit = vi.spyOn(f.worker, "run").mockImplementation(async ({ cwd, prompt }) => {
+        writeFileSync(
+          join(cwd, prompt.includes("Keyboard guide") ? "keys.txt" : "index.txt"),
+          "draft",
+        );
+        return "Saved draft";
+      });
+      const review = vi
+        .spyOn(f.reviewer, "run")
+        .mockImplementationOnce(async ({ cwd }, _emit, signal) => {
+          if (mode === "modified") writeFileSync(join(cwd, "index.txt"), "reviewer edit");
+          vi.advanceTimersByTime(10_000);
+          expect(signal.aborted).toBe(true);
+          if (mode === "permission") throw new AgentFailure("permission", "Not allowed");
+          throw new AgentFailure("interrupted", "Review interrupted", mode !== "unsafe");
+        })
+        .mockResolvedValueOnce("PASS");
+      const worker = new Store(f.store.directory, "watch-review");
+      onTestFinished(() => worker.close());
+      const result = await f.run({
+        store: worker,
+        config: config({ timeoutSeconds: 10 }),
+        task: "Improve documentation",
+        maxRounds: 2,
+        worktree: true,
+        madRun: true,
+        collaboration: true,
+        unattended: mode !== "interactive",
+        requireChecks: true,
+      });
+      const first = worker.recent()[0]!;
+      expect(first).toMatchObject({ phase: "review", status: "blocked", failureKind: "timeout" });
+      expect(first.review).toBeUndefined();
+      expect(first.autopilot?.commit).toBeUndefined();
+      expect(plans).toHaveBeenCalledTimes(1);
+      expect(edit).toHaveBeenCalledTimes(1);
+      expect(review).toHaveBeenCalledTimes(1);
+      if (mode !== "supervised" && mode !== "manual") {
+        expect(result.stopReason).toBe(mode === "unsafe" ? "stop unconfirmed" : "timeout");
+        return;
+      }
+      expect(result.stopReason).toBe("isolate");
+      const finished = await resumeAutopilot({
+        run: first,
+        store: f.store,
+        adapters: f.all(),
+        automatic: mode === "supervised",
+        publish: () => {},
+        signal: new AbortController().signal,
+      });
+      expect(finished.commits).toBe(1);
+      expect(review).toHaveBeenCalledTimes(2);
+      if (mode === "manual") {
+        expect(edit).toHaveBeenCalledTimes(1);
+        expect(f.store.get(first.id).autopilot?.commit).toBeTruthy();
+        return;
+      }
+      const next = f.store.recent()[0]!;
+      expect(next.cwd).not.toBe(first.cwd);
+      expect(next.autopilot?.skipped).toEqual([{ runId: first.id, objective: "Improve index" }]);
+      expect(next.autopilot?.deadline).toBe(first.autopilot?.deadline);
+      expect(f.store.get(first.id).autopilot?.commit).toBeUndefined();
+      expect(readFileSync(join(first.cwd, "index.txt"), "utf8")).toBe("draft");
+      expect(f.git("diff", "--name-only", first.initial.head, next.autopilot!.commit!)).toBe(
+        "keys.txt",
+      );
+    },
+  );
+
+  it.each([
+    "isolate",
+    "supervised",
+    "permission",
+    "auth",
+    "manual",
+    "limit",
+    "interactive",
+    "unsafe",
+    "cancel",
+    "direct",
+    "expired",
+    "stale",
+  ] as const)(
+    "only parks an interrupted repair after a confirmed isolated timeout (%s)",
+    async (mode) => {
+      const f = project();
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const controller = new AbortController();
+      const plans = vi
+        .spyOn(f.planner, "run")
+        .mockResolvedValueOnce(plan("Repair the index"))
+        .mockResolvedValueOnce(
+          mode === "manual" ? '{"subtasks":[]}' : plan("Document keyboard shortcuts"),
+        );
+      const prompts: string[] = [];
+      f.worker.run = async ({ cwd, prompt }, _emit, signal) => {
+        const writes = prompts.push(prompt);
+        if (writes === 1) {
+          vi.advanceTimersByTime(2_000);
+          writeFileSync(join(cwd, "index.txt"), "draft");
+          return "First draft";
+        }
+        if (writes === 2) {
+          writeFileSync(join(cwd, "index.txt"), "partial repair");
+          if (mode === "cancel") controller.abort();
+          if (mode === "expired") clock.mockReturnValue(now + parseDuration("5h"));
+          vi.advanceTimersByTime(10_000);
+          expect(signal.aborted).toBe(true);
+          if (mode === "permission") throw new AgentFailure("permission", "Command rejected");
+          if (mode === "auth") throw new AgentFailure("auth", "Sign in required");
+          throw new AgentFailure("interrupted", "Agent interrupted", mode !== "unsafe");
+        }
+        if (mode === "manual") {
+          writeFileSync(join(cwd, "index.txt"), "finished");
+          return "Finished the repair";
+        }
+        writeFileSync(join(cwd, "keys.txt"), "independent");
+        return "Added shortcuts";
+      };
+      const review = vi
+        .spyOn(f.reviewer, "run")
+        .mockResolvedValueOnce("BLOCK\nCorrect the index")
+        .mockResolvedValueOnce("PASS");
+      const worker =
+        mode === "supervised" || mode === "manual"
+          ? new Store(f.store.directory, "worker-one")
+          : f.store;
+      if (worker !== f.store) onTestFinished(() => worker.close());
+      const launch = () =>
+        f.run({
+          store: worker,
+          config: config({ timeoutSeconds: 10 }),
+          signal: controller.signal,
+          task: "Repair the index and document keyboard shortcuts",
+          maxRounds: mode === "limit" ? 1 : 2,
+          worktree: mode !== "direct",
+          madRun: true,
+          collaboration: true,
+          unattended: mode !== "interactive",
+          requireChecks: true,
+          publish({ event, message }) {
+            if (mode === "stale" && event === "result" && message.includes("timed out")) {
+              const latest = f.store.recent()[0]!;
+              writeFileSync(join(latest.cwd, "external.txt"), "outside edit");
+            }
+          },
+        });
+      if (mode === "stale") await expect(launch()).rejects.toThrow(/changed before handoff/);
+      else {
+        const stage = await launch();
+        if (mode === "limit") expect(stage.stopReason).toBe("maxRounds");
+        if (worker !== f.store) {
+          expect(stage.stopReason).toBe("isolate");
+          const previous = worker.recent()[0]!;
+          expect(previous.locked).toBeFalsy();
+          expect(prompts.length).toBe(2);
+          const resume = () =>
+            resumeAutopilot({
+              run: previous,
+              store: f.store,
+              adapters: f.all(),
+              automatic: mode === "supervised",
+              publish: () => {},
+              signal: controller.signal,
+            });
+          await resume();
+          if (mode === "manual") {
+            expect(f.store.get(previous.id).autopilot?.commit).toBeDefined();
+            expect(
+              f.store
+                .attempts(previous.id)
+                .some((a) => a.phase === "repair" && a.state === "succeeded"),
+            ).toBe(true);
+            expect(
+              f.store.attempts(previous.id).filter((a) => a.phase === "implement"),
+            ).toHaveLength(1);
+            return;
+          }
+        }
+      }
+      const rows = f.reopen().recent();
+      const first = rows.at(-1)!;
+      expect(first.autopilot?.commit).toBeUndefined();
+      expect(readFileSync(join(first.cwd, "index.txt"), "utf8")).toBe("partial repair");
+      expect(first.failureKind).toBe("timeout");
+      if (mode === "unsafe") expect(first.locked).toBe(true);
+      if (mode === "permission" || mode === "auth")
+        expect(f.store.attempts(first.id).at(-1)?.failureKind).toBe(mode);
+      if (mode !== "isolate" && mode !== "supervised") {
+        expect(rows).toHaveLength(1);
+        expect(plans).toHaveBeenCalledTimes(1);
+        expect(prompts.length).toBe(2);
+        return;
+      }
+      expect(first).toMatchObject({ phase: "repair", status: "blocked" });
+      const summary = formatCruiseTerminalSummary(f.store, first.autopilot!.id!)!;
+      const issue = summary.split("\n").find((line) => line.includes("status " + first.id));
+      expect(issue).toContain("timeout");
+      expect(issue).not.toContain("review blocked");
+      expect(f.store.attempts(first.id).at(-1)).toMatchObject({
+        phase: "repair",
+        state: "interrupted",
+      });
+      expect(rows).toHaveLength(2);
+      expect(prompts).toHaveLength(3);
+      expect(plans.mock.calls[0]![0].prompt).toContain("Round timer · 10s remaining");
+      expect(prompts[0]).toContain("Round timer · 10s remaining");
+      expect(review.mock.calls[0]![0].prompt).toContain("Round timer · 8s remaining");
+      expect(prompts[1]).toContain("Round timer · 8s remaining");
+      expect(prompts[2]).toContain("Round timer · 10s remaining");
+      expect(review).toHaveBeenCalledTimes(2);
+      const next = rows[0]!;
+      expect(next.cwd).not.toBe(first.cwd);
+      expect(next.autopilot?.skipped).toEqual([{ runId: first.id, objective: "Repair the index" }]);
+      expect(next.autopilot?.deadline).toBe(first.autopilot?.deadline);
+      expect(next.initial.head).toBe(first.initial.head);
+      expect(next.verification).toBe("passed");
+      expect(plans.mock.calls[1]![0].prompt).toContain(
+        'Exclude these failed objectives: ["Repair the index"]',
+      );
+      expect(f.git("diff", "--name-only", first.initial.head, next.autopilot!.commit!)).toBe(
+        "keys.txt",
+      );
     },
   );
 
@@ -234,7 +560,8 @@ describe("autopilot cruise resume", () => {
       const f = project();
       const start = Date.now();
       const clock = vi.spyOn(Date, "now").mockReturnValue(start);
-      const deadline = start + parseDuration("5h");
+      const duration = parseDuration("1m");
+      const deadline = start + duration;
       // Drive only the run deadline. Real Git startup time must not consume
       // the simulated ten seconds before the isolated setup has even started.
       // The external AbortSignal and the subprocesses still run in real time.
@@ -248,10 +575,12 @@ describe("autopilot cruise resume", () => {
         });
       }
       const result = await f.run({
+        duration,
         madRun: true,
         maxRounds: 4,
         config: config({
-          timeoutSeconds: 10,
+          // Test the cruise cutoff and the round timeout independently.
+          timeoutSeconds: mode === "timeout" ? 10 : 90,
           testCommands: [[process.execPath, "-e", "process.exit(1)"]],
           autopilotWorktreeSetup: [
             [
@@ -274,16 +603,30 @@ describe("autopilot cruise resume", () => {
       expect(result).toMatchObject({ rounds: 2, commits: 0 });
       expect(planner).toHaveBeenCalledTimes(1);
       const latest = f.store.recent()[0]!;
-      expect(f.store.attempts(latest.id).map((a) => a.phase)).toEqual(["test"]);
+      const attempts = f.store.attempts(latest.id);
+      expect(attempts.map((a) => a.phase)).toEqual(["test"]);
+      const context = { latest: true };
+      const closing = formatCruiseClosing(latest, context, attempts)!;
+      expect(formatRunDetail(latest, attempts, [], undefined, context)).toContain(closing);
       if (mode === "timeout") {
         expect(result.stopReason).toBe("worktree setup failed");
         expect(latest.failureKind).toBe("timeout");
         expect(latest.autopilot?.prepareWorktree).toBe(true);
+        expect(closing).toContain("Round timed out");
       } else {
         expect(result.stopReason).toBe("deadline");
         expect(latest.autopilot?.prepareWorktree).toBeUndefined();
-        if (mode === "quota")
+        expect(closing).toContain("Deadline reached");
+        expect(closing).not.toContain("Round blocked");
+        if (mode === "quota") {
           expect(f.store.logs(latest.id)).toContain("retrying from first choice in 1s");
+          const submitted = { id: "sent", phase: "plan", state: "interrupted" } as const;
+          const probe = { ...submitted, beforeTurn: true };
+          expect(formatCruiseClosing(latest, context, [...attempts, probe])).toBe(closing);
+          expect(formatCruiseClosing(latest, context, [...attempts, submitted])).not.toContain(
+            "Deadline reached",
+          );
+        }
       }
     },
   );
@@ -1227,6 +1570,12 @@ describe("autopilot cruise resume", () => {
     expect(first).toMatchObject({ rounds: 1, commits: 0, stopReason: "stop unconfirmed" });
     const [active] = f.store.recent();
     expect(active).toMatchObject({ locked: true, status: "blocked" });
+    const closing = formatCruiseClosing(active!, { latest: true });
+    expect(closing).toContain("Stop unconfirmed");
+    expect(closing).toContain("stop any remaining processes");
+    expect(closing).toContain("--acknowledge-unknown");
+    expect(closing).not.toContain(`resume ${active!.id}`);
+    expect(closing).not.toMatch(/stopped early|start a new cruise/);
 
     const store = f.reopen();
     const blocked = await resumeAutopilot({

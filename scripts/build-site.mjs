@@ -16,7 +16,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { releaseData } from "./publish-desktop.ts";
 import { generateManual, resources } from "../site/manual.mjs";
-import { home } from "../site/home.mjs";
+import { home, homeMedia } from "../site/home.mjs";
 import { screenshots } from "../site/screenshots.mjs";
 import { verifySite } from "./verify-site.mjs";
 
@@ -56,6 +56,7 @@ try {
     write(zh ? "index.zh-CN.html" : "index.html", home(zh, info));
   }
   for (const file of resources) copy(file);
+  for (const name of homeMedia) copy("site/media/" + name, "media/" + name);
   for (const { previews } of screenshots.values()) {
     for (const { path } of previews) {
       if (!existsSync("site/" + path))

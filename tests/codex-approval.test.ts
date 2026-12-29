@@ -78,7 +78,7 @@ it("binds a one-time decision to the live run, keeps denied replies and never au
     }),
     { cwd, root: cwd },
   );
-  const start = (task: string) => ui.start({ task, primary: "auto" });
+  const start = (task: string) => ui.start({ task, primary: "auto", collaboration: "solo" });
   const wait = async (id: string, mode: "asking" | "complete") => {
     await vi.waitFor(
       () =>

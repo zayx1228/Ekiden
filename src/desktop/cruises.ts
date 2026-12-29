@@ -10,13 +10,8 @@ import { mountCruiseForm } from "./cruise-create.js";
 import { CruiseDialogController, type CruiseDialogSnapshot } from "./cruise-dialog.js";
 import { cruiseListEmptyText } from "./cruise-filter.js";
 import { canOpenCruiseHistory, cruiseHistoryEmptyText } from "./cruise-history.js";
-import {
-  cruiseRow,
-  deadlineLabel,
-  historyRow,
-  historyWorkspaceClues,
-  roundLabel,
-} from "./cruise-records.js";
+import { cruiseRow, deadlineLabel, historyEntries, roundLabel } from "./cruise-records.js";
+import { mountFeatureMap } from "./cruise-features.js";
 import { mountCruiseInbox } from "./cruise-inbox-view.js";
 import { mountCruiseLive } from "./cruise-live-view.js";
 import { mountCruiseRecovery } from "./cruise-recovery-view.js";
@@ -33,6 +28,7 @@ function optionalElement<T extends HTMLElement = HTMLElement>(id: string): T | n
 
 export interface CruiseMountOptions {
   onOpen?: () => void;
+  openProject?: () => void;
   draft?: () => CruiseSeed;
   onRead?: (runId: string) => void;
   onClose?: () => void;
@@ -89,6 +85,7 @@ export function mountCruises(
   const projectFilter = optionalElement<HTMLSelectElement>("cruise-project-filter");
   const clearWorkspaceFilter = element<HTMLButtonElement>("cruise-workspace-clear");
   const createEntry = optionalElement<HTMLButtonElement>("cruise-create");
+  const openProject = optionalElement<HTMLButtonElement>("cruise-open-project");
   const createView = optionalElement("cruise-create-view");
   const createBack = optionalElement<HTMLButtonElement>("cruise-create-back");
   const historyView = element("cruise-history-view");
@@ -119,14 +116,17 @@ export function mountCruises(
   const scene = optionalElement("cruise-scene") && mountCruiseScene(() => quota);
   let dialogVisible = false;
   let createOpen = false;
-  let editTeam = false;
+  let fromProject = false;
+  let teamEditor: "new" | "edit" | undefined;
   let followOnReturn = false;
   let listScroll = 0;
   const form = createView && mountCruiseForm(api, now, followNewCruise);
-  function planAgain(task: string, repeatRun?: string) {
+  function planAgain(task: string, repeatRun?: string, question?: string) {
     controller.backToList();
-    openCreateView({ task, ...(repeatRun && { repeatRun }) });
+    openCreateView({ task, ...(repeatRun && { repeatRun }), ...(question && { question }) });
   }
+  const featureHost = optionalElement<HTMLDetailsElement>("cruise-features");
+  const features = featureHost && mountFeatureMap(featureHost);
   const inbox =
     optionalElement("cruise-inbox") &&
     mountCruiseInbox(api, () => controller.refreshHistory(), planAgain);
@@ -139,7 +139,8 @@ export function mountCruises(
   let activeCruise: string | undefined;
   function showJump() {
     if (!jump) return;
-    jump.hidden = createOpen || !(approvalCruise || activeCruise);
+    const here = controller.snapshot().state.history?.cruiseId;
+    jump.hidden = createOpen || (!approvalCruise && (!activeCruise || activeCruise === here));
     jump.dataset.active = String(!approvalCruise);
     if (jumpLabel) jumpLabel.textContent = approvalCruise ? t("待授权") : t("当前巡航");
   }
@@ -218,11 +219,12 @@ export function mountCruises(
     for (const [status, toggle] of historyToggles) toggle.checked = selected.has(status);
   }
 
-  function openCreateView(seed: CruiseSeed = options.draft?.() ?? { task: "" }) {
+  function openCreateView(seed: CruiseSeed = options.draft?.() ?? { task: "" }, direct = false) {
+    fromProject = direct;
     listScroll = sheet?.scrollTop ?? 0;
     createOpen = true;
-    editTeam = !!seed.editTeam;
-    createView?.classList?.toggle("team-editing", editTeam);
+    teamEditor = seed.editTeam ? (seed.teamId ? "edit" : "new") : undefined;
+    createView?.classList?.toggle("team-editing", !!teamEditor);
     followOnReturn = controller.snapshot().autoRefresh;
     if (followOnReturn) controller.setAutoRefresh(false);
     else render(controller.snapshot());
@@ -232,6 +234,7 @@ export function mountCruises(
 
   function backToListFromCreate() {
     if (!createOpen) return;
+    if (fromProject) return dialog.close();
     hideCreateView();
     if (followOnReturn) controller.setAutoRefresh(true);
     else render(controller.snapshot());
@@ -241,7 +244,7 @@ export function mountCruises(
 
   function hideCreateView() {
     createOpen = false;
-    editTeam = false;
+    teamEditor = undefined;
     form?.reset();
     if (createView) createView.hidden = true;
   }
@@ -263,6 +266,7 @@ export function mountCruises(
   function workspaceChanged() {
     live?.clear();
     inbox?.clear();
+    features?.();
     delivery?.clear();
     brief?.clear();
     if (createOpen) form?.open(options.workspace?.(), undefined, true);
@@ -305,6 +309,7 @@ export function mountCruises(
   function renderList(snapshot: CruiseDialogSnapshot) {
     live?.clear();
     inbox?.clear();
+    features?.();
     delivery?.clear();
     brief?.update();
     const list = snapshot.state.list;
@@ -320,20 +325,24 @@ export function mountCruises(
     const featured =
       running.find((row) => row.cwd && row.cwd === cwd) ?? running[0] ?? snapshot.cruises[0];
     const initial =
-      !list.page &&
-      !list.cwd &&
-      !list.statuses.length &&
-      !snapshot.loading &&
-      snapshot.error === undefined &&
-      !featured;
-    const targets = scene?.show(snapshot.error === undefined ? featured : undefined, initial) ?? [];
+      !list.page && !list.cwd && !list.statuses.length && snapshot.error === undefined && !featured;
+    const targets =
+      scene?.show(snapshot.error === undefined ? featured : undefined, openHistory) ?? [];
     if (dialogVisible)
       deadlineClock.replace([...targets, ...rendered.map((item) => item.deadline)]);
     else deadlineClock.stop();
     if (document.activeElement !== workspaceFilter) workspaceFilter.value = list.cwd ?? "";
-    empty.hidden = initial || snapshot.error !== undefined || snapshot.cruises.length > 0;
+    if (openProject && createEntry) {
+      createEntry.hidden = !!options.openProject && !cwd;
+      openProject.hidden = !createEntry.hidden;
+    }
+    empty.hidden = snapshot.error !== undefined || snapshot.cruises.length > 0;
     if (!empty.hidden)
-      empty.textContent = snapshot.loading ? t("正在读取巡航记录…") : cruiseListEmptyText(list);
+      empty.textContent = snapshot.loading
+        ? t("正在读取巡航记录…")
+        : initial
+          ? t("还没有巡航记录")
+          : cruiseListEmptyText(list);
     listView.dataset.empty = String(initial);
     showReadError(status, snapshot.error, snapshot.cruises.length > 0);
     updateList(snapshot);
@@ -355,8 +364,7 @@ export function mountCruises(
       ),
     );
     const focused = (document.activeElement as HTMLElement | null)?.parentElement?.dataset.run;
-    const workspaceClues = historyWorkspaceClues(history.rounds);
-    const rendered = history.rounds.map((round, index) => historyRow(round, workspaceClues[index]));
+    const rendered = historyEntries(history.rounds);
     for (const row of rendered) row.open = expanded.has(row.dataset.run);
     historyRows.replaceChildren(...rendered);
     if (focused)
@@ -371,14 +379,33 @@ export function mountCruises(
       const task = latest?.stage?.task;
       const canStop = current?.canCancel && !current.cancelRequested && !history.error;
       element("cruise-mission").hidden = !task && !canStop;
-      element("cruise-mode").textContent = latest?.stage?.madRun ? t("疯跑模式") : t("自主巡航");
-      element("cruise-task").textContent = task ?? "";
+      element("cruise-mode").textContent = latest?.stage?.madRun ? t("自动恢复") : t("自主巡航");
+      const target = element("cruise-task");
+      target.textContent = target.title = task ?? "";
+      const relay = optionalElement("cruise-relay-now");
+      if (relay) {
+        const lineup = latest?.stage?.lineup;
+        relay.hidden = !lineup?.length;
+        relay.replaceChildren(
+          ...(lineup ?? []).map(({ phase, agent, active, responded }) => {
+            const step = document.createElement("span");
+            step.textContent = [
+              { plan: t("规划"), implement: t("执行"), review: t("审查") }[phase],
+              agent,
+            ].join(" ");
+            if (active) step.setAttribute("aria-current", "step");
+            else if (responded) step.dataset.replied = "true";
+            return step;
+          }),
+        );
+      }
       stop.hidden = !canStop;
       stop.disabled = history.loading || stopping === history.cruiseId;
     }
     const current = history.error === undefined ? history.current : undefined;
     showRecovery?.(current);
     inbox?.update(current, history.cruiseId);
+    features?.(current);
     delivery?.update(latest, options.workspace?.()?.root);
     brief?.update(current, history.cruiseId);
     const targets = [...(scene?.show(current) ?? []), ...(live?.update(current) ?? [])];
@@ -402,6 +429,7 @@ export function mountCruises(
     autoRefresh.checked = snapshot.autoRefresh;
     const history = snapshot.state.history;
     historyRefresh.hidden = createOpen || !history;
+    historyBack.hidden = historyRefresh.hidden;
     showJump();
     if (createOpen) {
       deadlineClock.stop();
@@ -409,12 +437,23 @@ export function mountCruises(
       listView.hidden = true;
       historyView.hidden = true;
       if (createView) createView.hidden = false;
-      if (heading) heading.textContent = editTeam ? t("团队") : t("新建巡航");
+      if (createBack) createBack.textContent = fromProject ? t("返回项目") : t("返回列表");
+      if (heading)
+        heading.textContent = teamEditor
+          ? teamEditor === "edit"
+            ? t("编辑团队")
+            : t("新建团队")
+          : t("新建巡航");
       if (autoRefreshLabel) autoRefreshLabel.hidden = true;
       refresh.hidden = true;
       return;
     }
-    if (heading) heading.textContent = history ? t("巡航历程") : t("自主巡航");
+    if (heading)
+      heading.textContent = history
+        ? brief?.visible()
+          ? t("巡航报告")
+          : t("巡航历程")
+        : t("自主巡航");
     if (autoRefreshLabel) autoRefreshLabel.hidden = false;
     refresh.hidden = !!history;
     if (createView) createView.hidden = true;
@@ -518,6 +557,11 @@ export function mountCruises(
       ?.focus?.({ preventScroll: true });
   };
   if (createEntry) createEntry.onclick = () => openCreateView();
+  if (openProject)
+    openProject.onclick = () => {
+      dialog.close();
+      options.openProject?.();
+    };
   if (createBack) createBack.onclick = backToListFromCreate;
   if (stop)
     stop.onclick = async () => {
@@ -564,6 +608,7 @@ export function mountCruises(
   function hideDeadlineDisplay() {
     live?.clear();
     inbox?.clear();
+    features?.();
     delivery?.clear();
     brief?.clear();
     deadlineClock.stop();
@@ -598,16 +643,16 @@ export function mountCruises(
       historyOnlyWithCommit.checked = false;
       listFilters.reset();
       dialogVisible = true;
+      options.onOpen?.();
       dialog.showModal();
       controller.open(autoRefresh.defaultChecked, cruiseId);
       if (sheet) sheet.scrollTop = 0;
-      options.onOpen?.();
     },
     {
       create(seed: CruiseSeed) {
         if (dialog.open) return;
         open();
-        openCreateView(seed);
+        openCreateView(seed, true);
       },
       workspaceChanged,
       languageChanged() {

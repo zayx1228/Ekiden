@@ -16,6 +16,7 @@ import {
   CRUISE_DURATION_TOO_SHORT_ERROR,
   CRUISE_DURATION_UNSAFE_ERROR,
   cruiseTaskFeedback,
+  cruiseClockLabel,
   mountCruiseForm,
   previewCruiseDuration,
 } from "../src/desktop/cruise-create.js";
@@ -58,6 +59,23 @@ const elementIds = [
   "cruise-create-duration-hint",
   "cruise-create-mad-run",
   "cruise-collaboration",
+  "cruise-command-choice",
+  "cruise-command-requests",
+  "cruise-lineup",
+  "cruise-worktree",
+  "cruise-checkout-note",
+  "cruise-checks",
+  "cruise-checks-label",
+  "cruise-checks-hint",
+  "cruise-max-rounds",
+  "cruise-more",
+  "cruise-more-summary",
+  "cruise-map",
+  "cruise-map-title",
+  "cruise-map-file",
+  "cruise-map-pick",
+  "cruise-map-remove",
+  "cruise-map-preview",
   "cruise-restore-modes",
   "cruise-command-jump",
   "cruise-create-error",
@@ -175,6 +193,14 @@ describe("cruise duration preview", () => {
     expect(CRUISE_DURATION_UNSAFE_ERROR).toContain("无法安全计算截止时间");
     expect(formatCruiseDeadline(Number.NaN)).toBe("");
     expect(formatCruiseDeadline(Number.POSITIVE_INFINITY)).toBe("");
+  });
+
+  it("omits the date only within the same local day", () => {
+    expect(cruiseClockLabel(baseTime + 60_000, baseTime)).toBe("23:31");
+    expect(cruiseClockLabel(baseTime + 3_600_000, baseTime)).toBe("12-18 00:30");
+    expect(cruiseClockLabel(new Date(2027, 0, 1, 0, 10).getTime(), baseTime)).toBe(
+      "2027-01-01 00:10",
+    );
   });
 
   it("previews the local deadline across midnight and day boundaries", () => {
@@ -383,6 +409,249 @@ describe("cruise creation dialog wiring", () => {
     return { get, open, prepareCruise, startCruise, cruises, cruiseHistory, cancel };
   }
 
+  it("keeps safety limits on the same draft and discards a stale approval after a switch", async () => {
+    const pending = Promise.withResolvers<boolean>();
+    vi.spyOn(sheet, "confirmAction").mockReturnValueOnce(pending.promise);
+    const suite = { digest: "c".repeat(64), commands: '["node","--test"]', required: true };
+    const { open, get, startCruise } = await setup({ ...preview, suite });
+    get("create").onclick!();
+    await flush();
+    get("create-task").value = "one round only";
+    get("create-task").oninput!();
+    get("max-rounds").value = "1";
+    get("max-rounds").oninput!();
+    get("worktree").checked = true;
+    get("worktree").onchange!();
+    get("create-back").onclick!();
+    await flush();
+    get("create").onclick!();
+    await flush();
+    expect(get("max-rounds").value).toBe("1");
+    expect(get("create-status").textContent).toContain("最多 1 轮");
+    expect(get("worktree").checked).toBe(true);
+    expect(get("checks").checked).toBe(true);
+    expect(get("checks").disabled).toBe(true);
+    get("create-start").onclick!();
+    expect(sheet.confirmAction).toHaveBeenCalled();
+    open.workspaceChanged();
+    pending.resolve(true);
+    await flush();
+    expect(startCruise).not.toHaveBeenCalled();
+    expect(get("worktree").checked).toBe(false);
+    expect(get("max-rounds").value).toBe("");
+  });
+
+  it("uses an explicit new-worktree preference without reusing a source chat checkout", async () => {
+    const { open, get } = await setup({ ...preview, dirty: true });
+    get("close").onclick!();
+    open.create({ task: "Fix search", preferWorktree: true });
+    expect(get("create-back").textContent).toBe("返回项目");
+    await flush();
+    expect(get("worktree").checked).toBe(true);
+    expect(get("create-start").disabled).toBe(false);
+    get("create-back").onclick!();
+    await flush();
+    expect(get("dialog").open).toBe(false);
+    open.create({ task: "Review search", fromWorktree: true });
+    await flush();
+    expect(get("worktree").checked).toBe(false);
+    expect(get("create-start").disabled).toBe(true);
+  });
+
+  it("starts in a dirty project only after choosing a worktree and confirming the displayed checks", async () => {
+    const decision = vi
+      .spyOn(sheet, "confirmAction")
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const suite = { digest: "a".repeat(64), commands: '["node","--test"]', required: false };
+    const { get, startCruise } = await setup({
+      ...preview,
+      dirty: true,
+      head: "a".repeat(40),
+      suite,
+    });
+    get("create").onclick!();
+    await flush();
+    get("create-task").value = "Repair search";
+    get("create-task").oninput!();
+    const start = get("create-start");
+    expect(start.disabled).toBe(true);
+    expect(get("checkout-note").textContent).toContain("未提交");
+    expect(get("recheck").hidden).toBe(false);
+    const isolated = get("worktree");
+    isolated.checked = true;
+    isolated.onchange!();
+    expect(get("recheck").hidden).toBe(true);
+    expect(start.disabled).toBe(false);
+    expect(get("checks").checked).toBe(true);
+    const limit = get("max-rounds");
+    limit.value = "0";
+    limit.oninput!();
+    expect(start.disabled).toBe(true);
+    limit.value = "2";
+    limit.oninput!();
+    start.onclick!();
+    start.onclick!();
+    await flush();
+    expect(decision).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.stringContaining(suite.commands),
+      expect.any(String),
+    );
+    expect(startCruise).not.toHaveBeenCalled();
+    expect(start.disabled).toBe(false);
+    start.onclick!();
+    await flush();
+    expect(startCruise).toHaveBeenCalledExactlyOnceWith({
+      token: preview.token,
+      duration: "1h",
+      task: "Repair search",
+      madRun: false,
+      requireChecks: true,
+      suiteDigest: suite.digest,
+      worktree: true,
+      maxRounds: 2,
+    });
+  });
+
+  it("honors a pinned command suite, and never presents a missing suite as a pass", async () => {
+    const { get } = await setup({
+      ...preview,
+      suite: { digest: "a".repeat(64), commands: "checks", required: true },
+    });
+    get("create").onclick!();
+    await flush();
+    expect(get("checks").checked).toBe(true);
+    expect(get("checks").disabled).toBe(true);
+    const other = await setup();
+    other.get("create").onclick!();
+    await flush();
+    expect(other.get("checks").checked).toBe(false);
+    expect(other.get("checks-hint").textContent).toContain("未配置");
+    expect(other.get("checks-hint").textContent).toContain("不能使用功能清单");
+    expect(other.get("map").hidden).toBe(true);
+    expect(other.get("more-summary").textContent).toBe("轮数上限与实时协作");
+  });
+
+  const inspected = {
+    ...preview,
+    suite: { digest: "a".repeat(64), commands: '["node","--test"]', required: false },
+  };
+  const featureMap = {
+    id: "approved-map",
+    items: [
+      {
+        id: "base",
+        objective: "Keep the query",
+        dependencies: [],
+        acceptanceCriteria: ["Arrows preserve it", "Escape clears it"],
+      },
+      {
+        id: "next",
+        objective: "Ignore late results",
+        dependencies: ["base"],
+        acceptanceCriteria: ["An older result cannot overwrite it"],
+      },
+    ],
+  };
+
+  it("binds the selected file to one confirmation and restores optional checks on removal", async () => {
+    const decision = vi
+      .spyOn(sheet, "confirmAction")
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const { get, prepareCruise, startCruise } = await setup(inspected);
+    get("create").onclick!();
+    await flush();
+    get("create-task").value = "Keep the right query";
+    get("create-task").oninput!();
+    const checks = get("checks");
+    expect(get("checks-hint").textContent).toBe("检查失败不提交");
+    checks.checked = false;
+    checks.onchange!();
+    expect(get("checks-hint").textContent).toContain("清单项目仍须通过");
+    expect(get("map").hidden).toBe(false);
+    expect(get("more-summary").textContent).toBe("功能清单、轮数与协作");
+    expect(prepareCruise).toHaveBeenCalledTimes(1);
+    const encoded = new TextEncoder().encode(JSON.stringify(featureMap.items));
+    const source = { size: encoded.length, arrayBuffer: async () => encoded.buffer };
+    const input = Object.assign(get("map-file"), { files: [source] });
+    const select = async () => {
+      prepareCruise.mockResolvedValueOnce({ ...inspected, featureMap });
+      input.onchange!();
+      expect(get("create-start").disabled).toBe(true);
+      await flush();
+      expect(prepareCruise).toHaveBeenLastCalledWith({ token: preview.token, file: encoded });
+      expect(checks.checked).toBe(true);
+      expect(checks.disabled).toBe(true);
+      expect(get("checks-hint").textContent).toContain("每一项");
+      expect(get("map-preview").textContent).toContain("依赖 base");
+      expect(get("map-preview").textContent).toContain("Escape clears it");
+    };
+    await select();
+    get("create-start").onclick!();
+    await flush();
+    expect(startCruise).not.toHaveBeenCalled();
+    expect(decision.mock.calls[0]?.[1]).toContain("An older result cannot overwrite it");
+    get("map-remove").onclick!();
+    await flush();
+    expect(prepareCruise).toHaveBeenLastCalledWith({ token: preview.token, file: null });
+    expect(checks.checked).toBe(false);
+    expect(checks.disabled).toBe(false);
+    expect(get("map-preview").textContent).toBe("");
+    await select();
+    get("create-start").onclick!();
+    await flush();
+    expect(startCruise).toHaveBeenCalledExactlyOnceWith({
+      token: preview.token,
+      task: "Keep the right query",
+      duration: "1h",
+      madRun: false,
+      suiteDigest: inspected.suite.digest,
+      requireChecks: true,
+      featureMapId: featureMap.id,
+    });
+  });
+
+  it("blocks a rejected file until removed and drops delayed reads after closing the draft", async () => {
+    const { get, prepareCruise, startCruise } = await setup(inspected);
+    get("create").onclick!();
+    await flush();
+    get("create-task").value = "Keep the right query";
+    get("create-task").oninput!();
+    const read = vi.fn().mockResolvedValue(new ArrayBuffer(2));
+    const source = { size: 65537, arrayBuffer: read };
+    const input = Object.assign(get("map-file"), { files: [source] });
+    input.onchange!();
+    expect(read).not.toHaveBeenCalled();
+    expect(prepareCruise).toHaveBeenCalledTimes(1);
+    expect(get("create-start").disabled).toBe(true);
+    source.size = 2;
+    prepareCruise.mockRejectedValueOnce(new Error("private sample"));
+    input.onchange!();
+    await flush();
+    expect(get("map-preview").textContent).toContain("无法导入");
+    expect(get("map-preview").textContent).not.toContain("private sample");
+    get("create-start").onclick!();
+    expect(startCruise).not.toHaveBeenCalled();
+    get("map-remove").onclick!();
+    await flush();
+    expect(get("create-start").disabled).toBe(false);
+    const delayed = Promise.withResolvers<CruisePreview>();
+    prepareCruise.mockReturnValueOnce(delayed.promise);
+    input.onchange!();
+    await flush();
+    get("create-back").onclick!();
+    await flush();
+    get("create").onclick!();
+    await flush();
+    delayed.resolve({ ...inspected, featureMap });
+    await flush();
+    expect(get("map-preview").textContent).toBe("");
+    expect(get("map-remove").hidden).toBe(true);
+    expect(get("checks").disabled).toBe(false);
+  });
+
   it("uses exactly one duration source and never silently falls back after clearing custom input", async () => {
     const { get, startCruise } = await setup();
     get("create").onclick!();
@@ -420,6 +689,8 @@ describe("cruise creation dialog wiring", () => {
     get("create-duration").oninput!();
     get("create-mad-run").checked = true;
     get("collaboration").checked = true;
+    get("collaboration").onchange!();
+    get("command-requests").checked = true;
     get("create-back").onclick!();
     start();
     await flush();
@@ -429,12 +700,13 @@ describe("cruise creation dialog wiring", () => {
     expect(get("create-mad-run").checked).toBe(false);
     expect(get("collaboration").checked).toBe(false);
     const restore = get("restore-modes");
-    expect(restore.textContent).toContain("疯跑模式、实时协作");
+    expect(restore.textContent).toContain("自动恢复、实时协作");
     expect(restore.hidden).toBe(false);
     restore.onclick!();
     expect(restore.hidden).toBe(true);
     expect(get("create-mad-run").checked).toBe(true);
     expect(get("collaboration").checked).toBe(true);
+    expect(get("command-requests").checked).toBe(false);
     open.workspaceChanged();
     await flush();
     expect(get("create-task").value).toBe("");
@@ -528,6 +800,29 @@ describe("cruise creation dialog wiring", () => {
     return { open, assignment, get, startCruise, cruiseCatalog, team, form };
   }
 
+  it("keeps user criteria through team changes and never silently shortens them", async () => {
+    const { open, get, startCruise } = await setupTeamDraft();
+    await open();
+    const field = get("team-acceptance");
+    const goal = "字".repeat(799) + "🟦";
+    field.value = goal + "。";
+    field.oninput!();
+    get("team-picker").onchange!();
+    await flush();
+    expect(field.value).toBe(goal + "。");
+    expect(get("team-acceptance-error").hidden).toBe(false);
+    expect(get("cruise-create-start").disabled).toBe(true);
+    get("cruise-create-start").onclick!();
+    expect(startCruise).not.toHaveBeenCalled();
+    field.value = goal;
+    field.oninput!();
+    expect(get("cruise-create-start").disabled, get("cruise-create-status").textContent).toBe(
+      false,
+    );
+    get("cruise-create-start").onclick!();
+    expect(startCruise).toHaveBeenCalledWith(expect.objectContaining({ acceptance: goal }));
+  });
+
   it("never restores a skill removed from an otherwise identical handoff", async () => {
     const { form, get, startCruise } = await setupTeamDraft();
     const open = async (selected: boolean) => {
@@ -579,17 +874,52 @@ describe("cruise creation dialog wiring", () => {
     expect(startCruise).not.toHaveBeenCalled();
   });
 
+  it("keeps live collaboration unattended until command prompts are requested", async () => {
+    const { get, startCruise } = await setup();
+    get("create").onclick!();
+    await flush();
+    const live = get("collaboration");
+    const choice = get("command-choice");
+    const prompts = get("command-requests");
+    expect(choice.hidden).toBe(true);
+    live.checked = true;
+    live.onchange!();
+    expect(choice.hidden).toBe(false);
+    expect(prompts.checked).toBe(false);
+    expect(get("create-status").textContent).toContain("无人值守");
+    prompts.checked = true;
+    prompts.onchange!();
+    expect(get("create-status").textContent).toContain("逐条审批");
+    live.checked = false;
+    live.onchange!();
+    expect(choice.hidden).toBe(true);
+    live.checked = true;
+    live.onchange!();
+    expect(prompts.checked).toBe(false);
+    get("create-task").value = "Verify a fix overnight";
+    get("create-start").onclick!();
+    expect(prompts.disabled).toBe(true);
+    await flush();
+    expect(startCruise).toHaveBeenCalledWith(
+      expect.objectContaining({ collaboration: true, unattended: true }),
+    );
+  });
+
   it("opts in per cruise and opens an approval directly on its unfiltered history", async () => {
     const { get, open, startCruise, cruiseHistory } = await setup();
     get("create").onclick!();
     await flush();
     expect(get("collaboration").checked).toBe(false);
     get("collaboration").checked = true;
+    get("collaboration").onchange!();
+    get("command-requests").checked = true;
+    get("command-requests").onchange!();
     get("create-task").value = "Check the implementation";
     get("create-start").onclick!();
     expect(get("collaboration").disabled).toBe(true);
     await flush();
     expect(startCruise).toHaveBeenCalledWith(expect.objectContaining({ collaboration: true }));
+    expect(startCruise.mock.calls[0]![0]).not.toHaveProperty("unattended");
     open.updateApproval("another");
     expect(get("command-jump").hidden).toBe(false);
     get("command-jump").onclick!();
@@ -601,6 +931,12 @@ describe("cruise creation dialog wiring", () => {
       cruiseId: "requested-by-another-window",
       page: 0,
     });
+    open.updateApproval(undefined, "requested-by-another-window");
+    expect(get("command-jump").hidden).toBe(true);
+    open.updateApproval("requested-by-another-window", "requested-by-another-window");
+    expect(get("command-jump").hidden).toBe(false);
+    open.updateApproval(undefined, "another");
+    expect(get("command-jump").hidden).toBe(false);
     open.updateApproval(undefined);
     expect(get("command-jump").hidden).toBe(true);
     get("history-back").onclick!();
@@ -608,6 +944,35 @@ describe("cruise creation dialog wiring", () => {
     get("create").onclick!();
     await flush();
     expect(get("collaboration").checked).toBe(false);
+  });
+
+  it("refreshes an idle deadline without inspecting again and blocks a stale fixed time", async () => {
+    const { get, prepareCruise, startCruise } = await setup();
+    get("create").onclick!();
+    await flush();
+    get("create-task").value = "Check the outline";
+    get("create-task").oninput!();
+    expect(get("create-status").textContent).toBe("");
+    const hint = get("create-duration-hint");
+    expect(hint.textContent).toContain("12-18 00:30");
+    vi.advanceTimersByTime(60_000);
+    expect(hint.textContent).toContain("12-18 00:31");
+    get("time-mode").onclick!();
+    get("until").value = "2026-12-17T23:33";
+    get("until").oninput!();
+    expect(get("create-start").disabled).toBe(false);
+    vi.advanceTimersByTime(60_001);
+    expect(get("create-start").disabled).toBe(true);
+    expect(get("create-error").hidden).toBe(false);
+    expect(get("create-status").textContent).toBe("");
+    expect(prepareCruise).toHaveBeenCalledTimes(1);
+    expect(startCruise).not.toHaveBeenCalled();
+    get("time-mode").onclick!();
+    get("create-back").onclick!();
+    await flush();
+    const closed = hint.textContent;
+    vi.advanceTimersByTime(120_000);
+    expect(hint.textContent).toBe(closed);
   });
 
   it("submits a fixed deadline without a fabricated relative duration", async () => {
@@ -664,7 +1029,7 @@ describe("cruise creation dialog wiring", () => {
     expect(start.textContent).toBe("开始巡航");
     get("create-mad-run").checked = true;
     get("create-mad-run").onchange!();
-    expect(start.textContent).toBe("开始疯跑");
+    expect(start.textContent).toBe("开始巡航");
     expect(startCruise).not.toHaveBeenCalled();
     start.onclick!();
     start.onclick!();
@@ -677,7 +1042,7 @@ describe("cruise creation dialog wiring", () => {
     });
     expect(cruiseHistory).toHaveBeenCalledExactlyOnceWith({ cruiseId: "new", page: 0 });
     expect(get("history-view").hidden).toBe(false);
-    expect(get("mode").textContent).toBe("疯跑模式");
+    expect(get("mode").textContent).toBe("自动恢复");
     expect(get("stop").hidden).toBe(false);
     const decision = vi
       .spyOn(sheet, "confirmAction")

@@ -49,7 +49,7 @@ export function populateAgentPicker(
   button.append(document.createElement("selectedcontent"));
   const choices = agents.map((agent) => agentOption(agent));
   if (allowAuto || !value) {
-    const fallback = node("option", allowAuto ? t("自动路由") : t("自动"));
+    const fallback = node("option", allowAuto ? t("自动选人") : t("自动"));
     fallback.value = allowAuto ? "auto" : "";
     fallback.disabled = !allowAuto;
     choices.unshift(fallback);

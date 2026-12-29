@@ -1,0 +1,16 @@
+{
+  "feature_map": [
+    {
+      "id": "race",
+      "objective": "Ignore stale results after Escape",
+      "dependencies": ["escape"],
+      "acceptanceCriteria": ["A request that finishes after Escape leaves the result list empty"]
+    },
+    {
+      "id": "escape",
+      "objective": "Clear the query on Escape",
+      "dependencies": [],
+      "acceptanceCriteria": ["Escape clears the query and both arrow keys preserve it"]
+    }
+  ]
+}

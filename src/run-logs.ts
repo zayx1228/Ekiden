@@ -30,6 +30,7 @@ const cloudKey =
 const cloudKeys = new RegExp(cloudKey.source, "g");
 const jwt = /(?<![a-z0-9])eyj[a-z0-9_-]+\.[a-z0-9_-]+/i;
 const signedTokens = new RegExp(jwt.source + "\\.[a-z0-9_-]{8,}", "gi");
+const urlCredentials = /(\b[a-z][a-z0-9+.-]*:\/\/)([^\s/?#]*@)/gi;
 
 export function resemblesProviderToken(value: string) {
   return providerLabel.test(value) || cloudKey.test(value) || jwt.test(value);
@@ -38,6 +39,7 @@ export function resemblesProviderToken(value: string) {
 /** Sanitize a derived excerpt before truncation, never edit its source message. */
 export function cleanExcerpt(text: string) {
   return clean(text)
+    .replace(urlCredentials, "$1[redacted]@")
     .replace(providerTokens, "[redacted]")
     .replace(cloudKeys, "[redacted]")
     .replace(signedTokens, "[redacted]");

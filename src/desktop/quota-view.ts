@@ -154,6 +154,12 @@ export function mountQuota(
   let signingIn: { agent: string; status: HTMLElement; cancel: HTMLButtonElement } | undefined;
   let notice: { agent: string; message: string } | undefined;
 
+  function focusAccount(provider: AccountProvider, id?: string) {
+    const key = id ?? provider + ":add";
+    for (const button of list.querySelectorAll<HTMLButtonElement>("button[data-account]"))
+      if (button.dataset.account === key) button.focus();
+  }
+
   function control(text: string, click: () => void) {
     const action = node("button", text);
     action.type = "button";
@@ -199,6 +205,7 @@ export function mountQuota(
     const cancel = control(t("取消"), () => {
       editing = undefined;
       draw();
+      focusAccount(provider, row?.id);
     });
     const remove = editing?.action === "remove" && row;
     if (remove) {
@@ -266,8 +273,11 @@ export function mountQuota(
     const heading = node("div");
     heading.className = "accounts-heading";
     heading.append(node("h3", agent.quotaTitle));
-    if (pool.order.length < 12)
-      heading.append(control(t("＋ 添加账号"), () => edit({ action: "add", provider })));
+    if (pool.order.length < 12) {
+      const add = control(t("＋ 添加账号"), () => edit({ action: "add", provider }));
+      add.dataset.account = provider + ":add";
+      heading.append(add);
+    }
     group.append(heading);
     if (editing?.provider === provider && editing.action === "add")
       group.append(accountEditor(provider));
@@ -294,8 +304,8 @@ export function mountQuota(
         node(
           "p",
           pool.automatic
-            ? t("按下方顺序接力。新任务优先检查首选账号。")
-            : t("仅使用首选账号。其他 Agent 按项目设置接力。"),
+            ? t("新任务从首选账号开始，按顺序接力。")
+            : t("仅用首选账号。其他 Agent 仍可接力。"),
         ),
       );
     }
@@ -334,13 +344,33 @@ export function mountQuota(
         badge.dataset.state = "ready";
       }
       if (!spent) priorSpent = false;
-      card.querySelector("h3")!.append(badge);
+      const title = card.querySelector("h3")!;
+      title.append(badge);
+      if (probe?.canLogin) {
+        const signIn = control(
+          t("登录"),
+          () => void login(provider, { action: "login", provider, id }),
+        );
+        signIn.className = "quota-login";
+        card.append(signIn);
+      }
+      if (editing?.id === id) {
+        card.append(accountEditor(provider, row));
+        group.append(card);
+        continue;
+      }
       const actions = node("div");
       actions.className = "account-actions";
-      if (probe?.canLogin)
-        actions.append(
-          control(t("登录"), () => void login(provider, { action: "login", provider, id })),
-        );
+      actions.hidden = true;
+      const manage = control(t("管理"), () => {
+        actions.hidden = !actions.hidden;
+        manage.setAttribute("aria-expanded", String(!actions.hidden));
+      });
+      manage.className = "account-manage";
+      manage.dataset.account = id;
+      manage.ariaLabel = t("管理账号 {0}", label);
+      manage.setAttribute("aria-expanded", "false");
+      title.append(manage);
       if (index)
         actions.append(
           control(t("设为首选"), () => void change({ action: "prefer", provider, id })),
@@ -348,7 +378,7 @@ export function mountQuota(
       actions.append(control(t("重命名"), () => edit({ provider, action: "rename", id })));
       if (id !== provider)
         actions.append(control(t("移除"), () => edit({ provider, action: "remove", id })));
-      card.append(editing?.id === id ? accountEditor(provider, row) : actions);
+      card.append(actions);
       group.append(card);
     }
     return group;

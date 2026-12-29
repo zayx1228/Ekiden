@@ -45,6 +45,10 @@ try {
 
 更换首页截图时，先检查原始 PNG 是否包含隐私信息。运行 `pnpm exec electron scripts/refresh-site-previews.mjs`，移除 `site/previews` 中该截图的旧版预览，将新 WebP 和原图一并提交。运行 `pnpm site:build` 核对原图哈希与图片链接。在深浅两种主题下分别点击预览，检查打开的原图是否与预览一致。
 
+首页按 `pnpm example:cruise` 的流程演示。录制时使用独立的临时桌面配置，在演示旁明确标注模拟 Agent 和限流。更换录像前，分别在修复前后运行回归测试，复核审查结论和本地提交。
+
+将网页用的文件放在 `site/media`，加入 [home.mjs](../site/home.mjs) 的 `homeMedia` 清单。每种语言分别导出 1440 × 810 横版和 720 × 1280 竖版，均为 40 秒，采用 H.264 视频和 AAC 音频，保持[章节时间](../site/film.mjs)一致。原始素材和母版留在包外。运行 `pnpm test:desktop` 检查离线播放、章节跳转和回归演示。
+
 ### 发布目标
 
 Ekiden 匿名查询官方仓库 `zayx1228/Ekiden` 的正式版。请确保 `package.json` 的 `repository` 与[允许的发布目标](../src/repository.ts)一致。保留 npm 的 `private` 标志，避免误发到软件包注册表。更新链接或接入 Agent 时，运行 `pnpm docs:links`、`pnpm docs:compat` 和 `pnpm site:build`。

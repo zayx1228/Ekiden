@@ -26,7 +26,7 @@ Run `pnpm test:changed` for the working tree, or `pnpm test:changed origin/main`
 
 ## Check the complete change
 
-`pnpm check` runs the formatter, type checker and linter in parallel. The full suite starts once all three pass. Standalone supervisor tests transpile the current sources once into a temporary directory shared by the CLI and its workers.
+`pnpm check` runs the formatter, type checker and linter in parallel. It collects diagnostics from all three even when one fails. The full suite starts only if all three pass. When formatting fails, `pnpm format:check` includes line and column hints for up to five files. It can show spaces, line breaks and punctuation without copying source lines or applying edits. Standalone supervisor tests transpile the current sources once into a temporary directory shared by the CLI and its workers.
 
 ```sh
 pnpm check
@@ -36,7 +36,7 @@ pnpm test:examples
 
 The example checks parse project configurations and exercise a relay with test processes. On Windows or macOS, `pnpm test:desktop` includes the build, so you can substitute it for `pnpm build` above.
 
-With a graphical session and Electron available, run `pnpm test:desktop` to record and replay a 12-step interaction in a temporary profile. A second launch checks that a simulated layout regression is caught. A third launch uses a separate temporary project to test in-app confirmations, validation, keyboard focus, trash authorization and cancellation of Quit. The test uses local Git and hidden windows. It checks the About and Privacy panels, then runs an additional isolated conversation to test branching through earlier history and switching adapters. All temporary profiles are removed when done.
+Desktop acceptance uses hidden windows and temporary profiles. It exercises interaction replay, layout checks, confirmations, keyboard focus, privacy controls, conversation branching and agent switching. The cruise scenario runs a team of scripted ACP agents in a temporary repository. It checks goal preview, worktree isolation, command approval, a decision in the same round, failover, the reviewed diff and the next draft.
 
 Run `pnpm desktop` to launch the development client. Desktop and CLI share local history by default. For debugging, point `EKIDEN_STATE_DIR` at a fresh directory outside the repository to isolate sessions and worktrees.
 

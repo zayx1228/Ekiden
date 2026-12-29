@@ -19,6 +19,7 @@ import { clean, cleanExcerpt } from "./run-logs.js";
 import { currentSubtask } from "./plan.js";
 import type { Attempt, Run, Subtask } from "./run.js";
 import type { Store } from "./store.js";
+import { workflowSnapshot } from "./workflow-checkout.js";
 import { snapshot, workspaceKey } from "./workspace.js";
 
 export const probeCleanupReason = "Probe cleanup unconfirmed";
@@ -41,14 +42,18 @@ export function observeCommands(run: Run, input: RunRequest) {
   input.confirmCommand = async (command, signal, agent) => {
     if (!(await confirm(command, signal, agent)) || signal.aborted) return false;
     const start = request.indexOf(command.command);
+    // In a cruise the writer may have edited files before asking. Bind the
+    // approval to the checkout, without treating those edits as verified.
+    const timeout = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+    const current = run.autopilot
+      ? await workflowSnapshot(run, timeout).catch(() => undefined)
+      : undefined;
+    if (signal.aborted || (run.autopilot && !current)) return false;
     evidence.approvedCommands++;
     if (evidence.approvedCommands === 1 && start >= 0 && command.command.length <= 512) {
       const shown = { command: command.command, cwd: command.cwd };
       // Sample before releasing the command. Missing evidence never implies a clean tree.
-      const before = await snapshot(
-        run.cwd,
-        AbortSignal.any([signal, AbortSignal.timeout(3000)]),
-      ).catch(() => undefined);
+      const before = current ?? (await snapshot(run.cwd, timeout).catch(() => undefined));
       if (signal.aborted || !admissibleCommand(run.root, command, shown)) return false;
       first = command;
       evidence.firstRequested = {
@@ -140,21 +145,26 @@ export function controlRun(run: Run, store: Store, publish: Publish, external: A
   const deadline = timeout.signal;
   const timeoutMs = run.options.config.timeoutSeconds * 1000;
   const resumeUntil = run.autopilot?.reconnect?.expires ?? run.autopilot?.setup?.expires;
-  let expires =
-    performance.now() +
-    (resumeUntil === undefined
-      ? timeoutMs
-      : Math.min(timeoutMs, Math.max(0, resumeUntil - Date.now())));
+  // Some systems pause monotonic timers during sleep. Bound both clocks:
+  // waking up or moving the wall clock backwards cannot extend the round.
+  const start = Date.now();
+  let wallEnd = Math.min(start + timeoutMs, resumeUntil ?? Infinity);
+  let expires = performance.now() + Math.max(0, wallEnd - start);
+  const remaining = () => Math.min(wallEnd - Date.now(), expires - performance.now());
   const arm = () =>
     setTimeout(
       () => timeout.abort(new Error("Run timed out")),
-      Math.max(0, expires - performance.now()),
+      Math.max(0, Math.ceil(remaining())),
     ).unref();
   let alarm = arm();
   const signal = AbortSignal.any([user, deadline, local.signal]);
 
   function poll() {
     if (signal.aborted) return;
+    if (remaining() <= 0) {
+      timeout.abort(new Error("Run timed out"));
+      return;
+    }
     try {
       if (store.cancelRequested(run.id)) requested.abort(new Error("Cancelled by user"));
     } catch (error) {
@@ -197,6 +207,7 @@ export function controlRun(run: Run, store: Store, publish: Publish, external: A
     if (credit > 0) {
       clearTimeout(alarm);
       expires += credit;
+      wallEnd += credit;
       alarm = arm();
     }
     await delay(ms, undefined, { signal });
@@ -224,7 +235,7 @@ export function controlRun(run: Run, store: Store, publish: Publish, external: A
     },
     message,
     waitForQuota,
-    expiresAt: () => Date.now() + Math.max(0, Math.ceil(expires - performance.now())),
+    expiresAt: () => Math.min(wallEnd, Date.now() + Math.ceil(expires - performance.now())),
     close,
   };
 }
@@ -245,6 +256,7 @@ export function workflowExecution(run: Run, store: Store, publish: Publish, sign
     model?: string,
     phase = run.phase,
   ) {
+    if (run.autopilot) run.autopilot.roundExpiresAt = control.expiresAt();
     current = store.begin(run, agent, reason, probe, model, phase);
     visible = run.autopilot && phase !== "plan" ? visibleOutput(discoveryMarker) : undefined;
     return current.id;
@@ -259,6 +271,7 @@ export function workflowExecution(run: Run, store: Store, publish: Publish, sign
     const tail = visible?.finish();
     if (tail) log("output", tail);
     visible = undefined;
+    if (run.autopilot) delete run.autopilot.roundExpiresAt;
     control.settleAttempt({
       ...current,
       state,
@@ -269,14 +282,7 @@ export function workflowExecution(run: Run, store: Store, publish: Publish, sign
   }
 
   const updateWorkspace = async () => {
-    const next = await snapshot(run.cwd, AbortSignal.timeout(15_000));
-    if (next.root !== run.root || next.head !== run.initial.head) {
-      throw new AgentFailure(
-        "permission",
-        "The Git root or HEAD changed during the run; inspect the workspace before continuing",
-      );
-    }
-    run.checkpoint = next;
+    run.checkpoint = await workflowSnapshot(run, AbortSignal.timeout(15_000));
   };
 
   const onEvent = (attemptId: string, agent: AgentId, role: Role, event: AgentEvent) => {

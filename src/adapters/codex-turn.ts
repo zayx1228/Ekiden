@@ -12,7 +12,7 @@ import {
 
 const turnSchema = z.object({
   id: z.string().min(1),
-  status: z.string(),
+  status: z.enum(["inProgress", "completed", "failed", "interrupted"]),
   error: z.unknown().optional(),
 });
 const turnEvent = z.object({ threadId: z.string(), turn: turnSchema });
@@ -125,7 +125,7 @@ export class CodexTurn {
     const buffered = this.buffered ?? [];
     this.buffered = undefined;
     for (const event of buffered) this.receive(event);
-    if (turn.status === "failed" || turn.status === "interrupted") this.complete(turn);
+    if (turn.status !== "inProgress") this.complete(turn);
 
     // A completion can arrive in the same batch as the receipt. Never drain a
     // queued message into a finished turn, even on a reused thread.
@@ -210,6 +210,15 @@ export class CodexTurn {
     if (existing) return existing;
     const result = tool.invoke(call.arguments);
     this.toolResults.set(call.callId, result);
+    // The native host can cancel the call while a local read is pending.
+    if (
+      this.request.readOnlyPlanning &&
+      (await result).success &&
+      !this.inactive &&
+      this.lastError === undefined &&
+      !this.resolvedRequests.delete(id)
+    )
+      this.emit({ type: "progress", text: "Codex tool " + tool.spec.name, inspection: true });
     return result;
   }
 
@@ -221,6 +230,12 @@ export class CodexTurn {
       return;
     }
     const { method, params } = message;
+    if (
+      this.signal.aborted &&
+      method !== "turn/completed" &&
+      method !== "thread/tokenUsage/updated"
+    )
+      return;
     if (method === "error") {
       const event = errorNotification.safeParse(params).data;
       if (event && this.matches(event)) this.lastError = event.error;
@@ -240,7 +255,12 @@ export class CodexTurn {
     }
     if (method === "turn/completed") {
       const event = turnEvent.safeParse(params).data;
-      if (event?.threadId === this.threadId && event.turn.id === this.id) this.complete(event.turn);
+      if (
+        event?.threadId === this.threadId &&
+        event.turn.id === this.id &&
+        event.turn.status !== "inProgress"
+      )
+        this.complete(event.turn);
     } else if (method === "item/agentMessage/delta") {
       const event = deltaSchema.safeParse(params);
       if (event.success && this.matches(event.data))

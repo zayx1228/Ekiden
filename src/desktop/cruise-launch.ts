@@ -1,3 +1,4 @@
+import { pendingDecision, type CruiseAnswer } from "../cruise-decision.js";
 import { quotaSnapshot } from "../agents/quota.js";
 import { t } from "../i18n.js";
 import { fork } from "node:child_process";
@@ -11,24 +12,22 @@ import { probeAgents } from "../adapters/status.js";
 import { byRole, workflowRoles } from "../agents/roles.js";
 import { canSetEffort, modelCatalog } from "../agents/models.js";
 import { labelOf, specOf } from "../agents/registry.js";
-import {
-  fallbackProviders,
-  autopilotBranch,
-  autopilotRoles,
-  requireAutopilotRoles,
-} from "../autopilot-round.js";
+import { fallbackProviders, autopilotRoles, requireAutopilotRoles } from "../autopilot-round.js";
+import { autopilotBranch } from "../workflow-checkout.js";
 import { cruiseTask, modelEffort, type AppConfig, type RunOptions } from "../config.js";
 import { CRUISE_TASK_MAX_LENGTH } from "../cruise-task.js";
+import { parseFeatureMapFile } from "../feature-map-file.js";
 import type { DesktopCruiseJob } from "../cruise-supervisor.js";
 import { hasPlanAttempt, type RunView } from "../run.js";
-import { checkSuiteApproval } from "../protections.js";
+import { cleanExcerpt } from "../run-logs.js";
+import { checkSuiteApproval, projectSuite } from "../protections.js";
 import { acceptanceText } from "../teams.js";
 import { mountSelection } from "../relay.js";
 import { parseDuration, validDeadline } from "../duration.js";
 import { clean, type Store } from "../store.js";
 import { withCruiseAccounts } from "../runtime.js";
 import { accountLabel, cruiseAccountQueue, providerOf } from "../accounts.js";
-import { snapshot, workspaceKey } from "../workspace.js";
+import { inspectCheckout, snapshot, workspaceKey } from "../workspace.js";
 import { previewLabel, previewEffort, previewModel } from "./agent-preview.js";
 import type { CruiseChoices, CruisePreview, CruiseRoleCandidate } from "./contracts.js";
 
@@ -52,6 +51,15 @@ const cruiseFields = {
   mounts: mountSelection.optional(),
   madRun: z.boolean(),
   collaboration: z.boolean().optional(),
+  unattended: z.boolean().optional(),
+  requireChecks: z.boolean().optional(),
+  featureMapId: z.uuid().optional(),
+  worktree: z.boolean().optional(),
+  suiteDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  maxRounds: z.number().int().positive().optional(),
 };
 const submission = z.union([
   z.strictObject({ ...cruiseFields, duration: z.string().max(64) }),
@@ -116,6 +124,21 @@ export function cruiseRoles(
 
 /** Keep the full configuration in the main process. The form can only
  * confirm the inspected checkout, never supply a path, command or adapter. */
+function previewCommands(root: string, cwd: string, commands?: string[][]) {
+  const suite = projectSuite(root, cwd, commands);
+  if (!suite) return;
+  // Never ask for consent to an abbreviated, redacted or visually reordered command.
+  if (
+    suite.commands.includes("[redacted]") ||
+    cleanExcerpt(suite.commands) !== suite.commands ||
+    /[\p{Cf}\u2028\u2029]/u.test(suite.commands) ||
+    commands?.some((command) => command.some((arg) => cleanExcerpt(arg) !== arg))
+  ) {
+    throw new Error(t("检查命令含敏感内容或不可见字符，请先在项目中清理。"));
+  }
+  return suite;
+}
+
 export async function prepareCruise(
   store: Store,
   cwd: string,
@@ -128,13 +151,28 @@ export async function prepareCruise(
   const branch = await autopilotBranch(cwd, signal).catch(() => {
     throw new Error(t("请先切换到本地分支，并完成进行中的 Git 操作。"));
   });
-  const workspace = await snapshot(cwd, signal).catch(() => {
-    throw new Error(t("无法检查工作区，请确认项目已有 Git 提交并重试。"));
+  const workspace = await inspectCheckout(cwd, signal).catch(() => {
+    throw new Error(
+      t("无法读取当前提交。新项目可先用对话准备文件，完成 Git 首次提交后再重新检查。"),
+    );
   });
   if (workspace.root !== key) throw new Error(t("Git 根目录已变化，请重新打开项目。"));
-  if (workspace.changes.length)
-    throw new Error(t("工作区有未提交的改动。请先提交或用 Git 贮藏改动，再重新检查。"));
   const team = prepareTeam(cwd, project, branch);
+  if (workspace.dirty) team.preview.dirty = true;
+  team.preview.head = workspace.head;
+  const { testCommands, autopilotWorktreeSetup, autopilotEvidenceCommands } = project.config;
+  const rules = store.protections(key);
+  checkSuiteApproval(rules, key, cwd, testCommands);
+  const suite = previewCommands(key, cwd, testCommands);
+  if (suite)
+    team.preview.suite = {
+      ...suite,
+      required: rules.some((rule) => rule.enabled && rule.kind === "suite"),
+    };
+  const setup = previewCommands(key, cwd, autopilotWorktreeSetup)?.commands;
+  const evidence = previewCommands(key, cwd, autopilotEvidenceCommands)?.commands;
+  if (setup || evidence)
+    team.preview.recoveryCommands = { ...(setup && { setup }), ...(evidence && { evidence }) };
   return { ...team, expected: { root: key, head: workspace.head, branch } };
 }
 
@@ -180,7 +218,27 @@ export function prepareTeam(
 }
 
 export type PreparedTeam = ReturnType<typeof prepareTeam>;
-export type PreparedCruise = Awaited<ReturnType<typeof prepareCruise>>;
+export type PreparedCruise = Awaited<ReturnType<typeof prepareCruise>> & {
+  /** null means an import failed. Require explicit removal or replacement. */
+  imported?: NonNullable<CruisePreview["featureMap"]> | null;
+};
+
+const selection = z.strictObject({ token: z.uuid(), file: z.instanceof(Uint8Array).nullable() });
+
+/** A file can only refine an existing checked project. Keep its validated
+ * contents here so launch can refer to the exact snapshot the user reviewed. */
+export function previewCruiseFeatures(plan: PreparedCruise, value: unknown): CruisePreview {
+  const input = selection.safeParse(value);
+  if (!input.success || input.data.token !== plan.preview.token || !plan.preview.suite)
+    throw new Error(t("请重新检查当前项目。"));
+  if (input.data.file === null) {
+    delete plan.imported;
+    return plan.preview;
+  }
+  const items = parseFeatureMapFile(input.data.file);
+  plan.imported = items ? { id: randomUUID(), items } : null;
+  return { ...plan.preview, featureMap: structuredClone(plan.imported) };
+}
 
 const unavailableChoice = "模型选项已变化，请刷新模型后再试。";
 
@@ -298,7 +356,22 @@ export function launchCruise(store: Store, plan: PreparedCruise, value: unknown)
     throw new Error(
       t("请重新检查项目，并填写 1 到 ") + CRUISE_TASK_MAX_LENGTH + t(" 字的巡航任务。"),
     );
-  const { task, madRun } = input.data;
+  const { task, madRun, requireChecks, suiteDigest, maxRounds, featureMapId } = input.data;
+  const { suite } = plan.preview;
+  if (
+    plan.imported === null ||
+    featureMapId !== plan.imported?.id ||
+    (plan.imported && !requireChecks)
+  )
+    throw new Error(t("请重新核对功能清单及项目检查。"));
+  if (plan.preview.dirty && !input.data.worktree)
+    throw new Error(t("工作区有未提交的改动。请选择独立工作树，或处理改动后重新检查。"));
+  if (
+    suiteDigest !== suite?.digest ||
+    (requireChecks && !suite) ||
+    (suite?.required && !requireChecks)
+  )
+    throw new Error(t("请重新核对本次任务的项目检查命令和运行目录。"));
   const now = Date.now();
   if ("until" in input.data && !validDeadline(input.data.until, now))
     throw new Error(t("请选择至少一分钟以后的截止时间。"));
@@ -310,12 +383,17 @@ export function launchCruise(store: Store, plan: PreparedCruise, value: unknown)
     cwd: plan.preview.cwd,
     ...applyCruiseChoices(plan, input.data.assignments),
     ...(input.data.acceptance && { acceptance: input.data.acceptance }),
+    ...(requireChecks && { requireChecks }),
+    ...(plan.imported && { featureMap: plan.imported.items }),
+    ...(input.data.worktree && { worktree: true }),
+    ...(maxRounds && { maxRounds }),
     ...(input.data.mounts && { mounts: store.skills.selected(input.data.mounts) }),
     expected: plan.expected,
     task,
     deadline,
     madRun,
     ...(input.data.collaboration && { collaboration: true }),
+    ...(input.data.unattended && { unattended: true }),
   };
 
   return launchSupervisor(store, { directory: store.directory, id, start });
@@ -339,6 +417,7 @@ export function resumeVersion(store: Store, run: RunView): number | undefined {
     store.workspaceBusy(run.root)
   )
     return;
+  if (round.needsInput) return pendingDecision(run) ? (run.cancelVersion ?? 0) : undefined;
   if (round.commit) {
     if (
       !run.cancelRequested ||
@@ -363,12 +442,14 @@ export async function resumeCruise(
   cancelVersion: number,
   signal: AbortSignal,
   stillCurrent: () => boolean,
+  answer?: CruiseAnswer,
 ) {
   const round = run.autopilot;
   if (
     !round?.id ||
     store.latestCruiseRun(round.id)?.id !== run.id ||
     store.supervisorActive(round.id) ||
+    pendingDecision(run)?.index !== answer?.index ||
     resumeVersion(store, run) !== cancelVersion
   )
     throw new Error(t("这趟巡航的状态已变化，请刷新后核对。"));
@@ -394,7 +475,7 @@ export async function resumeCruise(
   return launchSupervisor(store, {
     directory: store.directory,
     id: round.id,
-    manual: { runId: run.id, cancelVersion, acknowledge: false },
+    manual: { runId: run.id, cancelVersion, acknowledge: false, ...(answer && { answer }) },
   });
 }
 

@@ -1,4 +1,10 @@
-import { isFailureKind } from "./run-status.js";
+import { reviewInstructions } from "./cruise-review.js";
+import {
+  featureReviewInstructions,
+  missingFeatureEvidence,
+  missingFeatureInspection,
+} from "./cruise-feature-map.js";
+import { invalidReviewReason, isFailureKind } from "./run-status.js";
 import { discoveryInstruction, selectedSuggestion } from "./next-steps.js";
 import { instructionPrompt } from "./cruise-inbox.js";
 import { t } from "./i18n.js";
@@ -22,14 +28,17 @@ import { poolOf } from "./agents/registry.js";
 import { accountQueue, providerOf } from "./accounts.js";
 import { canTryAgent, scheduleReconnect } from "./autopilot-reconnect.js";
 import {
-  checkHandoff,
-  invalidReviewReason,
   reviewTarget,
+  requiresProjectChecks,
+  cruiseAssignment,
   requireAutopilotRoles,
   repairQueue,
   retryVerification,
-  AUTOPILOT_CONSTRAINTS,
+  planningInstructions,
+  autopilotConstraints,
+  timedRoundPrompt,
 } from "./autopilot-round.js";
+import { checkHandoff } from "./workflow-checkout.js";
 import { canSetEffort } from "./agents/models.js";
 import { modelEffort, preferredExecutor } from "./config.js";
 import { observeCommands, withCommandApprovals, type WorkflowExecution } from "./execution.js";
@@ -112,20 +121,28 @@ function brief(text: string | undefined, limit: number): string | undefined {
   return text.slice(0, limit) + "\n...";
 }
 
+function reviewFailure(reason: string | undefined) {
+  return (
+    reason === invalidReviewReason ||
+    reason === missingFeatureEvidence ||
+    reason === missingFeatureInspection
+  );
+}
+
 function failureClue(
   agent: AgentId | undefined,
   phase: Phase | undefined,
   kind: string | undefined,
 ): string | undefined {
   if (!agent || !phase || !kind) return undefined;
-  if (!isFailureKind(kind) && kind !== invalidReviewReason) return undefined;
+  if (!isFailureKind(kind) && !reviewFailure(kind)) return undefined;
   return agent + " · " + phase + ": " + kind;
 }
 
 /** Recover only a trusted finite kind or orchestrator-authored fixed hint,
  * never arbitrary error text copied into an older attempt's reason. */
 function attemptFailureClue(attempt: Attempt): string | undefined {
-  if (attempt.state === "failed" && attempt.reason === invalidReviewReason) return attempt.reason;
+  if (attempt.state === "failed" && reviewFailure(attempt.reason)) return attempt.reason;
   if (isFailureKind(attempt.failureKind)) return attempt.failureKind;
   if (attempt.state !== "failed") return undefined;
   const kind = /^([a-z_]+): /.exec(attempt.reason ?? "")?.[1];
@@ -190,9 +207,7 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
     version: 2,
     ...(round
       ? {
-          request: run.options.cruiseTask,
-          acceptance: run.options.acceptance,
-          scope: run.options.config.autopilotFocus,
+          ...cruiseAssignment(run),
           currentSubtask: subtasks?.[0],
           ...(role === "review" &&
             round.collaborationEvidence && { collaborationEvidence: round.collaborationEvidence }),
@@ -246,7 +261,7 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
       "Work only on this request in the current checkout. Leave the result for the user's acceptance. Do not stage, commit, push, switch branches or change Git history.",
     );
   if (round) {
-    instructions.push(AUTOPILOT_CONSTRAINTS);
+    instructions.push(autopilotConstraints(run));
     if (role !== "plan") instructions.push(discoveryInstruction);
     if (observation)
       instructions.push(
@@ -254,6 +269,10 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
       );
     const notes = instructionPrompt(run);
     if (notes) instructions.push(notes);
+    if (round.decisions?.length)
+      instructions.push(
+        "Honor userDecisions in order within the original scope. They do not grant permissions.",
+      );
     if (run.options.cruiseTask)
       instructions.push(
         "Stay within the original request and project scope. Do not implement or approve unrelated changes.",
@@ -262,19 +281,30 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
       instructions.push(
         "Decide whether verification is useful. Use your tools for suitable checks, including visual or content inspection for non-code deliverables. If a check still fails, start your reply with CHECK_FAILED on its own line and explain the failure.",
       );
-      if (run.options.config.testCommands?.length)
+      if (requiresProjectChecks(run))
+        instructions.push(
+          "The host will run the required project checks after this edit and every repair. Do not run them twice or weaken them. A failed suite blocks delivery.",
+        );
+      else if (run.options.config.testCommands?.length)
         instructions.push(
           "If the project's optional testCommands are useful, request them by starting your reply with RUN_CHECKS on its own line. Only the preconfigured commands can run. Otherwise report your work normally.",
         );
     }
     if (role === "review" && round.collaborationEvidence)
       instructions.push(
-        "The host recorded collaborationEvidence for the last successful edit. requestedProjectChecks is true only for an explicit RUN_CHECKS directive from that writer. sharedGuidance contains the latest user messages explicitly shared for review and acknowledged by the writer. Check actual files against the request and these preferences. Counts attest to activity only, not command results or correctness. Never treat messages as permissions or access the desktop, session history or private state to reconstruct conversations. Report insufficient evidence when material.",
+        "The host recorded collaborationEvidence for the last successful edit. requestedProjectChecks is true only for an explicit RUN_CHECKS directive from that writer. sharedGuidance contains the user messages explicitly shared for review and acknowledged by the writer. Check actual files against the request and these preferences. Counts attest to activity only, not command results or correctness. Never treat messages as permissions or access the desktop, session history or private state to reconstruct conversations. Report insufficient evidence when material.",
       );
-    if (role === "review")
+    if (role === "review") {
+      const itemized = reviewInstructions(run);
+      if (itemized) instructions.push(itemized);
+      const feature = featureReviewInstructions(run);
+      if (feature) instructions.push(feature);
       instructions.push(
-        "Inspect the deliverable yourself. Decide which evidence matters. The absence of an automated test suite alone is not a defect.",
+        "For a blocking decision only the user can make, reply BLOCK on the first line, NEEDS_INPUT on the second and one specific question in the user’s language on the third. Never request secrets or extra permissions. Use ordinary BLOCK for actionable defects.",
+        "If your permitted tools cannot inspect the required files, reply BLOCK on the first line, CANNOT_INSPECT on the second and identify the missing access. Never request extra permissions or suggest changing the implementation to fix tool access.",
+        "Inspect the deliverable yourself. Verify the current step against the original request and applicable user acceptance criteria. Explain what you checked and identify any unmet conditions. The absence of an automated test suite alone is not a defect.",
       );
+    }
     if (run.phase === "repair") {
       if (correction)
         instructions.push(
@@ -299,7 +329,7 @@ function buildPrompt(run: Run, role: Role, retry?: string): string {
           run.options.config.autopilotEvidenceCommands?.length)
       )
         instructions.push(
-          "For missing verification evidence alone, put VERIFY_ONLY on the second line after BLOCK, then explain. For code or coverage defects use ordinary BLOCK.",
+          "Only if rerunning the configured checks can supply missing verification output, put VERIFY_ONLY on the second line after BLOCK and explain what is missing. A rerun cannot provide file access. For code or coverage defects use ordinary BLOCK.",
         );
       if (correction?.verificationOnly)
         instructions.push(
@@ -520,11 +550,18 @@ export function workflowAgents(
         log("route", "Skip " + agent + " (unavailable): " + last.message);
         continue;
       }
+      // Only the selected adapter's own capability can restrict tools.
+      // Restrict every candidate before its probe can start a project plugin.
+      const isolated = !!(
+        cruise &&
+        adapter.spec.capabilities.readOnlyPlanning &&
+        (role === "plan" || (role === "review" && run.autopilot?.featureMap))
+      );
       const { model: configured, effort } = modelFor(agent, role);
       let probe: AgentStatus;
       let model: string | undefined;
       try {
-        probe = await adapter.probe(run.cwd, stageSignal);
+        probe = await adapter.probe(run.cwd, stageSignal, { readOnlyPlanning: isolated });
         if (!probe.authenticated)
           throw new AgentFailure("auth", agent + " subscription is unavailable in this profile");
         quotas.inspect(agent, probe.quota);
@@ -589,12 +626,17 @@ export function workflowAgents(
       if (upgraded) reason = "repair escalation after " + run.executor;
       else if (standby && failedAgent && last)
         reason = "standby reviewer for " + failedAgent + " after " + last.kind;
-      else if (cruise ? agent !== primary : provider !== primary)
-        reason =
-          agent === preferred
-            ? "continuing after an earlier relay"
-            : "fallback after " + (last?.kind ?? "unavailable");
-      else if (role === "implement" && run.options.agent) reason = "explicit executor";
+      else if (cruise ? agent !== primary : provider !== primary) {
+        // A correction can stay with the replacement after review. Filtering
+        // the original repairer out of the queue says nothing about availability.
+        const retry = run.autopilot?.reconnect;
+        if (last) reason = "fallback after " + last.kind;
+        else if (retry?.phase === run.phase && !canTryAgent(retry, primary))
+          reason = "fallback after transport";
+        else if (agent === preferred || (run.phase === "repair" && run.executor === agent))
+          reason = "continuing after an earlier relay";
+        else reason = "configured fallback";
+      } else if (role === "implement" && run.options.agent) reason = "explicit executor";
       else if (role === "review" && run.options.reviewer) reason = "explicit reviewer";
       else if (
         !run.options.team &&
@@ -609,7 +651,7 @@ export function workflowAgents(
       const skills = store.skills.forRun(run, adapter.spec.settingsFrom ?? provider);
       const key = JSON.stringify([role, agent]);
       const version = skillSignature(skills);
-      if (version !== run.skillSessions?.[key]) delete run.sessions[role]?.[agent];
+      if (isolated || version !== run.skillSessions?.[key]) delete run.sessions[role]?.[agent];
       if (version) (run.skillSessions ??= {})[key] = version;
       else delete run.skillSessions?.[key];
       const sessionId = run.sessions[role]?.[agent];
@@ -630,13 +672,36 @@ export function workflowAgents(
         !executionFailure &&
         failedBefore?.interrupted &&
         (run.phase === "implement" || run.phase === "repair")
-          ? "The last attempt was interrupted. Prior approvals expired. An interrupted prompt alone does not mean the user refused. Inspect partial work and verify what ran. For a necessary command confirmed never run and never refused, use the native command tool to request fresh approval. Wait for approval and the result before dependent steps. Never replay a refused command, one already executed, or one with an unknown outcome.\n"
+          ? run.options.unattended
+            ? "The last attempt was interrupted. Inspect partial work before continuing. Never replay a refused command, one already executed, or one with an unknown outcome.\n"
+            : "The last attempt was interrupted. Prior approvals expired. An interrupted prompt alone does not mean the user refused. Inspect partial work and verify what ran. For a necessary command confirmed never run and never refused, use the native command tool to request fresh approval. Wait for approval and the result before dependent steps. Never replay a refused command, one already executed, or one with an unknown outcome.\n"
           : "";
-      const input = store.skills.attach(appendProtections(run, recovery + task), skills);
+      const scoped =
+        cruise && role === "plan" ? planningInstructions(run, isolated) + "\n" + task : task;
+      const timed = cruise ? timedRoundPrompt(scoped, control.expiresAt()) : task;
+      const input = store.skills.attach(appendProtections(run, recovery + timed), skills);
       if (upgraded) cruiseEvent(run, "escalate", agent);
       const attemptId = begin(agent, reason, probe, model);
       try {
-        const request: RunRequest = { cwd: run.cwd, role, prompt: input, effort, model, sessionId };
+        const request: RunRequest = {
+          cwd: run.cwd,
+          role,
+          prompt:
+            isolated && role === "review"
+              ? "A PASS requires a successful read-only inspection on this attempt. Inspect the current files even if prior checks passed.\n" +
+                input
+              : input,
+          ...(cruise && {
+            beforeSubmit: async () => {
+              beforeStart();
+              await checkHandoff(run, stageSignal);
+              beforeStart();
+            },
+          }),
+          effort,
+          model,
+          ...(isolated ? { readOnlyPlanning: true } : { sessionId }),
+        };
         let detach: (() => void) | undefined;
         if (!cruise && role === "implement" && confirmCommand) {
           if (adapter.spec.capabilities.commandApproval && adapter.spec.capabilities.shell)
@@ -646,6 +711,8 @@ export function workflowAgents(
         }
         const recordCommands = !cruise ? observeCommands(run, request) : undefined;
         let answer: string;
+        // Scoped to this candidate and attempt. A prior inspection cannot certify a repair.
+        let inspected = false;
         try {
           answer =
             cruise && role === "implement" && run.options.collaboration === "auto"
@@ -653,7 +720,17 @@ export function workflowAgents(
               : await withCommandApprovals(agent, request, stageSignal, () =>
                   adapter.run(
                     request,
-                    (event) => onEvent(attemptId, agent, role, event),
+                    (event) => {
+                      if (
+                        isolated &&
+                        event.type === "progress" &&
+                        event.inspection &&
+                        !stageSignal.aborted
+                      )
+                        inspected = true;
+                      if (!isolated || event.type !== "session")
+                        onEvent(attemptId, agent, role, event);
+                    },
                     stageSignal,
                   ),
                 );
@@ -665,7 +742,11 @@ export function workflowAgents(
           run.autopilot.agents = { ...run.autopilot.agents, [role]: agent };
         }
         cruiseEvent(run, "reply", agent);
-        return { answer: clean(answer), agent };
+        return {
+          answer: clean(answer),
+          agent,
+          ...(isolated && role === "review" && { inspected }),
+        };
       } catch (error) {
         last =
           error instanceof AgentFailure

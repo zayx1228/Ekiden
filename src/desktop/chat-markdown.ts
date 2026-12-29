@@ -1,4 +1,5 @@
 import { providerName } from "../account-identity.js";
+import { chatMessages } from "../chat-orchestration.js";
 import { clipboardLimit } from "../text-limits.js";
 import { t } from "../i18n.js";
 import type { ConversationPage, ConversationTurn } from "./contracts.js";
@@ -42,7 +43,7 @@ export async function chatMarkdown(
       if (!turn.id || seen.has(turn.id)) throw new Error(incomplete);
       seen.add(turn.id);
       const parts = [
-        [user, turn.request],
+        ...chatMessages(turn).map((text) => [user, text] as const),
         [speaker(turn), turn.answer],
         [implementation, turn.implementation],
         [review, turn.review],

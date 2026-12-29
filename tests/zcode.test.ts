@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AgentFailure } from "../src/adapters/types.js";
+import { AgentFailure } from "../src/adapters/types.js";
 import { ZCodeAdapter } from "../src/adapters/zcode.js";
 import * as processes from "../src/process.js";
 
@@ -103,6 +103,37 @@ function fixture(
 }
 
 describe("ZCodeAdapter", () => {
+  it("guards ZCode input after inline quota and before launching a batch turn", async () => {
+    const f = fixture();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ usage: {} }));
+    const command = vi.spyOn(processes, "runCommand");
+    const order: string[] = [];
+    await expect(
+      new ZCodeAdapter(f.wrapper).run(
+        {
+          cwd: f.root,
+          role: "implement",
+          prompt: "private request",
+          checkQuota: () => order.push("quota"),
+          beforeSubmit: async () => {
+            await Promise.resolve();
+            order.push("guard");
+            throw new AgentFailure("permission", "checkout changed");
+          },
+        },
+        vi.fn(),
+        AbortSignal.timeout(10_000),
+      ),
+    ).rejects.toMatchObject({
+      kind: "permission",
+      stopped: true,
+      beforeTurn: true,
+      message: "checkout changed",
+    });
+    expect(order).toEqual(["quota", "guard"]);
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it("uses the configured provider default without a project model", async () => {
     const f = fixture(undefined, { providerId: "opencode-go-chat", modelId: "kimi-k3" });
     const emitted: unknown[] = [];

@@ -246,6 +246,30 @@ it("does not turn a review block into an accept action", async () => {
   expect(() => f.controller.resultFeedback({ id: f.run.id, vote: "accepted" })).toThrow();
 });
 
+it("keeps an empty delivery out of the way, but flags commits without a confirmed version", async () => {
+  installFakeDom();
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const host = document.createElement("div");
+  const api = { deliveryWindow: async () => ({}) } as unknown as DesktopApi;
+  const display = mountDelivery(host, api);
+  const running = {
+    cruiseId: "c",
+    status: "running",
+    canCancel: true,
+    commits: 0,
+  } as DesktopCruise;
+  display.update(running, "/workspace");
+  await Promise.resolve();
+  expect(host.hidden).toBe(true);
+  expect(host.textContent).toBe("");
+  display.update({ ...running, commits: 1 }, "/workspace");
+  await vi.waitFor(() => expect(host.textContent).toContain("未确认可取出"));
+  expect(host.hidden).toBe(false);
+  expect(host.querySelector("button")).toBeNull();
+});
+
 it("opens the precise late delivery without an unrelated missing-version warning", async () => {
   installFakeDom();
   onTestFinished(() => {
@@ -265,12 +289,14 @@ it("opens the precise late delivery without an unrelated missing-version warning
     }),
   } as unknown as DesktopApi;
   const play = vi.fn(() => true);
-  mountDelivery(host, api, play).update(
-    { cruiseId: "c", status: "succeeded", commits: 1 } as DesktopCruise,
-    "/workspace",
-  );
-  await vi.waitFor(() => expect(host.textContent).toContain("截止后交付"));
-  expect(host.textContent).not.toContain("没有可确认");
+  const display = mountDelivery(host, api, play);
+  const current = { cruiseId: "c", status: "blocked", commits: 1 } as DesktopCruise;
+  display.update({ ...current, stage: { phase: "plan", waiting: true } }, "/workspace");
+  await vi.waitFor(() => expect(host.textContent).toContain("截止后版本"));
+  expect(host.textContent).not.toContain("未确认可取出");
+  expect(host.textContent).not.toContain("回放本轮");
+  display.update(current, "/workspace");
+  await vi.waitFor(() => expect(host.textContent).toContain("回放本轮"));
   host.querySelector("button")!.click();
   expect(play).toHaveBeenCalledWith("late");
 });

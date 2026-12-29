@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { t } from "../i18n.js";
+import { cruiseTitle } from "./cruise-records.js";
 import type { CruiseBrief, DesktopApi, FilePreview, GitFileStat } from "./contracts.js";
 import { renderDiff } from "./diff-navigation.js";
 import { sheet } from "./sheet.js";
@@ -178,7 +179,8 @@ export function playResults(
     const commit = item.commit!;
     range.value = String(to);
     count.textContent = to + 1 + " / " + scenes.length;
-    title.textContent = title.title = item.objective || t("第 {0} 轮", item.round);
+    title.title = item.objective || t("第 {0} 轮", item.round);
+    title.textContent = cruiseTitle(title.title);
     detail.textContent = [
       t("第 {0} 轮", item.round),
       commit.slice(0, 9),

@@ -166,6 +166,8 @@ describe("status worktree setup retry summary", () => {
       "Setup retry: waiting for automatic retry at " + new Date(now + 1000).toISOString(),
     );
     expect(human).toContain("Message: Worktree setup failed: EBUSY");
+    expect(human).not.toContain("Stop reason:");
+    expect(human).not.toContain("start a new cruise");
 
     const raw = await status(f.directory, run.id, "--json");
     expect(raw).not.toContain("Setup retry");

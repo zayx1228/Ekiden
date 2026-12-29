@@ -818,6 +818,17 @@ it("renders real sidebar rows and opens same-name projects and sessions by ident
   );
   redraw();
 
+  const currentRow = () =>
+    projects.querySelectorAll(".chat-row").find((row) => row.dataset.chat === "chat-a")!;
+  const before = currentRow();
+  before.focus();
+  render(snapshot, "chat-a", new Map([["chat-a", "未发送"]]));
+  expect(currentRow()).not.toBe(before);
+  expect(doc.activeElement).toBe(currentRow());
+  task.focus();
+  redraw();
+  expect(doc.activeElement).toBe(task);
+
   toggle.click();
   filter.value = "同名";
   filter.dispatch("input", {});
@@ -1204,7 +1215,7 @@ it("links the search toggle to its filter and highlights the selected result", (
   expect(html).toContain('id="chat-filter"');
 
   expect(css).toMatch(
-    /\.project-title\[data-search-selected="true"\],\s*\.chat-row\[data-search-selected="true"\]\s*\{[^}]*box-shadow:\s*inset 3px 0 0[^}]*inset 0 0 0 1px/s,
+    /\.project-title\[data-search-selected="true"\],\s*\.chat-row\[data-search-selected="true"\]\s*\{[^}]*background:\s*var\(--accent-soft\)[^}]*box-shadow:\s*inset 2px 0 0 var\(--accent\)/s,
   );
   expect(css).toMatch(
     /\.sidebar #search-toggle\[aria-expanded="true"\]\s*\{[^}]*background:\s*var\(--accent-soft\)/,

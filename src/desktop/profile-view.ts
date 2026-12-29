@@ -118,10 +118,7 @@ export function showProfiles(
   api: Pick<DesktopApi, "agentProfiles">,
   options: ProfileOptions = { task: "" },
 ) {
-  const { body, dialog, footer, report } = sheet(
-    t("Agent 能力档案"),
-    t("仅统计本项目最近 500 个任务。按角色、类型和难度分别比较，缺失数据用横线表示。"),
-  );
+  const { body, dialog, footer, report } = sheet(t("Agent 能力档案"));
   dialog.classList.add("profile-sheet");
   body.append(node("small", t("正在读取…")));
   const { task, token } = options;
@@ -132,6 +129,10 @@ export function showProfiles(
       body.replaceChildren();
       const order = [...workflowPhases, "agent"];
       const profiles = history.filter((item) => !token || item.role !== "agent");
+      if (!profiles.length) {
+        body.append(node("p", t("本项目还没有可比较的任务记录。")));
+        return;
+      }
       const picks = profiles
         .filter(
           (item) =>
@@ -191,7 +192,11 @@ export function showProfiles(
       const hint = node("details");
       hint.className = "profile-hint";
       hint.append(
-        node("summary", t("如何解读这些数据")),
+        node("summary", t("统计方式")),
+        node(
+          "p",
+          t("仅统计本项目最近 500 个任务。按角色、类型和难度分别比较，缺失数据用横线表示。"),
+        ),
         node(
           "p",
           t(
@@ -200,7 +205,7 @@ export function showProfiles(
         ),
       );
       const list = node("div");
-      body.append(hint, header, list);
+      body.append(header, list, hint);
       const draw = () => {
         const visible = profiles.filter(
           (row) =>
@@ -224,7 +229,7 @@ export function showProfiles(
           item.append(head, metrics(row));
           list.append(item);
         }
-        if (!visible.length) list.append(node("p", t("暂无匹配记录。完成几次任务后再来看。")));
+        if (!visible.length) list.append(node("p", t("没有符合筛选条件的记录。")));
       };
       filters.onchange = roles.onchange = draw;
       draw();

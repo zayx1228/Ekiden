@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 
 import { registered, type Unregistered } from "./helpers/agents.js";
+import { desktopChatProbe } from "./helpers/desktop-chat.js";
 import { optionsSchema } from "../src/config.js";
 import { DesktopController } from "../src/desktop/controller.js";
 import { DraftWriteQueue, settleSubmittedDraft } from "../src/desktop/draft-lifecycle.js";
@@ -15,12 +16,11 @@ import { workspaceKey } from "../src/workspace.js";
 
 function fakeWorker(turns: string[]): Unregistered {
   return {
-    probe: async () => {
-      throw new Error("Unexpected probe");
-    },
-    run: async ({ prompt }) => {
-      turns.push(prompt);
-      return "收到：" + prompt;
+    probe: desktopChatProbe,
+    run: async ({ prompt, readOnlyPlanning }) => {
+      expect(readOnlyPlanning).toBe(true);
+      turns.push(prompt.split("\n\nEkiden turn state.")[0]!);
+      return JSON.stringify({ kind: "answer", answer: "收到" });
     },
   };
 }

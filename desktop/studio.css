@@ -8,8 +8,7 @@
   place-items: center;
   border: 2px dashed var(--accent);
   border-radius: 18px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
 }
 #light-drop > div {
   display: flex;
@@ -19,7 +18,7 @@
   font-weight: 550;
 }
 dialog.studio-sheet {
-  width: min(542px, 92vw);
+  width: min(568px, 92vw);
   padding: 0;
   background: var(--raised);
   overflow: hidden;
@@ -43,7 +42,7 @@ dialog.studio-sheet {
   padding: 16px 22px;
 }
 .studio-sheet h1 {
-  font-size: 17px;
+  font-size: 18px;
   letter-spacing: -0.02em;
   margin: 0 auto 0 0;
 }
@@ -58,7 +57,7 @@ dialog.studio-sheet {
 .studio-body > p,
 #light-status {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--caption);
   line-height: 1.55;
   margin: 6px 0;
   overflow-wrap: anywhere;
@@ -70,10 +69,10 @@ dialog.studio-sheet {
   font-size: 15px;
   line-height: 1.6;
   padding: 10px 12px;
-  background: var(--side);
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  min-height: 100px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--edge);
+  min-height: 80px;
   max-height: 196px;
   field-sizing: content;
 }
@@ -90,13 +89,10 @@ dialog.studio-sheet {
   font-size: 13px;
 }
 #light-pick {
-  justify-content: center;
-  padding: 14px 12px;
+  padding: 9px 8px;
   color: var(--secondary);
-  border-radius: 10px;
-  border: 1px dashed var(--edge);
-  width: 100%;
-  margin: 8px 0 14px;
+  border-radius: var(--radius);
+  margin: 3px 0 12px -8px;
 }
 #light-pick:hover,
 #light-path:hover {
@@ -104,15 +100,23 @@ dialog.studio-sheet {
   background: var(--hover);
 }
 #light-dialog.receiving #light-pick {
+  width: 100%;
+  margin-left: 0;
+  justify-content: center;
+  outline: 1px dashed var(--accent);
   color: var(--accent);
   background: var(--accent-soft);
   border-color: var(--accent);
 }
 #light-path {
+  white-space: nowrap;
   color: var(--secondary);
   padding: 6px 8px;
   margin-left: -8px;
   border-radius: 7px;
+}
+#light-path bdi {
+  color: var(--ink);
 }
 #light-path bdi,
 #light-files bdi {
@@ -177,7 +181,20 @@ dialog.studio-sheet {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--caption);
+}
+@media (max-height: 620px) {
+  .studio-sheet header,
+  .studio-sheet footer {
+    padding-block: 12px;
+  }
+  #light-dialog .light-trial {
+    padding-block: 10px;
+    margin-top: 10px;
+  }
+  #light-pick {
+    margin-bottom: 8px;
+  }
 }
 #light-results {
   margin: 16px 0 8px;

@@ -49,7 +49,7 @@ export function stepName(key: StepAction) {
     "project-menu": t("项目操作"),
     "menu-archive": t("归档项目"),
     "project-open": t("打开项目"),
-    routing: t("路由与协作"),
+    routing: t("分工与模型"),
   }[key];
 }
 export function issueText(issue: StepIssue) {

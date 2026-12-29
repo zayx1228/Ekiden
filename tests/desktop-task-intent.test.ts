@@ -36,6 +36,7 @@ function fixture(checks = false) {
     });
     spec.capabilities.steer = true;
     spec.capabilities.delegate = !writer;
+    spec.capabilities.readOnlyPlanning = !writer;
     return {
       spec,
       async probe() {
@@ -49,6 +50,8 @@ function fixture(checks = false) {
       async run(request, emit, signal) {
         calls.push(request);
         emit({ type: "session", id: "private-" + request.role });
+        if (request.readOnlyPlanning)
+          return JSON.stringify({ kind: "answer", answer: "Follow-up received." });
         if (request.role === "plan") return plan;
         if (request.role === "review") return "PASS\nInspected the section.";
         if (writer) {
@@ -81,6 +84,7 @@ it("keeps discussion read-only and runs a named writer through planning, trusted
   await vi.waitFor(() => expect(ui.detail(first).status).toBe("succeeded"), wait);
   expect(ui.detail(first).intent).toBe("discuss");
   expect(calls[0]?.role).toBe("plan");
+  expect(calls[0]?.readOnlyPlanning).toBe(true);
   expect(calls[0]?.tools).toBeUndefined();
   expect(calls[0]?.confirmCommand).toBeUndefined();
   expect(calls[0]?.instructions).toContain("read-only");
@@ -324,6 +328,62 @@ it("declines a substituted command even when the original single-task prompt is 
   ui.decideCommand({ run, id: prompt.id, accept: true });
   await vi.waitFor(() => expect(ui.detail(run).status).toBe("blocked"), wait);
   expect(allowed).toBe(false);
+});
+
+it("expires a pending executor approval as soon as new guidance is accepted, before the next poll", async () => {
+  const { ui, adapters, git, path } = fixture();
+  const correction = "Keep the heading and update the text only.";
+  const decisions: boolean[] = [];
+  const plans: string[] = [];
+  adapters.lead.run = async (request, emit) => {
+    expect(request.readOnlyPlanning).toBe(true);
+    expect(request.confirmCommand).toBeUndefined();
+    expect(readFileSync(join(request.cwd, "notes.md"), "utf8")).toBe("# Notes");
+    emit({ type: "progress", text: "Read notes.md", inspection: true });
+    plans.push(request.prompt);
+    return JSON.stringify({ kind: "quick", summary: "Update the section." });
+  };
+  adapters.custom.run = async (request, _emit, signal) => {
+    const command = { command: "git status --porcelain", cwd: request.cwd };
+    const accepted = await request.confirmCommand!(command, signal);
+    decisions.push(accepted);
+    if (accepted)
+      writeFileSync(join(request.cwd, "notes.md"), "# Notes\nKeep keyboard navigation.\n");
+    return JSON.stringify({ kind: "done", answer: "Updated the text." });
+  };
+  const run = await ui.start({ task, primary: "custom" });
+  await vi.waitFor(() => expect(ui.awaitingApproval(run)).toBe(true), wait);
+  const before = ui.detail(run);
+  const first = before.approval!.id;
+  const attemptId = before.live!.members[0]!.attemptId;
+  const input = { runId: run, action: "steer", attemptId, text: correction };
+  ui.steerTask(input);
+  // These calls share the same stack. The old adapter has not yet seen its abort.
+  expect(ui.awaitingApproval(run)).toBe(false);
+  expect(ui.detail(run).approval).toBeUndefined();
+  expect(ui.view().runs[0]?.awaitingApproval).toBeFalsy();
+  expect(() => ui.decideCommand({ run, id: first, accept: true })).toThrow(/过期/);
+  await vi.waitFor(() => {
+    const current = ui.detail(run);
+    expect(current.approval).toBeDefined();
+    expect(current.approval!.id).not.toBe(first);
+  }, wait);
+  expect(decisions).toEqual([false]);
+  expect(git("status", "--porcelain")).toBe("");
+  expect(plans).toHaveLength(2);
+  expect(plans[1]).toContain(correction);
+  expect(() => ui.steerTask(input)).toThrow();
+  expect(() => ui.decideCommand({ run, id: first, accept: true })).toThrow(/过期/);
+  ui.decideCommand({ run, id: ui.detail(run).approval!.id, accept: true });
+  await vi.waitFor(() => expect(ui.detail(run).status).toBe("succeeded"), wait);
+  expect(decisions).toEqual([false, true]);
+  expect(ui.detail(run).conversation).toMatchObject([
+    {
+      reportedChecks: null,
+      orchestration: { history: [{ reason: "steer", steer: correction }] },
+    },
+  ]);
+  expect(readFileSync(path("notes.md"), "utf8")).toBe("# Notes\nKeep keyboard navigation.\n");
 });
 
 it("routes new instructions to one active desktop attempt only and never into its review", async () => {

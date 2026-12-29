@@ -5,96 +5,57 @@
   </picture>
 </p>
 
-<h1 align="center">换个 Agent，接着写。</h1>
+<h1 align="center">给一个目标，让 Agent 接力。</h1>
 
-<p align="center">Ekiden 驿传 · 编程 Agent 的桌面工作台与 CLI</p>
+<p align="center">Ekiden 驿传让你本机的编程 Agent 分工接力。对话里先只读规划，长任务按功能逐项验证、审查和本地提交。</p>
 
 <p align="center">
   <a href="https://github.com/zayx1228/Ekiden/releases/latest"><strong>下载</strong></a> &nbsp;·&nbsp;
+  <a href="https://zayx1228.github.io/Ekiden/media/ekiden-zh-CN.mp4">40 秒演示</a> &nbsp;·&nbsp;
   <a href="#本地试跑">本地试跑</a> &nbsp;·&nbsp;
   <a href="https://zayx1228.github.io/Ekiden/index.zh-CN.html">官网</a> &nbsp;·&nbsp;
   <a href="./docs/DESKTOP.zh-CN.md">手册</a> &nbsp;·&nbsp;
   <a href="./README.md">English</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/relay-zh-CN-dark.png">
-    <img src="./docs/assets/relay-zh-CN.png" width="100%" alt="执行者发现旧搜索结果覆盖了新结果，协调者接手检查清空输入框的情况，你补充要求保留方向键选择。">
-  </picture>
-  <br><sub>自主巡航 · 使用模拟数据演示实时协作</sub>
-</p>
-
-<details>
-<summary><strong>看接力动画</strong> &nbsp; 搜索框为什么卡顿？</summary>
-
-![接力示意动画，Codex 找出搜索卡顿的原因，OpenCode 修改代码，Codex 复核](./docs/assets/handoff.gif)
-
-</details>
-
-<details>
-<summary><strong>打开工作区</strong> &nbsp; 从方案到代码差异</summary>
-
-先问一句「为什么标题为空时，点目录会跳回页顶？」
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/workspace-dark.png">
-  <img src="./docs/assets/workspace-light.png" width="100%" alt="Ekiden 桌面端，左侧是项目与会话，右侧是对空标题问题的诊断">
-</picture>
-
-再打开差异视图，看看标题为空时用了哪个默认锚点。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/review-dark.png">
-  <img src="./docs/assets/review-light.png" width="100%" alt="在文件改动中逐行核对生成目录锚点的代码">
-</picture>
-
-</details>
-
-<details>
-<summary><strong>换你审查</strong> &nbsp; 测试通过，能提交了吗？</summary>
-
-**再试一次清空搜索框。** 假设你输入「北京」，马上删掉全部文字。请求稍后返回，空白页面却又冒出了「北京」的结果。
-
-原来的测试只检查了连续输入。请执行者补上「清空后忽略旧结果」的测试，再把改动交给独立会话审查。巡航只有在检查和审查都通过后才会提交。
-
-[查看如何验收一轮巡航](./docs/guide/autopilot.zh-CN.md#验收巡航成果)
-
-</details>
-
 <!-- guide -->
-
-## 同一对话切换 Agent
-
-小马传的是蓝色绶带，Agent 传的是一份你能亲手修改的任务说明。试着从一个小问题开始。
-
-「搜索框每打一个字，页面就卡一下。先帮我找原因，别改代码。」
-
-1. 选 **先聊聊**，让 Agent 只读排查，给出方案。
-2. 点 **按方案实施**，展开引用核对目标和约束。只需补充新要求，执行者可以自动选择。
-3. **只做这一件** 会运行已配置的检查，交给独立会话审查，然后停下来等你验收。何时提交由你决定。
-
-一个 Agent 就能起步。想分工时，可以让 Codex 找原因，OpenCode 写补丁。也可以通过 ACP 接入 Claude Agent、Gemini CLI、Kimi Code 或自己的工具。[查看各 Agent 能力](./docs/COMPATIBILITY.zh-CN.md)。
-
-[编辑交接内容](./docs/guide/chats.zh-CN.md#只交接选中的内容) · [从一句回复分出新对话](./docs/guide/branching.zh-CN.md) · [接入自己的 Agent](./docs/ADAPTER_GUIDE.zh-CN.md)
 
 ## 自主巡航
 
-「切换项目时保留草稿，补上回归测试，别动已有快捷键。」
+> 修复清空搜索框后旧结果重新出现的问题。保留键盘操作，补上回归测试。
 
-把这样的目标交给巡航，选好时长和团队。每轮只推进一个改动，经过独立审查才在本地提交。到点后，手上这一轮可以做完。巡航不会替你推送代码。
+在项目首页输入目标，点 **设置巡航**。写下验收条件，核对分工、项目检查和时限。遇到多项交付，规划者可以生成有依赖关系的功能清单。每轮只让一位执行者写入，项目检查和独立审查通过后才在本地提交，解锁下一项。
 
-- **途中改主意。** 开启实时协作后，协调者可以边检查边回答执行者的问题。同一工作区同时只有一位执行者改文件。你也能随时补一句「新会话的草稿也要保留」。
-- **需要终端授权。** 支持审批的执行者会在客户端展示命令和目录。你可以允许一次或拒绝，聊天消息不会授予权限。
-- **中途停下来。** 确认执行已停止后，从检查点继续。临时授权会失效，仍需执行的命令要重新申请。
+**回来先看三个地方**。功能清单显示哪些需求已验收，巡航历程记录谁接了谁的工作，报告列出提交、跳过的任务和还需人工确认的条件。不会自动推送或合并。
 
-[看巡航演示](./docs/guide/autopilot.zh-CN.md#在客户端启动巡航) · [设置实时协作](./docs/guide/autopilot.zh-CN.md#实时协作) · [验收巡航成果](./docs/guide/autopilot.zh-CN.md#验收巡航成果)
+![模拟 Agent 的真实巡航报告。先退回补测，再由 Relief 接手，复审后本地提交一次。](./docs/assets/cruise-report-zh-CN.png)
 
-### 多账号接力
+## 本地试跑
 
-账号触限后，Ekiden 会先判断能否安全重试，再按你的顺序尝试同一 Agent 的其他可用账号，最后才考虑备用 Agent。如果无法确认上次执行已停止，任务会暂停。
+在[安装依赖](#安装)后的源码仓库运行以下命令。本地脚本模拟四个 Agent 和一次限流，无需模型账号。临时 Git 仓库、独立工作树、调度、检查和提交都实际运行。
 
-[设置账号顺序](./docs/guide/accounts.zh-CN.md#管理多个账号) · [看接力动画](./docs/assets/failover.gif)
+```sh
+pnpm build
+pnpm example:cruise
+```
+
+1. **Pacer** 把目标拆成一项改动。**Builder** 修复问题，现有测试通过。
+2. **Scout** 发现测试遗漏了「清空后才收到响应」的情况，退回补测。此时没有提交。
+3. **Builder** 遇到模拟限流。**Relief** 拿到审查意见，沿用已有改动，补上回归测试。
+4. 回归测试通过，**Scout** 复审通过，标出方向键操作仍需手动核对。**Pacer** 在下一轮看到本地提交后收尾。
+
+预期结果是两轮、一次接力、一次本地提交。脚本还会把新测试放回旧版本，确认修复前失败、修复后通过，再清理临时仓库。[查看示例](./examples/README.zh-CN.md) · [查看实现](./scripts/example-cruise.mjs)
+
+要看更长的协作过程，运行 `pnpm example:teamwork`。两项功能依次解锁，审查者中途断线，接手的执行者补上遗漏测试。完成后重开数据库，脚本会确认没有重复派发或提交。
+
+## 放手之前
+
+- **决定如何验收。** 配置项目检查后，桌面端默认要求每轮通过，修复后也会重跑。没有检查命令时，报告会区分 Agent 自查和实际运行的测试。只读审查仍须通过。
+- **限制时长和轮数。** 没有可执行的下一步时，巡航会提前结束。到点后不再开新轮，当前轮仍可收尾。开启自动恢复可能增加用量。遇到限额时先试可用账号，再考虑你允许的候补。
+- **离开电脑前**，在「实时协作」中保持「接收额外命令申请」关闭。命令行可用 `--collaborate --unattended`。项目检查照常执行。需要你决定或无法确认上次调用已停止时，巡航会暂停。回来先看本地提交、跳过的任务和待核对条件。
+- **保护手上的工作。** 目录中有改动时，可选从当前提交新建[独立工作树](./docs/guide/worktrees.zh-CN.md)。旧改动留在原地。项目检查在本机执行，请先核对配置和命令。
+
+[巡航设置与报告](./docs/guide/autopilot.zh-CN.md) · [实时协作](./docs/guide/autopilot.zh-CN.md#实时协作) · [账号与候补](./docs/guide/accounts.zh-CN.md) · [命令行巡航](./docs/cli/autopilot.zh-CN.md)
 
 ## 安装
 
@@ -117,18 +78,13 @@ pnpm env:check
 pnpm desktop
 ```
 
-## 本地试跑
+## 同一对话切换 Agent
 
-无需登录，也不消耗模型额度。在装好依赖的源码目录中另开一个终端，让两个模拟 Agent 在临时 Git 仓库里跑一场接力。
+点 **改用对话** 或 **新建会话**。在默认的「对话」模式中，规划者只读查看代码，问题直接回答。小改动给出一两句话就交给执行者。复杂改动先列出步骤、文件、验证命令和重新规划的条件。执行中直接发补充要求，Ekiden 会等原调用确认停止，再带上进度重新规划。
 
-```sh
-pnpm build
-pnpm example:relay
-```
+普通对话会标明执行者自报的检查。需要项目命令和独立审查时，选 **单项任务**，由你决定是否提交。[查看对话流程](./docs/guide/chats.zh-CN.md) · `pnpm example:chat` 可离线验证执行中改口、只读问答和小改动。
 
-六条消息里，原对话选了 Copper，分支试了 Indigo。切回最初的 Agent 后，脚本会核对两条对话有没有串线。想让两条路线各自改文件，可以使用[独立工作树](./docs/guide/worktrees.zh-CN.md)。
-
-[第一次对话](./docs/guide/quickstart.zh-CN.md#第一次对话) · [轻任务](./docs/guide/quick-tasks.zh-CN.md) · [技能](./docs/guide/skills.zh-CN.md) · [命令行](./docs/CLI.zh-CN.md) · [常见问题](./docs/guide/troubleshooting.zh-CN.md)
+[编辑交接内容](./docs/guide/chats.zh-CN.md#只交接选中的内容) · [分支对话](./docs/guide/branching.zh-CN.md) · [接入自己的 Agent](./docs/ADAPTER_GUIDE.zh-CN.md) · [轻任务](./docs/guide/quick-tasks.zh-CN.md) · [排障](./docs/guide/troubleshooting.zh-CN.md)
 
 ## 参与项目
 

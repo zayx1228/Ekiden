@@ -179,10 +179,10 @@ it("covers every test file exactly once on Windows and keeps full Linux and Mac 
   );
 });
 
-it("keeps every static check in the parallel group before starting the full suite", () => {
+it("collects every parallel diagnostic and requires all static checks before the full suite", () => {
   const { scripts } = JSON.parse(read("package.json"));
   // A pnpm pattern can still succeed if a script is removed or renamed.
-  const match = /^pnpm run "\/(.+)\/" && pnpm test$/.exec(scripts.check);
+  const match = /^pnpm run --no-bail "\/(.+)\/" && pnpm test$/.exec(scripts.check);
   expect(match).not.toBeNull();
   const filter = new RegExp(match![1]!);
   expect(
@@ -233,7 +233,10 @@ it("keeps desktop and offline checks on each platform before upload or signing",
   expect(scripts["test:examples"].split(" && ")).toEqual([
     "node dist/cli.js doctor --config-only --config examples/ekiden.json",
     "node dist/cli.js doctor --config-only --config examples/autopilot.json",
+    "pnpm example:chat",
     "pnpm example:relay",
+    "pnpm example:cruise",
+    "pnpm example:teamwork",
   ]);
   type Step = { name?: string; run?: string; with?: { name?: string } };
   const steps: Step[] = pipeline.jobs.package.steps;

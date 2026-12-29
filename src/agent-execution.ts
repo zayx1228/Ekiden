@@ -1,4 +1,5 @@
 import { attachLive } from "./cruise-live.js";
+import { assertSubmission } from "./adapters/submission.js";
 import { appendProtections } from "./protections.js";
 import { t } from "./i18n.js";
 import { providerOf } from "./accounts.js";
@@ -30,6 +31,14 @@ export interface WorkerSession {
   connect?: (attemptId: string, request: RunRequest) => () => void;
 }
 
+export interface ChatStage {
+  /** Written by the adapter event handler, consumed only after a clean return. */
+  inspected?: true;
+  signal: AbortSignal;
+  steer: (text: string) => void;
+  check: (signal: AbortSignal, approval: boolean) => Promise<void>;
+}
+
 export function chatExecution(
   run: Run,
   store: Store,
@@ -38,7 +47,7 @@ export function chatExecution(
   predictionMode?: () => Preferences["predictions"],
   desktopInput = false,
 ) {
-  const { signal, log, beforeStart } = control;
+  const { log, beforeStart } = control;
   const active = new Set<Attempt>();
   function mode() {
     try {
@@ -51,7 +60,7 @@ export function chatExecution(
   let unconfirmed: "agent" | "worker" | undefined;
 
   function block(attempt: Attempt) {
-    if (attempt.phase === "agent" && !run.autopilot) unconfirmed ??= "agent";
+    if ((attempt.phase === "agent" || run.orchestration) && !run.autopilot) unconfirmed ??= "agent";
     else {
       unconfirmed = "worker";
       control.local.abort(new Error("Cannot confirm delegated work stopped"));
@@ -73,16 +82,22 @@ export function chatExecution(
     phase: Run["phase"],
     reason?: string,
     job?: WorkerSession,
+    stage?: ChatStage,
   ) {
+    const signal = stage ? AbortSignal.any([control.signal, stage.signal]) : control.signal;
     const adapter = adapters[agent];
     // Routing only offers registered agents. A worker may still name one that
     // was never launchable here.
     if (!adapter) throw new AgentFailure("configuration", agent + t(" 未安装"), true, true);
     beforeStart();
     const { spec } = adapter;
+    if (request.readOnlyPlanning && !spec.capabilities.readOnlyPlanning)
+      throw new AgentFailure("configuration", "Isolated planning unavailable", true, true);
     if (request.checkQuota && !adapter.inlineQuota) {
       const status = await adapter
-        .probe(run.cwd, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
+        .probe(run.cwd, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), {
+          readOnlyPlanning: !!request.readOnlyPlanning,
+        })
         .catch((error: unknown) => {
           // A probe can leave a local CLI running even though no model turn
           // started. Persist the hold before cancellation or routing can win.
@@ -108,7 +123,7 @@ export function chatExecution(
     }
     // Input preparation and quota probes yield to the UI. Never dispatch a
     // stale mount or resume a native session after the user changed it.
-    const primary = phase === "agent" && !job;
+    const primary = (phase === "agent" || !!stage) && !job;
     const skillOwner = spec.settingsFrom ?? providerOf(run.options.config, agent);
     function checkedSkills(expected?: SkillRef[]) {
       const current = store.skills.forRun(run, skillOwner, expected);
@@ -138,7 +153,7 @@ export function chatExecution(
         checkQuota(quota);
         if (adapter.inlineQuota) checkedSkills(skills);
       };
-    const predictions = primary && !run.options.light ? mode() : "off";
+    const predictions = primary && !stage && !run.options.light ? mode() : "off";
     const predict = predictions !== "off";
     let sampled: string | undefined;
     if (predict && predictions === "sample" && spec.capabilities.sample) {
@@ -170,6 +185,10 @@ export function chatExecution(
     const event = (item: AgentEvent) => {
       if (!active.has(attempt) || (signal.aborted && item.type !== "usage")) return;
       if (item.type === "output" || item.type === "progress") {
+        // Only a validated decision can produce user-visible chat output.
+        if (stage && item.type === "output") return;
+        if (stage && request.readOnlyPlanning && item.type === "progress" && item.inspection)
+          stage.inspected = true;
         if (item.type === "output") output = true;
         const name = primary ? item.type : "delegate-" + item.type;
         const text = visible && item.type === "output" ? visible.push(item.text) : item.text;
@@ -178,16 +197,57 @@ export function chatExecution(
         return;
       }
       if (item.type === "session") {
+        if (request.readOnlyPlanning) return;
         attempt.sessionId = item.id;
         if (job) job.sessionId = item.id;
-        if (primary) (run.sessions.agent ??= {})[agent] = item.id;
+        if (stage) (run.sessions.implement ??= {})[agent] = item.id;
+        else if (primary) (run.sessions.agent ??= {})[agent] = item.id;
       } else if (item.type === "model") attempt.model = item.id;
       else attempt.usage = item.usage;
       store.checkpoint(run, attempt);
     };
     let disconnect: (() => void) | undefined;
     try {
-      if (
+      if (stage) {
+        const live = store.openLive(
+          run,
+          attempt.id,
+          agent,
+          phase === "implement" ? "implement" : "inspect",
+          control.signal,
+        );
+        disconnect = live.close;
+        const current = live.interruptOnInput(stage.steer);
+        const stillActive = () => {
+          control.poll();
+          return !signal.aborted && current();
+        };
+        request.beforeSubmit = async () => {
+          if (stillActive()) {
+            await assertSubmission(() => stage.check(signal, false), signal);
+            if (stillActive()) return;
+          }
+          throw new AgentFailure("interrupted", t("已取消"), true, true);
+        };
+        // A separate quota probe may have yielded the checkout. Inline
+        // adapters invoke this same guard after their native handshakes.
+        if (!adapter.inlineQuota) await request.beforeSubmit();
+        const confirm = request.confirmCommand;
+        if (confirm) {
+          request.confirmCommand = async (...args) => {
+            if (!stillActive()) return false;
+            const approved = await confirm(...args).catch(() => false);
+            if (!stillActive() || !approved) return false;
+            try {
+              await assertSubmission(() => stage.check(signal, true), signal);
+              return stillActive();
+            } catch (error) {
+              if (error instanceof AgentFailure && !error.stopped) block(attempt);
+              return false;
+            }
+          };
+        }
+      } else if (
         desktopInput &&
         spec.capabilities.steer &&
         !run.autopilot &&
@@ -200,15 +260,23 @@ export function chatExecution(
       const raw = await withCommandApprovals(agent, request, signal, () =>
         adapter.run(request, event, signal),
       );
+      if (stage) disconnect?.();
       const tail = visible?.finish();
       if (tail) log("output", tail);
       const { answer: result, prediction } = visible
         ? splitPrediction(raw)
         : { answer: raw, prediction: undefined };
       control.poll();
-      if (signal.aborted) throw new AgentFailure("interrupted", String(signal.reason));
+      if (signal.aborted)
+        throw new AgentFailure(
+          "interrupted",
+          String(signal.reason),
+          true,
+          false,
+          stage ? raw : undefined,
+        );
       if (job && !result.trim()) throw new AgentFailure("unknown", "Worker returned no report.");
-      if (!output && result && primary) log("output", result);
+      if (!output && result && primary && !stage) log("output", result);
       if (!primary && result) attempt.observation = excerpt(result, 800);
       const draft = sampled ?? prediction;
       if (predict && draft && draft !== run.request.trim() && mode() === predictions)
@@ -217,7 +285,14 @@ export function chatExecution(
       return result;
     } catch (error) {
       control.poll();
-      if (primary && error instanceof AgentFailure && error.response && !error.beforeTurn) {
+      if (stage) disconnect?.();
+      if (
+        primary &&
+        !stage &&
+        error instanceof AgentFailure &&
+        error.response &&
+        !error.beforeTurn
+      ) {
         run.answer = clean(visible ? splitPrediction(error.response).answer : error.response).slice(
           0,
           64_000,
@@ -228,7 +303,9 @@ export function chatExecution(
         error instanceof AgentFailure &&
         error.stopped &&
         error.beforeTurn &&
-        (allowsFallback(error) || error.kind === "configuration")
+        (allowsFallback(error) ||
+          error.kind === "configuration" ||
+          (stage && error.kind === "permission"))
       )
         attempt.beforeTurn = true;
       attempt.state =

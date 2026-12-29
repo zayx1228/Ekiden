@@ -296,6 +296,67 @@ describe("status --cruises", () => {
     }
   });
 
+  it("distinguishes a partial cruise, an empty last round and a blocked round in human status", async () => {
+    const f = state();
+    const skipped = [1, 2, 3].map((i) => ({
+      runId: "skipped-" + i,
+      objective: "private skipped task " + i,
+    }));
+    const done = (r: Run) => {
+      r.phase = "done";
+    };
+    const close = add(
+      f.store,
+      f.root,
+      "trip",
+      6,
+      { maxRounds: undefined, commits: 2, noWork: true, skipped },
+      "succeeded",
+      true,
+      undefined,
+      done,
+    );
+    const empty = add(
+      f.store,
+      f.root,
+      "empty",
+      1,
+      { noWork: true },
+      "succeeded",
+      true,
+      undefined,
+      done,
+    );
+    const blocked = add(f.store, f.root, "blocked", 4, { skipped }, "blocked");
+    const before = rawState(f.directory);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const print = async (...args: string[]) => {
+      await program.parseAsync(["node", "cli.js", "--state-dir", f.directory, "status", ...args]);
+      return String(log.mock.calls.at(-1)?.[0]);
+    };
+    const english = await print("--cruises");
+    const row = (run: Run) => english.split("\n").find((line) => line.includes(run.id));
+    expect(row(close)).toContain("3 skipped");
+    expect(row(close)).not.toContain("succeeded");
+    expect(row(empty)).toContain("no work");
+    expect(row(blocked)).toContain("blocked");
+    const history = await print("--cruise-history", "trip");
+    expect(history).toContain("no work");
+    expect(history).not.toContain("skipped");
+    const text = await print(close.id);
+    expect(text).toContain("2 local commits");
+    expect(text).toContain("3 skipped");
+    expect(text).toContain("status --cruise-history trip");
+    expect([english, history, text].join("\n")).not.toMatch(
+      /private skipped task|skipped-1|preserved worktree/,
+    );
+    expect(JSON.parse(await print("--json", "--cruises"))).toEqual(f.store.cruises());
+    expect(JSON.parse(await print("--json", "--cruise-history", "trip"))).toEqual(
+      f.store.cruiseHistory("trip"),
+    );
+    expect(rawState(f.directory)).toEqual(before);
+  });
+
   it("prints human-readable and JSON summaries for the CLI", async () => {
     const f = state();
     add(f.store, f.root, "cruise-cli", 1);

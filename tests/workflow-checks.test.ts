@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { WorkflowExecution } from "../src/execution.js";
 import { runCommand } from "../src/process.js";
+import { checkHandoff } from "../src/workflow-checkout.js";
 import { runChecks, verificationCommands } from "../src/workflow-checks.js";
 
 vi.mock("../src/process.js", () => ({ runCommand: vi.fn() }));
-vi.mock("../src/autopilot-round.js", () => ({ checkHandoff: vi.fn() }));
+vi.mock("../src/workflow-checkout.js", () => ({ checkHandoff: vi.fn() }));
 
 // Use the real verification loop. The Git, SQLite and child process boundaries
 // are exercised by the evidence/review tests in autopilot.test.ts.
@@ -48,6 +49,7 @@ describe("verification command composition", () => {
       ["proof-b"],
     ]);
     expect(run.verifiedFingerprint).toBe("snapshot");
+    expect(checkHandoff).toHaveBeenCalledTimes(formal.length * 2 + 2);
   });
 
   it("keeps evidence after edits only in Mad Run and compares complete argument lists", () => {

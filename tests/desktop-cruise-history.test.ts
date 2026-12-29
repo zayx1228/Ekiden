@@ -37,7 +37,11 @@ import {
 } from "../src/desktop/cruise-history.js";
 import { CRUISE_PAGE_SIZE, DesktopController } from "../src/desktop/controller.js";
 import type { DesktopCruiseRound } from "../src/desktop/contracts.js";
-import { historyRow, historyWorkspaceClues } from "../src/desktop/cruise-records.js";
+import {
+  historyEntries,
+  historyRow,
+  historyWorkspaceClues,
+} from "../src/desktop/cruise-records.js";
 import * as runtime from "../src/runtime.js";
 import {
   Store,
@@ -107,10 +111,14 @@ class FakeNode {
   }
 }
 
-function renderRows(rounds: DesktopCruiseRound[]) {
+function stubHistoryDocument() {
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeNode(tag),
   });
+}
+
+function renderRows(rounds: DesktopCruiseRound[]) {
+  stubHistoryDocument();
   const clues = historyWorkspaceClues(rounds);
   return rounds.map((round, index) => historyRow(round, clues[index]) as unknown as FakeNode);
 }
@@ -1284,6 +1292,33 @@ describe("desktop cruise history view state", () => {
 });
 
 describe("desktop cruise history handoff rows", () => {
+  it("omits an identical checkout only in collapsed rows, keeping stop and uncommitted warnings", () => {
+    stubHistoryDocument();
+    const first: DesktopCruiseRound = {
+      runId: "one",
+      cruiseId: "repeat",
+      cwd: "/project",
+      branch: "main",
+      round: 1,
+      objective: "Check the filter. Watch for regressions.",
+      status: "blocked",
+      outcome: "stop-unconfirmed",
+      uncommitted: true,
+    };
+    const second = { ...first, runId: "two", round: 2 };
+    const same = historyEntries([first, second])[0] as unknown as FakeNode;
+    expect(byClass(same, "cruise-byline")?.textContent).toBe("第 1 轮");
+    expect(byClass(same, "cruise-record-project")?.textContent).toBe("Check the filter");
+    expect(byClass(same, "cruise-uncommitted")?.textContent).toBe("曾有未提交改动");
+    expect(byClass(same, "cruise-result")?.textContent).toBe("停止未确认");
+    expect(same.children[0]?.title).toContain("/project");
+    expect(textOf(same)).toContain("/project");
+    const different = historyEntries([
+      first,
+      { ...second, branch: "other" },
+    ])[0] as unknown as FakeNode;
+    expect(byClass(different, "cruise-byline")?.textContent).toContain("project · main");
+  });
   it("distinguishes committed, empty-plan and no-change endings from persisted records", async () => {
     const f = fixture();
     const store = new Store(f.state);
@@ -1327,6 +1362,8 @@ describe("desktop cruise history handoff rows", () => {
       const deliveredSummary = textOf(summaryOf(deliveredRow));
       const deliveredBrief = briefOf(deliveredRow);
       expect(deliveredBrief).toContain("完成本地提交");
+      expect(deliveredSummary).not.toContain(deliveredBrief);
+      expect(deliveredSummary).not.toContain("已完成");
       expect(deliveredBrief).not.toContain(commit.slice(0, 12));
       expect(deliveredBrief).not.toContain("展开");
       expect(deliveredSummary).not.toContain(commit.slice(0, 12));
@@ -1903,6 +1940,30 @@ describe("desktop cruise history handoff rows", () => {
       expectSafeStep(textOf(legacyRow));
     } finally {
       await controller.close();
+    }
+  });
+
+  it("shows a generated worktree once and keeps the full branch and path in the details", () => {
+    const worktreeName = "cruise-456789ab-1234-4567-9012-0123456789ab";
+    for (const base of ["D:\\tools\\worktrees\\", "/tmp/worktrees/"]) {
+      const entry = {
+        cruiseId: "c",
+        runId: "r",
+        status: "running" as const,
+        round: 1,
+        cwd: base + worktreeName,
+        branch: "refs/heads/ekiden/" + worktreeName,
+        outcome: "running" as const,
+      };
+      const row = renderRow(entry);
+      expect(byClass(row, "cruise-byline")?.textContent).toBe(
+        "独立工作树 · ekiden/cruise-456789ab…",
+      );
+      expect(textOf(detailFieldsOf(row))).toContain(entry.cwd);
+      expect(textOf(detailFieldsOf(row))).toContain(entry.branch);
+      expect(
+        textOf(summaryOf(renderRow({ ...entry, branch: "refs/heads/feature/" + worktreeName }))),
+      ).toContain("feature/" + worktreeName);
     }
   });
 

@@ -16,10 +16,13 @@ import {
 } from "./autopilot.js";
 import { mountSelection } from "./relay.js";
 import { acceptanceText } from "./teams.js";
+import { cruiseAnswer } from "./cruise-decision.js";
+import { featureMapSchema } from "./cruise-feature-map.js";
 import { configSchema, cruiseModels, cruiseTask } from "./config.js";
 import type { Publish } from "./execution.js";
+import { activeCliLanguage } from "./cli-language.js";
 import { createAdapters } from "./runtime.js";
-import { clean, Store } from "./store.js";
+import { clean, Store, type RunView } from "./store.js";
 
 // Only the launch contract crosses IPC. The database, not stdout or an agent
 // response, is authoritative for work, checkpoints and cancellation.
@@ -37,7 +40,11 @@ const jobSchema = z.strictObject({
       standbyReviewer: agentId.optional(),
       madRun: z.boolean().optional(),
       collaboration: z.boolean().optional(),
+      unattended: z.boolean().optional(),
       task: cruiseTask.optional(),
+      featureMap: featureMapSchema.optional(),
+      requireChecks: z.boolean().optional(),
+      worktree: z.boolean().optional(),
       cruiseModels: cruiseModels.optional(),
       mounts: mountSelection.optional(),
       acceptance: acceptanceText.optional(),
@@ -55,6 +62,7 @@ const jobSchema = z.strictObject({
       runId: z.string(),
       cancelVersion: z.number().int().nonnegative(),
       acknowledge: z.boolean(),
+      answer: cruiseAnswer.optional(),
     })
     .optional(),
   recovery: z.boolean(),
@@ -75,18 +83,51 @@ type WorkerResult = number | "isolate" | "reconnect" | "fault";
 
 export function cruiseExitCode(result: AutopilotResult) {
   if (result.stopReason === "cancelled") return 130;
-  if (result.failures || !["deadline", "maxRounds", "no work"].includes(result.stopReason))
+  if (result.pendingTasks) return 1;
+  if (result.features && result.features.verified < result.features.total) return 1;
+  if (
+    result.failures ||
+    !["deadline", "maxRounds", "no work", "feature map complete"].includes(result.stopReason)
+  )
     return 1;
   return 0;
 }
 
-async function execute(job: Job, publish: Publish, signal: AbortSignal) {
+type Render = (entry: Parameters<Publish>[0], current: () => RunView | undefined) => void;
+
+/** Filter the console only, after persistence. A collaborator's streamed
+ * prose can arrive one character at a time. Keep actual team messages,
+ * routing, checks, warnings and decisions visible in their original order. */
+export function cruiseConsole(
+  render: Render,
+  current: () => RunView | undefined,
+  unattended = false,
+): Publish {
+  let previous: Parameters<Publish>[0] | undefined;
+  return (entry) => {
+    if (unattended) {
+      if (entry.event === "delegate-output") return;
+      const progress = entry.event === "progress" || entry.event === "delegate-progress";
+      if (progress && previous?.event === entry.event && previous.message === entry.message) return;
+      previous = progress ? entry : undefined;
+    }
+    render(entry, current);
+  };
+}
+
+async function execute(job: Job, render: Render, signal: AbortSignal) {
   const store = new Store(job.directory, job.workerId);
   try {
+    const current = () => store.latestCruiseRun(job.id);
     const onStarted = () => {
       if (process.connected) process.send?.("started", () => {});
     };
-    const latest = store.latestCruiseRun(job.id);
+    const latest = current();
+    const publish = cruiseConsole(
+      render,
+      current,
+      latest ? latest.options.unattended : job.start?.unattended,
+    );
     if (!latest) {
       if (!job.start) throw new Error("Cruise checkpoint not found");
       // Even a crash before the first INSERT must not reset the clock.
@@ -127,7 +168,12 @@ async function execute(job: Job, publish: Publish, signal: AbortSignal) {
       signal,
       automatic: job.recovery,
       ...(manual && { onStarted }),
-      ...(manual && !job.recovery && { acknowledge: manual.acknowledge, expected: manual }),
+      ...(manual &&
+        !job.recovery && {
+          acknowledge: manual.acknowledge,
+          expected: manual,
+          answer: manual.answer,
+        }),
     });
   } finally {
     store.close();
@@ -136,7 +182,7 @@ async function execute(job: Job, publish: Publish, signal: AbortSignal) {
 
 /** A worker may request a planned handoff. The new worker independently
  * validates the latest SQLite checkpoint before creating a checkout. */
-export function serveCruise(publish: Publish) {
+export function serveCruise(render: Render) {
   // The packaged supervisor uses Electron as Node. Agent processes and
   // project checks must still be able to launch normal Electron applications.
   if (process.versions.electron) delete process.env.ELECTRON_RUN_AS_NODE;
@@ -150,7 +196,7 @@ export function serveCruise(publish: Publish) {
     });
     let code: WorkerResult = "fault";
     try {
-      const result = await execute(jobSchema.parse(input), publish, controller.signal);
+      const result = await execute(jobSchema.parse(input), render, controller.signal);
       code =
         result.stopReason === "isolate" || result.stopReason === "reconnect"
           ? result.stopReason
@@ -173,9 +219,11 @@ function superviseOnce(
   record: (pid: number) => void,
 ): Promise<WorkerResult | undefined> {
   return new Promise((resolve, reject) => {
+    const language = activeCliLanguage();
     const child = fork(entry, ["--cruise-worker"], {
       stdio: ["ignore", "inherit", "inherit", "ipc"],
       windowsHide: true,
+      ...(language && { env: { ...process.env, EKIDEN_LANGUAGE: language } }),
     });
     let result: WorkerResult | undefined;
     const send = (message: Job | "cancel") => {

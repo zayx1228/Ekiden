@@ -11,6 +11,7 @@ import {
   inspectCruiseTask,
 } from "../cruise-task.js";
 import type { CruiseAssignments, CruisePreview, DesktopApi } from "./contracts.js";
+import { mountCruiseBoundaries } from "./cruise-boundaries.js";
 import { mountCruiseModels } from "./cruise-models.js";
 import { element } from "./elements.js";
 import { errorMessage, folderName } from "./ui-text.js";
@@ -49,6 +50,16 @@ export function previewCruiseDuration(input: string, now: number = Date.now()) {
     durationText: formatCruiseDuration(result.ms),
     deadlineText: formatCruiseDeadline(result.deadlineAt),
   } as const;
+}
+
+/** Keep the local date on overnight cruises. The exact timestamp is also
+ * available on the hint, including seconds for custom durations. */
+export function cruiseClockLabel(at: number, now: number) {
+  const [day, time] = localMinute(at).split("T") as [string, string];
+  const today = localMinute(now).split("T")[0]!;
+  if (day === today) return time;
+  const date = day.split("-")[0] === today.split("-")[0] ? day.slice(-5) : day;
+  return date + " " + time;
 }
 
 export interface CruiseTaskFeedback {
@@ -92,6 +103,9 @@ export function mountCruiseForm(
   const presets = element("cruise-presets").querySelectorAll("button");
   const madRun = element<HTMLInputElement>("cruise-create-mad-run");
   const collaboration = document.getElementById("cruise-collaboration") as HTMLInputElement | null;
+  const commandChoice = document.getElementById("cruise-command-choice");
+  const requests = document.getElementById("cruise-command-requests") as HTMLInputElement | null;
+  const boundaries = mountCruiseBoundaries(api, update);
   const status = element("cruise-create-status");
   const recheck = element<HTMLButtonElement>("cruise-recheck");
   const settings = element<HTMLDetailsElement>("cruise-settings");
@@ -168,6 +182,7 @@ export function mountCruiseForm(
     update();
   };
   let fixed = false;
+  let clockTimer: ReturnType<typeof setTimeout> | undefined;
   const durationValue = () => selectedPreset || duration.value.trim();
   function changeClock(absolute: boolean) {
     fixed = absolute;
@@ -193,17 +208,24 @@ export function mountCruiseForm(
   }
 
   function update() {
+    const time = now();
     const result = fixed
-      ? previewFixedDeadline(until?.value ?? "", now())
-      : previewCruiseDuration(durationValue(), now());
+      ? previewFixedDeadline(until?.value ?? "", time)
+      : previewCruiseDuration(durationValue(), time);
     if (until) {
       until.ariaInvalid = String(fixed && !result.ok);
       until.disabled = pending;
     }
     if (mode) mode.disabled = pending;
     teams?.lock(pending || !preview);
+    // Restoring a draft or switching branches never opts back into prompts.
+    if (commandChoice) commandChoice.hidden = !collaboration?.checked;
+    if (requests) {
+      if (!collaboration?.checked) requests.checked = false;
+      requests.disabled = pending || !collaboration?.checked;
+    }
     const modes = [
-      previousMad && !madRun.checked && t("疯跑模式"),
+      previousMad && !madRun.checked && t("自动恢复"),
       previousLive && !collaboration?.checked && t("实时协作"),
     ].filter(Boolean);
     restoreModes.hidden = !modes.length;
@@ -213,12 +235,29 @@ export function mountCruiseForm(
       : "";
     for (const preset of presets) preset.ariaPressed = String(selectedPreset === preset.value);
     duration.ariaInvalid = String(!fixed && !result.ok);
-    error.hidden = result.ok;
-    error.textContent = result.ok ? "" : result.error;
+    const { invalid, roundLimit, needsWorktree, mapBlocked, mapSummary } = boundaries.update(
+      preview,
+      pending,
+    );
+    error.hidden = result.ok && !invalid;
+    error.textContent = invalid ? t("轮数上限必须是正整数。") : result.ok ? "" : result.error;
+    if (preview) recheck.hidden = !needsWorktree || pending;
     hint.hidden = !result.ok;
-    hint.textContent = result.ok
-      ? t("预计 ") + result.deadlineText + t(" 截止，届时只收尾，不再开新轮。")
-      : "";
+    hint.textContent = !result.ok
+      ? ""
+      : fixed
+        ? t("到点后不再开新轮")
+        : t("约 {0} 起不再开新轮", cruiseClockLabel(result.deadlineAt, time));
+    hint.title = result.ok ? result.deadlineText : "";
+    // A draft can stay open for a long time. Recompute when the displayed
+    // minute changes, or when an absolute deadline becomes too close.
+    clearTimeout(clockTimer);
+    if (preview && result.ok && !origin.editTeam && !pending) {
+      const delay = fixed
+        ? Math.min(60_000, result.deadlineAt - time - 60_000 + 1)
+        : 60_000 - (result.deadlineAt % 60_000);
+      clockTimer = setTimeout(update, Math.max(1, delay));
+    }
     const taskFeedback = cruiseTaskFeedback(task.value);
     taskHint.hidden = taskFeedback.hint === "";
     taskHint.textContent = taskFeedback.hint;
@@ -231,29 +270,33 @@ export function mountCruiseForm(
     }
     if (preview && !pending && models)
       status.textContent = models.needsAgent()
-        ? t("请展开分工与模型，选择可用的 Agent。")
+        ? settings.open
+          ? t("请选择可用的 Agent。")
+          : t("请展开分工与模型，选择可用的 Agent。")
         : !models.valid() && !settings.open
           ? t("请展开分工与模型，核对模型状态。")
-          : origin.editTeam
+          : origin.editTeam || !result.ok
             ? ""
-            : result.ok
-              ? [
-                  "durationText" in result ? result.durationText : result.deadlineText,
-                  madRun.checked && t("疯跑模式"),
-                  collaboration?.checked && t("实时协作"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : result.error;
+            : [
+                roundLimit,
+                mapSummary,
+                collaboration?.checked && t("实时协作"),
+                collaboration?.checked && (requests?.checked ? t("逐条审批") : t("无人值守")),
+              ]
+                .filter(Boolean)
+                .join(" · ");
     submit.disabled =
       !!origin.editTeam ||
       pending ||
       !preview ||
       !result.ok ||
+      invalid ||
+      mapBlocked ||
+      needsWorktree ||
       !taskFeedback.valid ||
       models?.valid() === false ||
       teams?.valid() === false;
-    submit.textContent = pending ? t("正在启动…") : madRun.checked ? t("开始疯跑") : t("开始巡航");
+    submit.textContent = pending ? t("正在启动…") : t("开始巡航");
     back.disabled = task.disabled = madRun.disabled = duration.disabled = pending;
     if (collaboration) collaboration.disabled = pending;
     for (const button of presets) button.disabled = pending;
@@ -273,6 +316,7 @@ export function mountCruiseForm(
     const request = ++generation;
     const before = task.value;
     preview = undefined;
+    retry = teams?.snapshot() ?? retry;
     teams?.dispose();
     teams = undefined;
     models?.dispose();
@@ -301,6 +345,7 @@ export function mountCruiseForm(
         if (collaboration) collaboration.checked = false;
       }
       preview = result;
+      boundaries.inspect(result);
       const path = element("cruise-create-workspace");
       path.title = result.cwd;
       path.textContent = folderName(result.cwd);
@@ -318,6 +363,7 @@ export function mountCruiseForm(
       settings.hidden = false;
       if (settings.open) models.open();
       update();
+      if (origin.editTeam && catalog) element("team-name").focus({ preventScroll: true });
     } catch (reason) {
       if (generation === request) failed(reason);
     }
@@ -333,15 +379,32 @@ export function mountCruiseForm(
     let id: string;
     try {
       retry = teams?.snapshot();
-      id = await api.startCruise({
+      const submission = {
         token: preview.token,
         task: task.value.trim(),
         ...(fixed ? { until: timing.deadlineAt } : { duration: timing.input }),
         ...teams?.options(),
         madRun: madRun.checked,
-        ...(collaboration?.checked && { collaboration: true }),
+        ...(collaboration?.checked && {
+          collaboration: true,
+          ...(!requests?.checked && { unattended: true }),
+        }),
         ...models?.assignments(),
-      });
+        ...boundaries.selections(preview),
+      };
+      const confirmed = boundaries.confirm(preview, madRun.checked);
+      if (confirmed) {
+        status.textContent = t("核对命令");
+        const accepted = await confirmed;
+        if (generation !== request) return;
+        if (!accepted) {
+          pending = false;
+          update();
+          return;
+        }
+        status.textContent = t("正在准备第一轮…");
+      }
+      id = await api.startCruise(submission);
     } catch (reason) {
       if (generation === request) failed(reason);
       return;
@@ -359,6 +422,7 @@ export function mountCruiseForm(
     previousMad = false;
     update();
   };
+  if (requests) requests.onchange = update;
   if (collaboration)
     collaboration.onchange = () => {
       previousLive = false;
@@ -390,6 +454,7 @@ export function mountCruiseForm(
   const drafts = new Map<
     string,
     {
+      boundary: ReturnType<typeof boundaries.snapshot>;
       original: string;
       text: string;
       fixed: boolean;
@@ -401,9 +466,11 @@ export function mountCruiseForm(
   >();
   let key: string | undefined;
   function reset() {
+    clearTimeout(clockTimer);
     if (key && !pending && !origin.editTeam) {
       const text = task.value;
       drafts.set(key, {
+        boundary: boundaries.snapshot(),
         original: origin.saveDraft ? text : origin.task,
         team: teams?.snapshot() ?? retry,
         mad: madRun.checked || previousMad,
@@ -433,12 +500,17 @@ export function mountCruiseForm(
     selectedPreset = "1h";
     duration.value = "";
     madRun.checked = settings.open = false;
+    boundaries.reset();
     if (collaboration) collaboration.checked = false;
+    if (requests) requests.checked = false;
   }
   function sourceHint(seed: CruiseSeed) {
+    if (seed.question) return t("请在目标中补充你的决定 · {0}", seed.question);
+    if (seed.repeatRun)
+      return t("请核对沿用的目标和决定。新巡航从当前项目开始，不自动合并上次工作树的改动。");
     return [
       seed.fromWorktree
-        ? t("这份草稿来自独立工作树。巡航将在上方的项目目录运行，不会合并工作树改动。")
+        ? t("这份草稿来自独立工作树。巡航不会带入那里的未合并改动。")
         : t("草稿取自本地对话，请核对目标、约束和验收条件。"),
       seed.customHandoff
         ? t("巡航会将草稿交给下方各阶段的 Agent，可修改项目文件。单次交接的权限设置不适用于巡航。")
@@ -466,6 +538,10 @@ export function mountCruiseForm(
     const restore =
       saved && (saved.original === seed.task || saved.text === seed.task) ? saved : undefined;
     if (key && !restore) drafts.delete(key);
+    boundaries.reset({
+      limit: restore?.boundary.limit ?? "",
+      worktree: !!seed.preferWorktree || !!restore?.boundary.worktree,
+    });
     retry = restore?.team;
     previousMad = !!restore?.mad;
     previousLive = !!restore?.live;
@@ -487,7 +563,7 @@ export function mountCruiseForm(
     reset();
     origin = seed;
     restoreDraft(workspace, seed, freshWorkspace);
-    if (source && seed.fromChat) {
+    if (source && (seed.fromChat || seed.question || seed.repeatRun)) {
       source.hidden = false;
       source.textContent = sourceHint(seed);
     }
@@ -506,7 +582,8 @@ export function mountCruiseForm(
     languageChanged() {
       changeClock(fixed);
       if (preview?.scope) scope.textContent = t("项目范围 · ") + preview.scope;
-      if (source && origin.fromChat) source.textContent = sourceHint(origin);
+      if (source && (origin.fromChat || origin.question || origin.repeatRun))
+        source.textContent = sourceHint(origin);
       teams?.languageChanged();
       models?.languageChanged();
       update();

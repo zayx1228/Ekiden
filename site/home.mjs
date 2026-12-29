@@ -7,17 +7,22 @@ import {
   Check,
   Download,
   Flag,
-  BookOpen,
+  ListChecks,
   Plus,
+  Pause,
+  Settings2,
+  RotateCcw,
+  Search,
+  ArrowDown,
   Play,
   Monitor,
   Terminal,
   Laptop,
-  X,
   MessagesSquare,
   CircleAlert,
   Clock3,
 } from "lucide";
+import { filmLink, filmName, player, scenes } from "./film.mjs";
 import { screenshots, srcset } from "./screenshots.mjs";
 import { documentPage, download, escape, icon, language, repository } from "./shared.mjs";
 
@@ -37,116 +42,281 @@ function agents({ t, file }) {
     ["gemini", "Gemini CLI"],
     ["cursor", "Cursor"],
   ];
-  return `<a class="agents" href="${file("docs/COMPATIBILITY")}">
+  return `<a class="agents wrap" href="${file("docs/COMPATIBILITY")}">
+      <span>${t("Bring your agents", "接入已有的 Agent")}</span>
       ${tools.map(([id, name]) => `<span>${mark(id)}${name}</span>`).join("")}
       <span>${t("All agents", "全部 Agent")}${icon(ArrowRight, 16)}</span>
     </a>`;
 }
 
+// Only reviewed exports go to the offline guide. Source captures and masters stay out.
+export const homeMedia = [
+  ...["zh-CN", "en"].flatMap((lang) => [
+    filmName(lang),
+    filmName(lang, true),
+    ...Object.keys(scenes).flatMap((stage) => [
+      `${stage}-${lang}.webp`,
+      `motion-${stage}-${lang}.webp`,
+    ]),
+  ]),
+];
+
+function hero(locale) {
+  const { t } = locale;
+  return `<section class="hero" aria-labelledby="hero-h">
+    <div class="wrap">
+      <h1 id="hero-h">${t("Coding agents on autopilot.", "让 Agent 接力写代码")}</h1>
+      <div class="intro">
+        <p>${t(
+          "Give Ekiden a goal and a time limit. Local agents take turns writing, testing and reviewing code. Ekiden commits approved changes locally.",
+          "设好目标和时限，Ekiden 自主巡航。<br><span>Codex 和 OpenCode 分工开发和测试，</span><span>审查通过后提交到本地。</span>",
+        )}</p>
+        <div class="btn-row">
+          ${filmLink(locale)}
+          <a class="inline" href="#relay">${t("See steps", "接力过程")}${icon(ArrowDown, 17)}</a>
+        </div>
+      </div>
+    </div>
+    <div class="landscape"><img src="docs/assets/ekiden-relay.webp" width="1942" height="809" fetchpriority="high" alt="${t("Beneath Mount Fuji, two ekiden runners pass a red sash by the lake.", "富士山下，两名驿传选手沿湖交接红色绶带。")}"></div>
+  </section>
+  <section id="relay" class="handoff wrap" aria-labelledby="relay-title">
+    <h2 id="relay-title">${t("One bug, four agents", "四个 Agent 修一个 Bug")}</h2>
+    ${example(locale)}
+  </section>`;
+}
+
+// Each photo is a crop from the same desktop run. Radio controls work without JS.
+function example({ t, lang }) {
+  const steps = [
+    [
+      "plan",
+      t("Plan", "规划"),
+      "Pacer",
+      t(
+        "Pacer plans to fix stale results without breaking keyboard navigation.",
+        "Pacer 确认了两个要求。清空搜索后旧结果不能再出现，方向键仍要可用。",
+      ),
+      t("Pacer is checking the goal and recent commits.", "Pacer 正在核对目标和最近的提交。"),
+    ],
+    [
+      "build",
+      t("Edit", "执行"),
+      "Builder",
+      t(
+        "Builder adds a request ID. The existing test for a normal search passes.",
+        "Builder 给请求加上序号。原有的普通搜索测试通过了。",
+      ),
+      t("Builder is editing the search code.", "Builder 正在修改搜索代码。"),
+    ],
+    [
+      "review",
+      t("Review", "退回"),
+      "Scout",
+      t(
+        "Scout sends it back. No test covers a response arriving after you clear the search.",
+        "Scout 要求补测。清空搜索框后，如果旧结果才返回，列表会怎样？",
+      ),
+      t("Scout is reviewing the first patch.", "Scout 正在审查第一版改动。"),
+    ],
+    [
+      "relay",
+      t("Relay", "接力"),
+      "Builder → Relief",
+      t(
+        "Builder hits a rate limit. Its backup, Relief, takes the patch and adds the missing search test.",
+        "Builder 遇到限流，候补 Relief 接过改动，按审查意见补测迟到的搜索结果。",
+      ),
+      t(
+        "Relief takes over from Builder to fix the search bug.",
+        "巡航执行者从 Builder 换成 Relief，继续修复搜索问题。",
+      ),
+    ],
+    [
+      "approve",
+      t("Commit", "提交"),
+      "Scout → Pacer",
+      t(
+        "Both tests pass. Scout approves the fix. Ekiden commits locally and Pacer ends the run.",
+        "两项测试和复审都通过了。Ekiden 提交到本地，Pacer 在下一轮结束巡航。",
+      ),
+      t("Scout is reviewing the change again.", "Scout 正在复审。"),
+    ],
+  ];
+  return `<fieldset class="race" data-ui="cruise-example">
+    <legend class="sr-only">${t("Trace a handoff. Fix stale results after clearing search.", "逐步查看多 Agent 接力。修复清空搜索后旧结果重新出现的问题。")}</legend>
+    <div class="race-legs">${steps
+      .map(([stage, label, who, copy, alt], i) => {
+        const name = stage + "-" + lang + ".webp";
+        return `<input class="sr-only" type="radio" name="leg" id="leg-${i}" data-at="${scenes[stage]}" aria-describedby="detail-${i}"${stage === "relay" ? " checked" : ""}>
+      <label for="leg-${i}">${label}</label>
+      <div class="race-leg">
+        <div class="race-art"><span>${who.replace(/^(\w+) → /, "<small>$1 → </small>")}</span>
+        <img src="media/${name}" data-motion="media/motion-${name}" width="1548" height="${name === "plan-en.webp" ? 450 : 418}" ${stage === "relay" ? 'fetchpriority="high"' : 'loading="lazy"'} alt="${alt}"></div>
+        <p id="detail-${i}">${copy}</p>
+      </div>`;
+      })
+      .join("")}
+      <div class="race-tools">
+        <button type="button" class="toggle-motion" hidden>${icon(Pause, 19)}${icon(Play, 19)}</button>
+      </div>
+    </div>
+    <div class="race-note">
+      <p>${t("Desktop recording with simulated agents and limits.", "桌面端实录，模拟了 Agent 和限流。")}</p>
+      <div class="btn-row">
+        <button type="button" class="inline" data-clip hidden>${icon(Play, 16)}${t("Play this scene", "播放这一步")}</button>
+        <a href="#panel-autopilot" class="inline">${t("See the report", "查看巡航报告")}${icon(ArrowRight, 16)}</a>
+      </div>
+    </div>
+  </fieldset>`;
+}
+
+function reproduce({ t, file }) {
+  const idle = t("Search cleared", "搜索已清空");
+  return `<section class="section reproduce wrap" id="reproduce" aria-labelledby="reproduce-h">
+    <div class="story">
+      <h2 id="reproduce-h">${t("Did the fix hold?", "旧结果<span>还会回来吗？</span>")}</h2>
+      <p>${t(
+        "Relief added one test. Search for “old”, clear the field, then let the response arrive. Run both versions here in your browser.",
+        "搜索 old，立刻清空输入框，再让旧请求返回。在浏览器里跑一次 Relief 补上的测试。",
+      )}</p>
+      <details class="local">
+        <summary>${icon(Terminal, 19)}${t("Run the cruise locally", "在本机复现整趟巡航")}${icon(Plus, 18)}</summary>
+        <p>${t("Use Git, Node.js 24 and pnpm in the ", "准备 Git、Node.js 24 和 pnpm，进入")}<a href="${file("README")}#${t("installation", "安装")}">${t("source directory", "源码目录")}</a>${t(". Four scripted agents run real checks in a temporary Git repo. No API key required. See ", "。四个模拟 Agent 在临时仓库跑测试、做提交，无需 API 密钥。详见")}<a href="${file("examples/README")}">${t("example output", "示例结果")}</a>${t(".", "。")}</p>
+        <div class="prose"><pre><code>pnpm install --frozen-lockfile
+pnpm build
+pnpm example:cruise</code></pre></div>
+      </details>
+    </div>
+    <div class="experiment" data-ui="regression">
+      <div class="query" aria-hidden="true">${icon(Search, 22)}<span>${idle}</span></div>
+      <div class="comparison">
+        <div><h3>${t("Before", "修复前")}</h3><output>old</output></div>
+        <div><h3>${t("After", "修复后")}</h3><output>${t("No results", "列表为空")}</output></div>
+      </div>
+      <div class="trial-actions">
+        <span role="status">${t("The new code ignores the late reply.", "新代码忽略了迟到的结果。")}</span>
+        <button class="btn" type="button" hidden>${icon(RotateCcw, 17)}${t("Replay test", "重放测试")}</button>
+      </div>
+    </div>
+  </section>`;
+}
 function tour({ t, zh, file }) {
   const pages = [
     {
       key: "autopilot",
-      title: t("Autopilot", "自主巡航"),
+      title: t("Cruise report", "巡航报告"),
       glyph: Flag,
       copy: t(
-        "The writer fixes stale search results while the lead checks what happens when you clear the field. Send a reminder to keep arrow keys working. Each local commit needs an independent review.",
-        "执行者修复搜索结果乱序，协调者同时检查清空输入框的情况。想起还得保留方向键选择？开着实时协作，直接发给执行者。每轮改动通过独立审查后才提交到本地。",
+        "One local commit. Both tests pass. Arrow keys still need a manual check.",
+        "巡航留下一个本地提交。两项测试通过了，方向键操作还得手动确认。",
       ),
-      image: zh ? "relay-zh-CN.png" : "relay-en.png",
-      dark: zh ? "relay-zh-CN-dark.png" : "relay-en-dark.png",
-      recording: "autopilot.gif",
+      image: "cruise-report-" + (zh ? "zh-CN" : "en") + ".png",
       alt: t(
-        "A sample live cruise with a coordinator, a writer and a reminder from the user.",
-        "模拟巡航中，协调者和执行者交流进度，用户补充键盘操作要求。",
+        "Simulated agents complete a cruise in two rounds with one handoff and one local commit.",
+        "模拟 Agent 跑完两轮巡航，换棒一次，留下一个本地提交。",
       ),
-      action: t("Try live collaboration", "试试实时协作"),
-      anchor: t("#live-collaboration", "#实时协作"),
+      action: t("Set up a cruise", "设置巡航"),
     },
     {
       key: "chats",
-      title: t("Implement a plan", "按方案实施"),
+      title: t("Chat", "单会话"),
       glyph: MessagesSquare,
       copy: t(
-        "Start with a read-only discussion. Choose Implement plan, check the handoff and add any constraints. You can pick a different agent to write the patch.",
-        "选「先聊聊」排查原因，再点「按方案实施」。展开方案核对目标，补上新要求。讨论和写代码可以交给不同的 Agent。",
+        "Ask a question for a read-only answer. Ask for a change and the executor takes the plan. New instructions send it back for review.",
+        "问问题时只读代码。要改代码时，执行者接过计划。中途补充要求，会先停下复核。",
       ),
-      image: "branch-" + (zh ? "zh-CN" : "en") + ".png",
+      image: "chat-planning-" + (zh ? "zh-CN" : "en") + ".png",
       recording: "handoff.gif",
       alt: t(
-        "Switch from OpenCode to Codex and review the handoff.",
-        "从 OpenCode 切回 Codex 并检查交接内容。",
+        "A simulated agent follows a plan with two files, two checks and a reason to replan. The user is adding a keyboard constraint.",
+        "模拟 Agent 按计划执行，展开可见两个文件、两条验证命令和重规划条件。用户在输入框补充键盘操作要求。",
       ),
-      action: t("Choose what to share", "选择交接内容"),
-      anchor: t("#control-the-handoff", "#只交接选中的内容"),
+      action: t("See how chat works", "了解对话与交接"),
+    },
+    {
+      key: "teamwork",
+      title: t("Feature map", "功能清单"),
+      glyph: ListChecks,
+      copy: t(
+        "Each task has its own checks. Verify Escape first, then tackle delayed results. Run the final review across both.",
+        "先验收 Esc 清空搜索，再处理旧请求。每项单独测试，最后一起复核。",
+      ),
+      image: "feature-map-" + (zh ? "zh-CN" : "en") + ".png",
+      alt: t(
+        "The feature map in a simulated cruise shows one verified local commit and the dependent task in progress.",
+        "模拟巡航的功能清单显示第一项已验收并提交，依赖它的第二项正在执行。",
+      ),
+      action: t("Follow a feature map", "跟进功能清单"),
+      guide: file("docs/guide/autopilot") + t("#follow-a-feature-map", "#跟进功能清单"),
     },
     {
       key: "git",
       title: t("Review changes", "审查改动"),
       glyph: GitBranch,
       copy: t(
-        "One task stops after independent review. Ask a follow-up, then return to the original change to check the diff and decide when to commit.",
-        "「只做这一件」会在独立审查后停下。还有疑问就接着问，随后点「待验收」回到原来的改动，逐行核对，再决定何时提交。",
+        "Inspect the change line by line. The request ID keeps outdated results out of the list.",
+        "逐行核对补丁。这里用请求序号识别迟到的结果。",
       ),
-      image: "review-light.png",
-      dark: "review-dark.png",
-      alt: t("A Git diff for Markdown heading links.", "Markdown 标题链接的 Git 差异。"),
+      image: t("review-light-en.png", "review-light.png"),
+      dark: t("review-dark-en.png", "review-dark.png"),
+      alt: t("A Git diff that discards stale search results.", "忽略迟到搜索结果的 Git 差异。"),
       action: t("Check a patch", "核对补丁"),
     },
     {
-      key: "skills",
-      title: t("Share skills", "技能管理"),
-      glyph: BookOpen,
+      key: "setup",
+      title: t("Cruise setup", "创建巡航"),
+      glyph: Settings2,
       copy: t(
-        "Attach a skill to a conversation or project. When you switch agents, the instructions you approved go with the task.",
-        "把技能挂到会话或项目上。切换 Agent 时，接手的 Agent 会收到你已授权的技能说明。",
+        "Set a goal and a deadline. Check the roles and project tests before you start.",
+        "设定目标和时限，核对项目检查命令，选好谁来规划、执行和审查。",
       ),
-      image: "skills-" + (zh ? "zh-CN" : "en") + ".png",
-      alt: t("Skills assigned to this chat and project.", "会话与项目已挂载的技能。"),
-      action: t("Attach a skill", "挂载技能"),
+      image: "cruise-setup-" + (zh ? "zh-CN" : "en") + ".png",
+      alt: t(
+        "Review the isolated worktree, acceptance criteria, roles and deadline before starting.",
+        "启动前核对独立工作树、验收条件、角色和时限。",
+      ),
+      action: t("Set up a cruise", "设置巡航"),
+      guide: file("docs/guide/autopilot"),
     },
   ];
   return `<section class="section tour" id="tour" aria-labelledby="tour-h">
     <div class="wrap">
-      <h2 id="tour-h">${t("Inside the workspace", "工作台一览")}</h2>
-      <div class="tour-links" role="tablist" aria-label="${t("Inside the workspace", "工作台一览")}">${pages
-        .map(
-          ({ key, title, glyph }, i) =>
-            `<button type="button" role="tab" id="tab-${key}" aria-controls="panel-${key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(glyph, 17)}${title}</button>`,
-        )
-        .join("")}</div>
-      ${pages
-        .map(({ key, title, copy, image, dark, alt, action, anchor = "", recording }, i) => {
-          const original = "docs/assets/" + image;
-          const { width, height } = screenshots.get(original);
-          const sizes = "min(90vw, 900px)";
-          return `<div class="tour-panel" role="tabpanel" tabindex="0" id="panel-${key}" aria-labelledby="tab-${key}"${i ? " hidden" : ""}>
-          <div class="tour-copy">
-            <p>${copy}</p>
-            <a class="inline" href="${file("docs/guide/" + key)}${anchor}">${action}${icon(ArrowRight, 16)}</a>
-            ${recording ? playback(t, recording, title) : ""}
-          </div>
-          <a class="app-frame" href="${original}" aria-label="${t("Open full screenshot", "查看大图") + " · " + title}">
-            <picture>${dark ? `<source media="(prefers-color-scheme: dark)" data-original="docs/assets/${dark}" srcset="${srcset("docs/assets/" + dark)}" sizes="${sizes}">` : ""}
-            <img width="${width}" height="${height}" src="${original}" srcset="${srcset(original)}" sizes="${sizes}" loading="lazy" alt="${alt}"></picture>
-          </a>
-        </div>`;
-        })
-        .join("")}
+      <div class="tour-index">
+        <h2 id="tour-h">${t("Inside Ekiden", "打开 Ekiden")}</h2>
+        <div class="tour-links" role="tablist" aria-orientation="vertical" aria-labelledby="tour-h" hidden>${pages
+          .map(
+            ({ key, title, glyph }, i) =>
+              `<button type="button" role="tab" id="tab-${key}" aria-controls="panel-${key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(glyph, 20)}${title}${icon(ArrowRight, 18)}</button>`,
+          )
+          .join("")}</div>
+      </div>
+      <div class="tour-views">
+        ${pages
+          .map(({ key, title, copy, image, dark, alt, action, recording, guide }) => {
+            const original = "docs/assets/" + image;
+            const { width, height } = screenshots.get(original);
+            const sizes = "(max-width: 799px) 90vw, min(59vw, 864px)";
+            return `<div class="tour-panel" role="tabpanel" tabindex="0" id="panel-${key}" aria-labelledby="tab-${key}">
+            <noscript><h3>${title}</h3></noscript>
+            <a class="app-frame" href="${original}" aria-label="${t("Open full screenshot", "查看大图") + " · " + title}">
+              <picture>${dark ? `<source media="(prefers-color-scheme: dark)" data-original="docs/assets/${dark}" srcset="${srcset("docs/assets/" + dark)}" sizes="${sizes}">` : ""}
+              <img width="${width}" height="${height}" src="${original}" srcset="${srcset(original)}" sizes="${sizes}" loading="lazy" alt="${alt}"></picture>
+            </a>
+            <div class="tour-copy">
+              <p>${copy}</p>
+              <a class="inline" href="${guide ?? file("docs/guide/" + key)}">${action}${icon(ArrowRight, 16)}</a>
+              ${recording ? playback(t, recording, title, t("Watch a manual handoff", "观看手动交接")) : ""}
+            </div>
+          </div>`;
+          })
+          .join("")}
+      </div>
     </div>
   </section>`;
 }
 
 function playback(t, file, label, action = t("Watch demo", "观看演示")) {
-  return `<a class="btn secondary" href="docs/assets/${file}" data-demo="docs/assets/${file}" data-title="${label}">${icon(Play, 16)}${action}</a>`;
-}
-
-function player({ t }) {
-  return `<dialog class="player" aria-labelledby="player-h" aria-describedby="player-info">
-    <div class="player-top"><div><h2 id="player-h"></h2><p id="player-info">${t("Desktop demo using simulated agents", "使用模拟 Agent 的桌面演示")}</p></div>
-    <button type="button" aria-label="${t("Close demo", "关闭演示")}" autofocus>${icon(X, 22)}</button></div>
-    <img alt="">
-  </dialog>`;
+  return `<a class="inline" href="docs/assets/${file}" data-demo="docs/assets/${file}" data-title="${label}">${icon(Play, 16)}${action}</a>`;
 }
 
 function accounts({ t, file }) {
@@ -161,21 +331,13 @@ function accounts({ t, file }) {
       t("ZCode takes the review with its own model settings.", "ZCode 按自己的模型设置接手审查。"),
     ],
   ];
-  return `<section class="section relay" id="accounts" aria-labelledby="relay-h"><div class="wrap">
-    <div class="relay-info">
-      <h2 id="relay-h">${t("Who takes the next turn?", "下一棒交给谁？")}</h2>
-      <p>${t(
-        "At a confirmed limit, Ekiden tries your other accounts if it’s safe to retry. When all run out, the next agent takes over.",
-        "确认额度耗尽且能安全重试后，Ekiden 先换用同一 Agent 的其他账号，用完再交给候补 Agent。",
-      )}</p>
-      <p>${t(
-        "Try changing the limits on the two Codex accounts to see who reviews the code.",
-        "试着切换两个 Codex 账号的额度状态，看看谁会接手这次代码审查。",
-      )}</p>
-      <a class="inline" href="${file("docs/guide/accounts")}">${t("Set the account order", "设置接力顺序")}${icon(ArrowRight)}</a>
-      ${playback(t, "failover.gif", t("Account failover", "多账号接力"))}
-    </div>
-    <div class="account-demo" data-ui="account-queue" role="group" aria-labelledby="relay-h">
+  return `<details name="questions" class="relay" id="accounts">
+    <summary id="relay-h">${t("Who takes over at a rate limit?", "限流后，谁来接手？")}${icon(Plus, 20)}</summary>
+    <p>${t(
+      "Once the limit is confirmed and a retry is safe, Ekiden tries your other accounts for the same agent, then the next agent you chose.",
+      "确认额度耗尽且能安全重试后，先换同一 Agent 的其他账号，再按你设置的顺序交给候补。",
+    )}</p>
+    <div class="account-demo" data-ui="account-queue" role="group" aria-labelledby="relay-h" hidden>
       <fieldset><legend>${t("Account availability", "账号可用情况")}</legend>
         ${choices.map(([choice, result], i) => `<label><input type="radio" name="limits" value="${i}" data-result="${result}"${i === 1 ? " checked" : ""}><span>${choice}</span></label>`).join("")}
       </fieldset>
@@ -191,80 +353,77 @@ function accounts({ t, file }) {
       </ol>
       <output aria-live="polite">${choices[1][1]}</output>
     </div>
-  </div></section>`;
+    <div class="btn-row">
+      <a class="inline" href="${file("docs/guide/accounts")}">${t("Set the order", "设置接力顺序")}${icon(ArrowRight)}</a>
+      ${playback(t, "failover.gif", t("Account failover", "多账号接力"))}
+    </div>
+  </details>`;
 }
 
-function faq({ t, file }) {
+function faq(locale) {
+  const { t, file } = locale;
   const questions = [
     [
-      "How many agents do I need?",
-      "需要几个 Agent？",
-      "Start with Git and one signed-in agent. Add other tools through the Agent Client Protocol (ACP).",
-      "装好 Git，登录一个 Agent 就能开始。还可以通过 Agent Client Protocol（ACP）接入其他工具。",
+      t("Can I step away during a cruise?", "巡航时可以离开电脑吗？"),
+      t(
+        "Check the project commands and leave extra command requests off. Ekiden pauses for decisions or when it can’t confirm that a previous attempt has stopped.",
+        "先核对项目命令，保持「接收额外命令申请」关闭。遇到关键决策，或无法确认上次执行已停止，巡航会暂停。",
+      ),
+      "docs/guide/autopilot",
+      t("Set limits", "设置巡航边界"),
+    ],
+    [
+      t("Can I start with one agent?", "只有一个 Agent 能用吗？"),
+      t(
+        "Yes. One compatible agent can fill multiple roles. The default chat planner needs a version of Codex or OpenCode with read-only access.",
+        "可以。兼容的 Agent 能分阶段承担多个角色。默认对话需要支持只读规划的 Codex 或 OpenCode 版本。",
+      ),
       "docs/COMPATIBILITY",
-      "Check compatibility",
-      "查看兼容性",
+      t("Check compatibility", "查看兼容性"),
     ],
     [
-      "Can I work without code?",
-      "不写代码也能用吗？",
-      "Try one slide or ten spreadsheet rows first.",
-      "可以。先试做一页幻灯片或十行表格，核对后再继续。",
-      "examples/README",
-      "Try a report",
-      "试做一份销售周报",
+      t("What happens to my uncommitted edits?", "还没提交的改动怎么办？"),
+      t(
+        "Choose a separate Git worktree. It starts from your current commit and leaves your edits in place. Merging is up to you.",
+        "选独立 Git 工作树，从当前提交开始。未提交的改动留在原目录，巡航结果由你决定是否合并。",
+      ),
+      "docs/guide/worktrees",
+      t("Use a worktree", "使用工作树"),
     ],
     [
-      "Can I step in during a cruise?",
-      "巡航中途能补充要求吗？",
-      "Turn on live collaboration for this cruise. Send a note to an active agent. Approve terminal commands separately. Live collaboration can use extra quota.",
-      "为本趟巡航开启实时协作，选中正在工作的 Agent 就能发送补充要求。终端命令需要单独授权。实时协作可能增加额度消耗。",
+      t("What happens when time runs out?", "到了时限会立刻停止吗？"),
+      t(
+        "No new rounds start. The current round keeps its own timeout. Automatic recovery can use extra quota.",
+        "到点后不再开新轮，当前轮次按自己的时限收尾。自动恢复可能增加用量。",
+      ),
       "docs/guide/autopilot",
-      "Follow a live cruise",
-      "跟进巡航",
+      t("Set a deadline", "设置时限"),
     ],
     [
-      "What happens at the deadline?",
-      "巡航时间到了会怎样？",
-      "No new rounds start. The current round keeps its timeout.",
-      "到点后不再开启新一轮，当前轮次仍按自身的超时限制运行。",
-      "docs/guide/autopilot",
-      "Read about Autopilot",
-      "了解自主巡航",
-    ],
-    [
-      "What leaves my computer?",
-      "哪些数据会离开我的电脑？",
-      "History stays local. Agents may share prompts, files, handoffs and output with providers.",
-      "历史保存在本机。Agent 可能把请求、文件、交接摘录和工具输出发送给服务商。",
+      t("What leaves my computer?", "哪些数据会离开我的电脑？"),
+      t(
+        "History stays local. Your agents may send prompts, files, handoff notes and tool output to their providers.",
+        "历史保存在本机。Agent 可能把请求、文件、交接摘录和工具输出发送给服务商。",
+      ),
       "PRIVACY",
-      "Review permissions",
-      "查看数据与权限",
-    ],
-    [
-      "How do I update?",
-      "桌面客户端怎么更新？",
-      "Settings → About Ekiden → Check for updates.",
-      "打开「设置 → 关于 Ekiden → 检查更新」。",
-      "CHANGELOG",
-      "View changes",
-      "查看更新日志",
+      t("Data and permissions", "数据与权限"),
     ],
   ];
-  return `<section class="section faq" id="questions" aria-labelledby="faq-h"><div class="wrap">
-    <div><h2 id="faq-h">${t("Common questions", "常见问题")}</h2>
-    <a class="inline" href="${file("docs/guide/troubleshooting")}">${t("Open troubleshooting guide", "打开排障指南")}${icon(ArrowRight, 16)}</a></div>
-    <div class="answers">${questions
-      .map(
-        ([q, cn, answer, translation, path, action, cnAction], i) =>
-          `<details name="questions"${!i ? " open" : ""}><summary>${t(q, cn)}${icon(Plus, 20)}</summary>
-        <p>${t(answer, translation)}</p><a class="inline" href="${file(path)}">${t(action, cnAction)}${icon(ArrowRight, 15)}</a>
-      </details>`,
-      )
-      .join("")}</div>
-  </div></section>`;
+  return `<section class="section faq wrap" id="questions" aria-labelledby="faq-h">
+    <h2 id="faq-h">${t("Cruise questions", "开始巡航之前")}</h2>
+    <div class="answers">
+      ${accounts(locale)}
+      ${questions
+        .map(
+          ([q, answer, path, action]) =>
+            `<details name="questions"><summary>${q}${icon(Plus, 20)}</summary>
+          <p>${answer}</p><a class="inline" href="${file(path)}">${action}${icon(ArrowRight, 15)}</a>
+        </details>`,
+        )
+        .join("")}
+    </div>
+  </section>`;
 }
-
 function downloads({ t, file }, version) {
   const options = [
     [
@@ -330,7 +489,8 @@ function footer({ file, t }) {
         <div><b>${t("Project", "项目")}</b><a href="${repository}/discussions/categories/q-a">${t("Ask a question", "社区问答")}${icon(ArrowUpRight, 15)}</a>${footerLink("docs/COMPATIBILITY", "Compatibility", "兼容性")}${footerLink("CHANGELOG", "Changelog", "更新日志")}<a href="${repository}">GitHub ${icon(ArrowUpRight, 15)}</a></div>
         <div><b>${t("Trust", "隐私与安全")}</b>${footerLink("PRIVACY", "Privacy", "隐私说明")}${footerLink("SECURITY", "Report an issue privately", "私下报告安全问题")}<a href="LICENSE.txt">Apache 2.0</a></div>
       </nav>
-      <p class="independence">${t("Ekiden is an independent project. Product names indicate compatibility only. Ekiden designed the letter badges. No endorsement is implied.", "Ekiden 是独立项目，产品名称仅用于说明兼容性。字母徽章由 Ekiden 自行设计，不代表厂商背书。")}</p>
+      <p class="independence">${t("Ekiden is independent. Our letter badges indicate compatibility, with no endorsement implied.", "Ekiden 独立开发。自制字母图标仅表示兼容性，不代表厂商背书。")}</p>
+      <div class="wordmark" aria-hidden="true">Ekiden</div>
       <div class="credits"><a href="NOTICE.txt">© 2026 Ekiden contributors</a>
         <a href="${file("docs/guide/licenses")}">${t("Credits and licenses", "致谢与许可")}</a><a href="#main">${t("Back to top", "回到顶部")}${icon(ArrowUp, 16)}</a>
       </div></footer>`;
@@ -339,36 +499,25 @@ function footer({ file, t }) {
 export function home(zh, { version }) {
   const locale = language(zh);
   const { t } = locale;
-  const heading = t("One conversation for your coding agents", "让编程 Agent 在同一段对话里接力");
-  const lead = t(
-    "Discuss a plan, hand it to a coding agent and review one change. Or set a goal and let your team work through it in Autopilot.",
-    "先聊方案，再交给合适的 Agent 实施。<br>做完一件等你验收，或开启自主巡航，接力完成多轮改动。",
-  );
-  const body = `<main id="main">
-    ${marks}
-    <section class="hero" aria-labelledby="hero-h">
-      <img class="landscape" src="docs/assets/ekiden-relay.webp" width="1942" height="809" fetchpriority="high" alt="${t("Two runners pass a red sash beside a lake in a Japanese ekiden relay.", "湖边的驿传接力赛，两位跑者正交接红色绶带。")}">
-      <div class="wrap">
-        <h1 id="hero-h">${t("Your coding agents,<br>one conversation.", "换个 Agent，<br>接着上次的对话。")}</h1>
-        <p class="hero__lead">${lead}</p>
-        <div class="btn-row">
-          <a class="btn primary" href="#download">${icon(Download, 17)}${t("Download Ekiden", "下载 Ekiden")}</a>
-          ${playback(t, "handoff.gif", t("Switch agents", "切换 Agent"), t("Watch a handoff", "观看交接演示"))}
-        </div>
-      </div>
-    </section>
-    ${agents(locale)}
-    ${tour(locale)}
-    ${accounts(locale)}
-    ${faq(locale)}
-    ${downloads(locale, version)}
-  </main>
-  ${player(locale)}`;
   return documentPage(locale, {
-    title: "Ekiden · " + heading,
-    description: lead.replace("<br>", ""),
+    title:
+      "Ekiden · " +
+      t("Autopilot and handoffs for coding agents", "编程 Agent 的自主巡航与多 Agent 接力"),
+    description: t(
+      "Coordinate local coding agents on one goal. See a real cruise hand over a patch, run tests and produce a reviewed Git commit.",
+      "给本机的编程 Agent 设好目标和时限。看一次自主巡航如何在限流后接力改代码、跑测试、通过审查并提交到本地。",
+    ),
     peer: language(!zh).file("index"),
     home: true,
-    body,
+    body: `<main id="main">
+      ${marks}
+      ${hero(locale)}
+      ${reproduce(locale)}
+      ${tour(locale)}
+      ${agents(locale)}
+      ${faq(locale)}
+      ${downloads(locale, version)}
+    </main>
+    ${player(locale)}`,
   });
 }

@@ -45,6 +45,10 @@ Edit the [site sources](../site/home.mjs), user guides and [case library](../exa
 
 When changing a homepage screenshot, check the full PNG for private content first. Run `pnpm exec electron scripts/refresh-site-previews.mjs`, remove obsolete sizes for that capture in `site/previews` and commit the new WebP files with the original. Run `pnpm site:build` to check the source hashes and image links. Verify that clicking the image opens the matching full-size capture in both themes.
 
+The homepage replay follows `pnpm example:cruise`. Capture only a disposable desktop profile. Keep the simulated agent and rate limit labels next to the demonstration. Recheck the regression on both revisions, the review decision and the local commit before replacing a recording.
+
+Keep the web exports in `site/media` on the `homeMedia` list in [home.mjs](../site/home.mjs). Each language has a 1440 × 810 film and a 720 × 1280 portrait cut, both 40 seconds in H.264 with AAC audio. Use the same [chapter times](../site/film.mjs) for both. Keep source recordings and master exports outside the bundle. Run `pnpm test:desktop` to check offline playback, chapter links and the regression demo.
+
 ### Release destination
 
 Ekiden checks the official `zayx1228/Ekiden` release feed without credentials. Keep the `repository` field in `package.json` aligned with the [approved destination](../src/repository.ts). Leave npm’s `private` flag enabled to prevent accidental registry publication. Run `pnpm docs:links`, `pnpm docs:compat` and `pnpm site:build` when updating links or supported agents.

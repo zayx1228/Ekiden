@@ -112,7 +112,7 @@ it("presents collaboration choices in a scrollable popover", () => {
   const section = html.match(/<section[^>]*id="routing-options"[\s\S]*?<\/section>/)?.[0];
   expect(section).toContain('popover="manual"');
   expect(section).toContain("hidden");
-  expect(section).toContain("路由与协作");
+  expect(section).toContain("分工与模型");
   expect(section).toContain('name="routing" value="auto" checked');
   expect(section).toContain('name="routing" value="solo"');
   expect(section).toContain("自动分工");

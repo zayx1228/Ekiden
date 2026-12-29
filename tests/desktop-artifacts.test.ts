@@ -250,10 +250,11 @@ it("only shares the authorized selection on explicit send and removes the local 
           authenticated: true,
           quota: { status: "ok", windows: [] },
         }),
-        run: async ({ prompt }) => {
+        run: async ({ prompt, readOnlyPlanning }) => {
+          expect(readOnlyPlanning).toBe(true);
           calls.push(prompt);
           expect(readdirSync(join(storage, "preview-clips"))).toHaveLength(1);
-          return "ack";
+          return JSON.stringify({ kind: "answer", answer: "ack" });
         },
       },
     }),

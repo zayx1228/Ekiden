@@ -1,6 +1,7 @@
 import type { Adapters } from "../adapters/types.js";
 import { cleanExcerpt } from "../run-logs.js";
 import { providerOf } from "../accounts.js";
+import { chatRequest } from "../chat-orchestration.js";
 import { directive, excerpt } from "../context.js";
 import type { RelayPreview } from "../relay.js";
 import type { Store, Run } from "../store.js";
@@ -25,12 +26,20 @@ const toolRestriction =
   /(?:不(?:要)?|禁止|别)(?:调用|使用|运行|执行)(?:终端|命令|工具|shell)|\b(?:do not|don['’]t|never) (?:use|run|execute|call) (?:any |the )?(?:terminal|shell|commands?|tools?)\b/iu;
 const planRequest =
   /^(?:(?:请|先|帮我|给出|提供|拟定|制定|列出|提出|写出|讨论)[^，,；;：:]{0,44}(?:方案|计划|思路)(?:[和与及、]验收(?:条件|标准))?|(?:please\s+)?(?:draft|outline|propose|suggest|provide|describe|give|write)\b[^,;:]{0,48}\b(?:plan|approach)(?: and acceptance criteria)?)(?:[，,；;]\s*(?:读|阅读|查看|查阅|read\b|inspect\b)[^，,；;：:]{1,180})?[。.!！]?$/iu;
+const diagnosis =
+  /^(?:请?先(?:帮我)?(?:找|查|分析|排查|定位)(?:一下)?(?:原因|问题|根因)|(?:please\s+)?(?:investigate|diagnose|find out why)(?: first)?)[。.!！]?$/iu;
+const beforeEditing =
+  /^(?:please\s+)?(?:investigate|diagnose|find out why) before (?:editing|changing|modifying) (?:any )?(?:code|files)[.!]?$/iu;
 const noEdits =
-  /(?:^|[，,；;]\s*)(?:请?(?:先|暂时|本轮)?(?:不要|别|不)(?:修改|改动|编辑|改)(?:任何)?文件|(?:please\s+)?(?:do not|don['’]t)\s+(?:edit|modify|change)\s+(?:any\s+)?files(?:\s+(?:yet|for now))?)[。.!！]?$/iu;
+  /(?:^|[，,；;]\s*)(?:请?(?:先|暂时|本轮)?(?:不要|别|不)(?:修改|改动|编辑|改)(?:任何)?(?:文件|代码)|(?:please\s+)?(?:do not|don['’]t)\s+(?:edit|modify|change)\s+(?:any\s+)?(?:files|code)(?:\s+(?:yet|for now))?)[。.!！]?$/iu;
 
 function discussionRequests(lines: string[], seen: Set<string>) {
   const marked = new Set<string>();
   for (const [index, line] of lines.entries()) {
+    if (beforeEditing.test(line) && !seen.has(line)) {
+      marked.add(line);
+      continue;
+    }
     const match = noEdits.exec(line);
     if (!match) continue;
     const plan = match.index ? line.slice(0, match.index) : lines[index - 1];
@@ -40,7 +49,7 @@ function discussionRequests(lines: string[], seen: Set<string>) {
       !directive.test(plan.replace(/验收(?:条件|标准)|acceptance criteria/giu, "")) &&
       !toolRestriction.test(plan) &&
       !/后续|实施时|始终|不能|以后|全程|\b(?:later|always|during implementation)\b/iu.test(plan);
-    if (!simplePlan && !discussionOnly.test(plan)) continue;
+    if (!simplePlan && !discussionOnly.test(plan) && !diagnosis.test(plan)) continue;
     if (!match.index) marked.add(plan);
     marked.add(line);
   }
@@ -82,7 +91,6 @@ export function outline(
           });
       });
   const goal: string[] = [],
-    toolLimits: string[] = [],
     constraints: string[] = [],
     criteria: string[] = [],
     remaining: string[] = [];
@@ -97,9 +105,9 @@ export function outline(
     for (const line of lines) {
       if (seen.has(line)) continue;
       // The discussion preface moves out of the goal during implementation.
-      // Keep command limits even when the last five ordinary constraints fill up.
+      // A command restriction remains a requirement even when it mentions tests.
       if (lastDiscussion && explicit.has(line)) criteria.push(line);
-      else if (lastDiscussion && toolRestriction.test(line)) toolLimits.push(line);
+      else if (toolRestriction.test(line)) constraints.push(line);
       else if (goal.every((part) => discussion.has(part))) goal.push(line);
       else if (decisionLine.test(line) && !openQuestion.test(line)) decisions.push(line);
       else if (accepts.test(line)) criteria.push(line);
@@ -122,14 +130,16 @@ export function outline(
     (openQuestion.test(line) ? questions : progress).push(line);
   }
   return {
-    goal: excerpt(goal.join("\n"), 760),
+    // Excerpt observations, never the user's selected instructions. The editable
+    // composer enforces its total size before dispatch, so overflow is visible.
+    goal: goal.join("\n"),
     ...(discussion.size && { discussion: [...discussion] }),
-    ...(decisions.length && { decisions: excerpt(decisions.slice(-6).join("\n"), 640) }),
+    ...(decisions.length && { decisions: decisions.join("\n") }),
     ...(abandoned.length && { abandoned: excerpt(abandoned.slice(-4).join("\n"), 520) }),
     ...(personal.length && { personal: excerpt(personal.slice(-4).join("\n"), 520) }),
-    constraints: excerpt([...toolLimits, ...constraints.slice(-5)].join("\n"), 700),
-    acceptance: excerpt(criteria.slice(-5).join("\n"), 580),
-    remaining: excerpt(remaining.join("\n"), 620),
+    constraints: constraints.join("\n"),
+    acceptance: criteria.join("\n"),
+    remaining: remaining.join("\n"),
     progress: excerpt(progress.join("\n"), 1200),
     questions: excerpt(questions.slice(-4).join("\n"), 440),
   };
@@ -147,11 +157,14 @@ export function prepareRelay(
   const history = store.transferHistory(run);
   const selected = run.options.handoff;
   const origin = run.activeAgent && providerOf(run.options.config, run.activeAgent);
-  const request = selected?.body ? selected.body + "\n" + run.request : run.request;
+  const request = selected?.body ? selected.body + "\n" + run.request : chatRequest(run);
   const parts = outline(
     [...history.map((row) => row.request), request],
     run.answer ?? run.implementation ?? run.review ?? run.message ?? "",
-    [...(run.subtasks?.[0]?.acceptanceCriteria ?? []), run.options.acceptance ?? ""],
+    [
+      ...(run.subtasks ?? []).flatMap((task) => task.acceptanceCriteria),
+      run.options.acceptance ?? "",
+    ],
     run.options.intent === "discuss" && !selected,
   );
   const target = {

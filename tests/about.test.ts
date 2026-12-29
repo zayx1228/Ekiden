@@ -72,6 +72,7 @@ it("matches build numbers, handles a local checkout and rejects broken or incons
   }
   expect(compareRelease({ ...build, revision: "b".repeat(40) }, release()).status).toBe("invalid");
   expect(compareRelease({ ...build, version: "999.0.0" }, release()).status).toBe("invalid");
+  expect(buildLabel(build, false)).toBe("v" + build.version + " · #13 · aaaaaaaaaaaa");
   expect(buildLabel(build)).toBe("v" + build.version + " · #13 · aaaaaaaaaaaa · win32 x64");
   expect(updateText(compareRelease(build, release(14)))).toContain("#14");
 });

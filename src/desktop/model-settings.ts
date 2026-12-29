@@ -6,7 +6,7 @@ import type { AgentProbes } from "../adapters/status.js";
 import { canSetEffort, effortLabel, modelCatalog } from "../agents/models.js";
 import type { ModelSettings } from "../config.js";
 import type { DesktopAgent, DesktopApi, DesktopSnapshot } from "./contracts.js";
-import { agentMark, populateAgentPicker } from "./agent-option.js";
+import { populateAgentPicker } from "./agent-option.js";
 import { ModelSettingsEdit } from "./model-settings-state.js";
 import { element, node } from "./elements.js";
 import { errorMessage } from "./ui-text.js";
@@ -46,7 +46,7 @@ export function mountModelSettings(api: DesktopApi) {
     info.id = "catalog-" + agent.id;
     const name = node("h2", agent.label);
     name.title = agent.label;
-    identity.append(agentMark(agent), name, info);
+    identity.append(name, info);
     section.append(identity);
 
     function field(label: string, prefix: string) {
@@ -65,7 +65,7 @@ export function mountModelSettings(api: DesktopApi) {
       field(agent.models === "required-catalog" ? t("推理变体") : t("推理强度"), "reasoning-");
       modelSelect.onchange = () => drawReasoning(agent, "");
     } else {
-      section.append(node("p", t("推理沿用本机配置")));
+      section.append(node("p", t("沿用本机配置")));
     }
     return section;
   }
@@ -132,19 +132,35 @@ export function mountModelSettings(api: DesktopApi) {
     select.disabled = saving || (!advertised.length && !value);
   }
 
+  const noProbes = () => rows.length > 0 && rows.every(({ id }) => !cache.get(root)?.probes[id]);
+
   function state() {
     refresh.disabled = reading || saving;
+    apply.textContent = saving
+      ? t("正在保存…")
+      : projectDefault.checked
+        ? t("保存并应用")
+        : t("应用到会话");
     close.disabled = apply.disabled = projectDefault.disabled = saving;
     for (const id of workflowRoles) role(id).disabled = saving;
     for (const agent of rows) {
       model(agent.id).disabled = saving || model(agent.id).options.length <= 1;
       if (saving && hasEffort(agent)) reasoning(agent.id).disabled = true;
     }
-    status.textContent = saving ? t("正在保存…") : error || (reading ? t("正在读取本机目录…") : "");
+    status.textContent =
+      error ||
+      (saving
+        ? ""
+        : reading
+          ? t("正在读取本机目录…")
+          : noProbes()
+            ? t("未读到模型目录，仍可调整分工。")
+            : "");
     status.dataset.error = String(!!error);
   }
 
   function render(settings: ModelSettings) {
+    const emptyCatalog = noProbes();
     for (const agent of rows) {
       const id = agent.id;
       const list = items(id);
@@ -167,18 +183,22 @@ export function mountModelSettings(api: DesktopApi) {
       const info = element("catalog-" + id);
       const probe = cache.get(root)?.probes[id];
       const catalogError = probe && !("error" in probe) ? probe.catalogError : undefined;
-      info.textContent = list.length
-        ? (agent.models === "configured"
-            ? t("{0} 个已配置的模型", list.length)
-            : t("{0} 个可选模型", list.length)) + (catalogError ? t(" · 目录读取失败") : "")
-        : reading
-          ? t("正在加载…")
-          : probe && !("error" in probe) && !probe.authenticated
-            ? t("当前未检测到可用订阅或模型")
-            : catalogError
-              ? t("模型目录读取失败，可刷新重试")
-              : t("暂无模型目录，可刷新重试");
+      const count =
+        agent.models === "configured"
+          ? t("{0} 个已配置的模型", list.length)
+          : t("{0} 个可选模型", list.length);
+      info.textContent = reading
+        ? ""
+        : catalogError || (probe && "error" in probe)
+          ? t("目录读取失败")
+          : list.length
+            ? ""
+            : probe && !probe.authenticated
+              ? t("无可用订阅或模型")
+              : t("暂无目录");
       info.title = probe && "error" in probe ? probe.error : (catalogError ?? "");
+      info.hidden = emptyCatalog || !info.textContent;
+      model(id).title = info.title || (list.length ? count : info.textContent);
     }
     for (const agent of rows)
       if (hasEffort(agent)) drawReasoning(agent, settings.efforts[agent.id] ?? "");
@@ -234,6 +254,7 @@ export function mountModelSettings(api: DesktopApi) {
     }
   }
 
+  projectDefault.onchange = state;
   refresh.onclick = () => void read();
   const cancel = () => {
     edit.cancel();

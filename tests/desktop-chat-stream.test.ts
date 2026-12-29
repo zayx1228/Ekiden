@@ -215,7 +215,11 @@ it("publishes sequenced cleaned output and a running snapshot, then clears it on
   try {
     const cwd = await createGitProject(fixture, "project", AbortSignal.timeout(15_000));
     await controller.select(cwd);
-    const id = await controller.start({ task: "流式输出", primary: "codex" });
+    const id = await controller.start({
+      task: "流式输出",
+      primary: "codex",
+      collaboration: "solo",
+    });
     await vi.waitFor(() => expect(controller.detail(id).status).toBe("running"));
     expect(controller.detail(id).output).toEqual({ text: "", seq: 0 });
     expect(events.filter((event) => event.event === "output")).toHaveLength(0);

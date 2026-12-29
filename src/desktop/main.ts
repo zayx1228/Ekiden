@@ -597,7 +597,7 @@ async function start() {
   handle("edit-team", ({ controller }, input) => controller.editTeam(input));
   handle("prepare-team", ({ controller }) => controller.prepareTeam());
   handle("list-teams", ({ controller }) => controller.listTeams());
-  handle("prepare-cruise", ({ controller }) => controller.prepareCruise());
+  handle("prepare-cruise", ({ controller }, selection) => controller.prepareCruise(selection));
   handle("cruise-catalog", ({ controller }, input) => controller.cruiseCatalog(input));
   handle("start-cruise", ({ controller }, input) => controller.startCruise(input));
   handle("resume-cruise", ({ controller }, input) => controller.resumeCruise(input));

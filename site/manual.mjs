@@ -2,8 +2,10 @@ import { rewriteRepositoryLinks } from "../scripts/repository.mjs";
 import { posix as path } from "node:path";
 import { readFileSync } from "node:fs";
 import MarkdownIt from "markdown-it";
-import { Search, ArrowLeft, ArrowUp, ChevronDown } from "lucide";
+import { Search, ArrowUp, ChevronDown } from "lucide";
+import { filmLink, player } from "./film.mjs";
 import { markdownHeadingSlug } from "../dist/markdown-heading.js";
+import { screenshots } from "./screenshots.mjs";
 import { documentPage, escape, icon, imageDimensions, language, repository } from "./shared.mjs";
 
 // Only named, user-facing pages and assets are bundled. A private working
@@ -12,7 +14,13 @@ const chapters = [
   [
     "Get started",
     "开始使用",
-    ["docs/DESKTOP", "docs/guide/quickstart", "docs/COMPATIBILITY", "examples/README"],
+    [
+      "docs/DESKTOP",
+      "docs/guide/quickstart",
+      "docs/guide/autopilot",
+      "docs/COMPATIBILITY",
+      "examples/README",
+    ],
   ],
   [
     "Conversations",
@@ -23,7 +31,6 @@ const chapters = [
       "docs/guide/agents",
       "docs/guide/accounts",
       "docs/guide/skills",
-      "docs/guide/autopilot",
       "docs/guide/quick-tasks",
     ],
   ],
@@ -62,24 +69,14 @@ const suffix = (name, zh) => name + (zh ? ".zh-CN" : "") + ".md";
 const all = new Set(pages.flatMap((name) => [suffix(name, false), suffix(name, true)]));
 export const resources = [
   "docs/assets/ekiden-relay.webp",
-  "docs/assets/relay-en.png",
-  "docs/assets/relay-en-dark.png",
-  "docs/assets/relay-zh-CN.png",
-  "docs/assets/relay-zh-CN-dark.png",
-  "docs/assets/autopilot.gif",
+  ...screenshots.keys(),
   "docs/assets/handoff.gif",
   "docs/assets/failover.gif",
   "docs/assets/social.png",
-  "docs/assets/review-dark.png",
-  "docs/assets/branch-en.png",
-  "docs/assets/branch-zh-CN.png",
-  "docs/assets/review-light.png",
-  "docs/assets/skills-en.png",
-  "docs/assets/skills-zh-CN.png",
-  "docs/assets/workspace-dark.png",
-  "docs/assets/workspace-light.png",
+  "docs/assets/social-zh-CN.png",
   "examples/ekiden.json",
   "examples/autopilot.json",
+  "examples/feature-map.json",
   "examples/weekly-sales.csv",
   "desktop/LICENSE-OPENCODE.txt",
   "desktop/LICENSE-LUCIDE.txt",
@@ -138,6 +135,23 @@ function render(file, locale) {
     /<picture>\s*<source [^>]+>\s*<img src="([^"]+)" [^>]*alt="([^"]+)" [^>]*>\s*<\/picture>/g,
     "![$2]($1)",
   );
+  // Markdown pages carry their own language and parent links for GitHub.
+  // On the site these destinations are already in the navigation bar.
+  source = source.replace(/^(# .+\n\n)(\[.+)\n\n/, (original, title, links) => {
+    const row = links.split(" · ");
+    if (
+      !row.every((s) => /^\[[^\]]+\]\([^)]+\)$/.test(s)) ||
+      !row.some((s) => /^\[(English|简体中文)\]/.test(s))
+    )
+      return original;
+    const unique = row.filter(
+      (link) =>
+        !/^\[(English|简体中文|User guide|使用手册|CLI guide|命令行手册|Downloads?|下载客户端)\]/.test(
+          link,
+        ),
+    );
+    return title + (unique.length ? unique.join(" · ") + "\n\n" : "");
+  });
   const tokens = md.parse(source, {});
   const used = new Set();
   const headings = [];
@@ -174,9 +188,9 @@ function render(file, locale) {
   const html = md.renderer
     .render(tokens, md.options, {})
     .replace(
-      /<img [^>]*src="\.\.\/assets\/workspace-light.png"[^>]*>/g,
-      (picture) =>
-        `<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/workspace-dark.png">${picture}</picture>`,
+      /<img [^>]*src="\.\.\/assets\/workspace-light(-en)?\.png"[^>]*>/g,
+      (picture, lang = "") =>
+        `<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/workspace-dark${lang}.png">${picture}</picture>`,
     );
   return {
     title: headings[0].name,
@@ -210,6 +224,13 @@ export function generateManual(zh, write) {
         ? `<a href="${base + file(key)}"><small>${label}</small>${escape(sections.get(key).title)}</a>`
         : "<span></span>";
     };
+    const film = [
+      "docs/DESKTOP",
+      "docs/guide/quickstart",
+      "docs/guide/autopilot",
+      "examples/README",
+    ].includes(name);
+    const article = film ? html.replace("</h1>", "</h1>" + filmLink(locale, base)) : html;
     const body = `<main id="main" class="wrap reading">
       <aside class="topics">
         <details open class="guide-menu"><summary>${t("All topics", "全部主题")}${icon(ChevronDown)}</summary>
@@ -219,18 +240,24 @@ export function generateManual(zh, write) {
           <nav aria-label="${t("Guide topics", "手册主题")}">${links}</nav>
         </div></details>
       </aside>
-      <article class="prose"><a class="to-site" href="${base + file("index")}">${icon(ArrowLeft, 15)}${t("Back to Ekiden", "返回产品首页")}</a>
-      ${html}
+      <article class="prose">${article}
       ${name === "docs/guide/licenses" ? `<p>${t("Bundled website font licenses", "本站随附字体许可")} · <a href="${base}assets/LICENSE-inter.txt">Inter</a> · <a href="${base}assets/LICENSE-jetbrains-mono.txt">JetBrains Mono</a></p>` : ""}
       <nav class="chapter-links" aria-label="${t("Adjacent topics", "相邻主题")}">${step(-1, t("Previous", "上一页"))}${step(1, t("Next", "下一页"))}</nav>
       <a class="back-top" href="#main">${icon(ArrowUp, 16)}${t("Back to top", "回到顶部")}</a></article>
       <nav class="on-page" aria-label="${t("On this page", "本页目录")}">
         ${headings.length ? `<h3>${t("On this page", "本页目录")}</h3>${headings.map((h) => `<a href="#${escape(h.id)}">${escape(h.name)}</a>`).join("")}` : ""}
       </nav>
-    </main>`;
+    </main>${film ? player(locale, base) : ""}`;
     write(
       file(name),
-      documentPage(locale, { base, title: title + " · Ekiden", description: title, peer, body }),
+      documentPage(locale, {
+        base,
+        title: title + " · Ekiden",
+        description: title,
+        peer,
+        body,
+        film,
+      }),
     );
   }
 }

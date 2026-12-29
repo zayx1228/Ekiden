@@ -47,7 +47,7 @@ Start with the symptom. Before retrying work that could change files, check the 
 
 ## Ask for help safely
 
-Open **Settings → Privacy & security → Preview diagnostics**. From a built source checkout, use `pnpm start status --diagnostics` for the environment. Use `pnpm start status RUN_ID --diagnostics` for a specific run, replacing `RUN_ID` with its ID. The summary already uses JSON. Adding `--json` still returns only the summary.
+Open **Settings → Privacy → Preview diagnostics**. From a built source checkout, use `pnpm start status --diagnostics` for the environment. Use `pnpm start status RUN_ID --diagnostics` for a specific run, replacing `RUN_ID` with its ID. The summary already uses JSON. Adding `--json` still returns only the summary.
 
 Review the summary and remove private details before posting steps, expected behavior and actual results in [Q&A](https://github.com/zayx1228/Ekiden/discussions/categories/q-a). Keep raw `status RUN_ID --json` records, full logs and account directories local. Keep tokens and project contents out of screenshots. See [Privacy](../../PRIVACY.md) and [report security issues privately](../../SECURITY.md).
 

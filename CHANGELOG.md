@@ -4,6 +4,15 @@
 
 The version identifies a set of changes. Each desktop build also has a unique number and commit. This history stays in Git when older downloads rotate out.
 
+## 0.7.2
+
+- Give Autopilot a goal and a time limit. Review a feature map, run work in dependency order and check each change before the next feature starts.
+- At a confirmed rate limit, an eligible backup can pick up the patch and review notes. Cruise reports keep skipped work and remaining checks visible even when the last round succeeds.
+- Project chat starts with read-only planning. Ask a question, hand off a plan for editing or change direction mid-turn. Ekiden confirms that the previous executor has stopped before it replans.
+- Find project actions in the sidebar, start a cruise from a draft and open the evidence behind a review. Settings group teams, checks and privacy controls by task.
+- Watch a 40-second desktop demo or replay the search regression in the bilingual guide. The examples use simulated agents and rate limits with real Git commits and checks.
+- Before upgrading, let tasks finish, close Ekiden and back up the entire state folder. Check your configured agents and project commands before starting a cruise.
+
 ## 0.7.1
 
 - Choose Discuss for a read-only plan, then Implement plan to edit the handoff. One task runs your configured checks and an independent review, then stops without committing.

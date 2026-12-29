@@ -18,7 +18,7 @@ For tools supporting sign-in, click **Sign in**, confirm the account and workspa
 ## Manage multiple accounts
 
 1. Use **Add account**, give the account a recognizable name and select **Continue sign-in**. In the browser, confirm you are authorizing a different account. Each tool supports up to 12 accounts including its original default.
-2. New accounts go first. **Set as preferred** moves an account to the top without reordering the others. The default account uses the CLI's original environment. Renaming an account preserves its identity.
+2. New accounts go first. **Manage → Set as preferred** moves an account to the top without reordering the others. The default account uses the CLI's original environment. Renaming an account preserves its identity.
 3. **Automatic quota failover** is enabled by default. Confirmed exhaustion or rate limiting tries the remaining accounts in order before switching agents. With handoff disabled, only the preferred local account is selected. Explicit project accounts for Autopilot still apply. Check the routing record or cruise history for the actual account. **Available** reflects the last reading.
 4. Projects and CLIs sharing a state directory share these settings. Reordering affects new turns, workflows and cruises. Active tasks retain their original order. Removing an account only removes its registration. Login files and provider sessions remain. Keep accounts registered until all tasks using them have finished, including tasks awaiting recovery.
 
@@ -35,7 +35,7 @@ Suppose you have two Codex accounts and configured ZCode as a backup reviewer fo
 | The preferred account is available | Codex account A |
 | A has hit its limit and B is available | Codex account B |
 | Both accounts have hit their limits | ZCode |
-| A recovers during Mad Run | The current agent finishes its work. Ekiden tries A first at the next eligible stage. |
+| A recovers during Auto-recovery | The current agent finishes its work. Ekiden tries A first at the next eligible stage. |
 
 You can configure the backup order in a [saved team](./agents.md#save-and-use-a-team) or the [project configuration](../cli/recovery.md#role-and-account-failover). A missing quota reading alone never triggers failover. Two tools may share a billing pool. Reaching a limit on one can affect both.
 
@@ -45,4 +45,4 @@ If quota appears before the models, refresh the catalog under **Model settings**
 
 Each CLI handles sign-in and credentials in a separate terminal process. Ekiden leaves your workbench terminal available and keeps sign-in output and device codes out of the logs. Signing in does not retry previous tasks.
 
-[Choose fallback agents](./agents.md#save-and-use-a-team) · [Mad Run and recovery](./autopilot.md#mad-run-and-recovery)
+[Choose fallback agents](./agents.md#save-and-use-a-team) · [Auto-recovery and interruptions](./autopilot.md#auto-recovery-and-interruptions)

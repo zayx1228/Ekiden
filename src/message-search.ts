@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { chatMessages } from "./chat-orchestration.js";
 import { cleanExcerpt } from "./run-logs.js";
 import { messageWindow, matchLimit } from "./text-limits.js";
 
@@ -8,6 +9,8 @@ export interface MessageMatch {
   turn: string;
   excerpt: string;
   field: "question" | "answer" | "implementation" | "review";
+  /** Zero-based among the user's mid-turn messages, excluding progress reports. */
+  steerIndex?: number;
 }
 
 /** Keep search local. Read only fields shown in the transcript, in the owning
@@ -20,6 +23,7 @@ export function findMessages(db: DatabaseSync, root: string, query: string): Mes
       `
     SELECT COALESCE(json_extract(r.data, '$.conversation.id'), r.id) AS chat, r.id,
       json_extract(r.data, '$.request') AS question,
+      r.data -> '$.orchestration.history' AS history,
       json_extract(r.data, '$.answer') AS answer,
       json_extract(r.data, '$.implementation') AS implementation,
       json_extract(r.data, '$.review') AS review
@@ -34,8 +38,20 @@ export function findMessages(db: DatabaseSync, root: string, query: string): Mes
     .iterate(root, messageWindow);
   const matches: MessageMatch[] = [];
   for (const row of rows) {
-    for (const field of ["question", "answer", "implementation", "review"] as const) {
-      const value = row[field];
+    const history: unknown = typeof row.history === "string" ? JSON.parse(row.history) : undefined;
+    const questions = chatMessages({
+      request: String(row.question ?? ""),
+      ...(Array.isArray(history) && { orchestration: { history } }),
+    });
+    const fields: [MessageMatch["field"], unknown, number?][] = questions.map((value, index) =>
+      index ? ["question", value, index - 1] : ["question", value],
+    );
+    fields.push(
+      ["answer", row.answer],
+      ["implementation", row.implementation],
+      ["review", row.review],
+    );
+    for (const [field, value, steerIndex] of fields) {
       if (typeof value !== "string" || !value.toLowerCase().includes(needle)) continue;
       // Redact before clipping so a credential cannot straddle the excerpt.
       const safe = cleanExcerpt(value);
@@ -47,6 +63,7 @@ export function findMessages(db: DatabaseSync, root: string, query: string): Mes
         chat: String(row.chat),
         turn: String(row.id),
         field,
+        ...(steerIndex !== undefined && { steerIndex }),
         excerpt:
           (start ? "…" : "") +
           safe.slice(start, end).replace(/\s+/gu, " ") +

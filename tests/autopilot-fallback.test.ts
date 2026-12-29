@@ -421,6 +421,9 @@ describe("autopilot relay", () => {
     expect(f.store.logs(stored!.id)).toContain(
       "billing pool opencode-go already tried in this stage",
     );
+    expect(f.store.attempts(stored!.id).find((item) => item.agent === "claude")?.reason).toBe(
+      "fallback after quota",
+    );
     expect(f.git("log", "-1", "--format=%s")).toBe("autopilot: Improve it");
   });
 
@@ -983,6 +986,9 @@ describe("mad-run reconnect", () => {
     expect(run?.autopilot?.limitedPools).toEqual([]);
     expect(f.git("show", "HEAD:partial.txt")).toBe("keep");
     expect(f.store.logs(run!.id)).toContain("Escalating to claude");
+    expect(f.store.attempts(run!.id).find((item) => item.agent === "claude")?.reason).toBe(
+      "fallback after transport",
+    );
     const report = cruiseBrief(f.store, run!.autopilot!.id!, run!.root)!;
     expect(report).toMatchObject({ recoveries: 2, incidents: 4, relays: 0 });
     expect(JSON.stringify(report)).not.toContain("oc-session");

@@ -37,6 +37,8 @@ it("publishes site inputs on main and keeps manual rebuilds available", () => {
     "README.md",
     "CHANGELOG.zh-CN.md",
     "examples/README.md",
+    "examples/feature-map.json",
+    "site/media/ekiden-zh-CN.mp4",
     "desktop/agent-marks.svg",
     "scripts/build-site.mjs",
     "src/markdown-heading.ts",

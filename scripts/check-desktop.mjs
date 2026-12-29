@@ -16,6 +16,7 @@ import { join, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import electron from "electron";
+import { cruiseExample, goal, criteria } from "../tests/fixtures/cruise-example.mjs";
 
 // Windows GUI executables can exit without forwarding stdout to the runner.
 // Require explicit completion of every phase and retain the last checkpoint
@@ -36,7 +37,16 @@ if (!process.versions.electron) {
   delete env.EKIDEN_DESKTOP_WORKSPACE;
   delete env.ELECTRON_RUN_AS_NODE;
   try {
-    for (const phase of ["record", "restart", "dialogs", "branches"]) {
+    for (const phase of [
+      "record",
+      "restart",
+      "dialogs",
+      "branches",
+      "cruise",
+      "teamwork",
+      "teamwork-reopen",
+      "teamwork-import",
+    ]) {
       if (phase === "dialogs" || phase === "branches") {
         const profile = join(dir, phase);
         const project = join(profile, "Sample project");
@@ -48,12 +58,35 @@ if (!process.versions.electron) {
         env.EKIDEN_DESKTOP_WORKSPACE = project;
         if (phase === "branches") await seedConversation(project, env.EKIDEN_STATE_DIR);
       }
+      if (phase === "cruise" || phase === "teamwork" || phase === "teamwork-import") {
+        const profile = join(dir, phase);
+        mkdirSync(profile);
+        const { options, cwd } = cruiseExample(profile, phase === "cruise" ? true : "teamwork");
+        Object.assign(env, options.env, {
+          EKIDEN_DESKTOP_WORKSPACE: cwd,
+          CODEX_HOME: join(profile, ".codex"),
+          EKIDEN_CODEX_BIN: join(profile, "unavailable-codex"),
+          EKIDEN_OPENCODE_BIN: join(profile, "unavailable-opencode"),
+          EKIDEN_ZCODE_BIN: join(profile, "unavailable-zcode"),
+        });
+      }
       const report = reportFile(env.EKIDEN_STATE_DIR);
       writeFileSync(report, "starting Electron");
       try {
         execFileSync(electron, [fileURLToPath(import.meta.url), phase], {
           stdio: "inherit",
-          env,
+          env:
+            phase === "branches"
+              ? {
+                  ...env,
+                  // Resolve Codex to Node running the disposable project's app-server.
+                  // Keep other native launchers away from the host's subscriptions.
+                  CODEX_HOME: join(dir, phase, ".codex"),
+                  EKIDEN_CODEX_BIN: process.execPath,
+                  EKIDEN_OPENCODE_BIN: join(dir, phase, "unavailable-opencode"),
+                  EKIDEN_ZCODE_BIN: join(dir, phase, "unavailable-zcode"),
+                }
+              : env,
           windowsHide: true,
           timeout: 90000,
         });
@@ -129,6 +162,10 @@ if (!process.versions.electron) {
           if (process.argv.at(-1) === "record") await record(page, windows);
           else if (process.argv.at(-1) === "dialogs") await checkDecisions(win);
           else if (process.argv.at(-1) === "branches") await checkBranches(win);
+          else if (process.argv.at(-1) === "cruise") await checkCruise(win);
+          else if (process.argv.at(-1) === "teamwork") await checkTeamwork(win);
+          else if (process.argv.at(-1) === "teamwork-reopen") await reopenTeamwork(win);
+          else if (process.argv.at(-1) === "teamwork-import") await checkTeamworkImport(win);
           else await restart(page);
           assert.deepEqual(errors, []);
           checkpoint(process.argv.at(-1) + " complete");
@@ -155,7 +192,7 @@ async function waitFor(label, read) {
   throw new Error("Not ready: " + label);
 }
 
-/** Seed real checkpoints, then send only to our local ACP fixture. */
+/** Seed real checkpoints and two local protocol fixtures. */
 async function seedConversation(cwd, state) {
   const { Store } = await import("../dist/store.js");
   const { optionsSchema } = await import("../dist/config.js");
@@ -174,6 +211,8 @@ async function seedConversation(cwd, state) {
     allowUnknownQuota: true,
   };
   writeFileSync(join(cwd, "ekiden.json"), JSON.stringify(config));
+  const stub = new URL("../tests/fixtures/chat-app-server.mjs", import.meta.url);
+  writeFileSync(join(cwd, "app-server"), "import(" + JSON.stringify(stub.href) + ");\n");
   const store = new Store(state);
   try {
     const workspace = { root: workspaceKey(cwd), fingerprint: "test", head: "", changes: [] };
@@ -219,11 +258,7 @@ async function seedConversation(cwd, state) {
   }
 }
 
-async function checkBranches(win) {
-  // Opening model settings requests a catalog for every installed CLI. Keep
-  // the real renderer and forms, but never probe the host's subscriptions.
-  electron.ipcMain.removeHandler("desktop:quotas");
-  electron.ipcMain.handle("desktop:quotas", () => ({ checkedAt: Date.now(), probes: {} }));
+function desktopPage(win) {
   const page = win.webContents;
   const run = (code) =>
     page.executeJavaScript(
@@ -232,6 +267,373 @@ async function checkBranches(win) {
         "})()",
     );
   const ready = (condition) => waitFor(condition, () => run("return " + condition));
+
+  return { run, ready };
+}
+
+async function startCruise(win, task, features) {
+  const { run, ready } = desktopPage(win);
+  const input = (id, text) =>
+    run(
+      "const e=q('#" +
+        id +
+        "');e.value=" +
+        JSON.stringify(text) +
+        ";e.dispatchEvent(new Event('input',{bubbles:true}))",
+    );
+  const confirm = async () => {
+    await ready("!!q('.decision[open] button.primary')");
+    await run("q('.decision[open] button.primary').click()");
+  };
+  await ready("!!q('#start-cruise').getClientRects().length && !q('#task').disabled");
+  assert(await run("return q('#run-button').hidden"));
+  await input("task", task);
+  await run(
+    "q('#task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))",
+  );
+  await ready("!!q('#cruise-settings').getClientRects().length");
+  assert.equal(await run("return q('#cruise-create-task').value"), task);
+  await input("team-acceptance", criteria);
+  if (features) {
+    // This phase uses a short window. Neither the policy notice nor the
+    // fixed footer should cover the retry cost or verification controls.
+    assert(
+      await run(`
+        const bounds=sel=>q(sel).getBoundingClientRect();
+        const body=bounds('.cruise-create-body');
+        return bounds('#cruise-create-task').top >= body.top &&
+          bounds('#team-acceptance').top >= body.top &&
+          bounds('#cruise-assurance').bottom <= body.bottom + 1 &&
+          body.bottom <= bounds('#cruise-create-view footer').top + 1;
+      `),
+    );
+  }
+  assert(
+    await run(
+      "return q('#cruise-create-start').disabled && !q('#cruise-worktree').checked && q('#cruise-checks').checked && !q('#cruise-create-mad-run').checked",
+    ),
+  );
+  await run("q('#cruise-more').open=true;q('#cruise-collaboration').click()");
+  assert(
+    await run(
+      "return !q('#cruise-command-choice').hidden && !q('#cruise-command-requests').checked",
+    ),
+  );
+  await run("q('#cruise-command-requests').click()");
+  assert.match(await run("return q('#cruise-create-status').innerText"), /逐条审批|Ask each time/);
+  await run("q('#cruise-collaboration').click();q('#cruise-collaboration').click()");
+  assert.match(await run("return q('#cruise-create-status').innerText"), /无人值守|Unattended/);
+  await run("q('#cruise-worktree').click();q('#cruise-create-mad-run').click()");
+  if (features) await chooseFeatureMap(win, features);
+  await ready("!q('#cruise-create-start').disabled");
+  await run("q('#cruise-create-start').click()");
+  await ready("!!q('.decision[open]')");
+  assert.match(await run("return q('.decision[open]').innerText"), /search\.test\.mjs/);
+  if (features) {
+    const approval = await run("return q('#decision-description').innerText");
+    assert.match(approval, /依赖 escape/);
+    for (const item of features) {
+      assert(approval.includes(item.objective));
+      assert(approval.includes(item.acceptanceCriteria[0]));
+    }
+    assert(
+      await run("const body=q('.decision .sheet-body');return body.scrollWidth<=body.clientWidth"),
+    );
+  }
+  await confirm();
+  return { run, ready, input, confirm };
+}
+
+async function chooseFeatureMap(win, features) {
+  const { run, ready } = desktopPage(win);
+  const path = join(process.env.HOME, "features.json");
+  const debug = win.webContents.debugger;
+  debug.attach("1.3");
+  try {
+    await ready("q('#cruise-more-summary').innerText === '功能清单、轮数与协作'");
+    const { root } = await debug.sendCommand("DOM.getDocument");
+    const { nodeId } = await debug.sendCommand("DOM.querySelector", {
+      nodeId: root.nodeId,
+      selector: "#cruise-map-file",
+    });
+    const choose = (data) => {
+      writeFileSync(path, JSON.stringify(data));
+      return debug.sendCommand("DOM.setFileInputFiles", { nodeId, files: [path] });
+    };
+    await run("q('#cruise-checks').click()");
+    await choose({ feature_map: features, command: "must-not-show" });
+    await ready("q('#cruise-map-preview').dataset.error === 'true'");
+    assert(
+      await run(
+        "return q('#cruise-create-start').disabled && !q('#cruise-map').innerText.includes('must-not-show')",
+      ),
+    );
+    await choose({ feature_map: features });
+    await ready("q('#cruise-map-title').innerText.includes('2 项')");
+    assert(await run("return q('#cruise-checks').checked && q('#cruise-checks').disabled"));
+    for (const language of ["en", "zh-CN"]) {
+      await run("await api.updatePreferences({language:" + JSON.stringify(language) + "})");
+      const heading =
+        language === "en" ? "Feature map, round limit and collaboration" : "功能清单、轮数与协作";
+      await ready("q('#cruise-more-summary').innerText === " + JSON.stringify(heading));
+      assert(
+        await run(`
+          await document.fonts.ready;
+          q('#cruise-map').scrollIntoView({block:'center'});
+          return all('#cruise-more-summary, #cruise-map, #cruise-map-preview').every(e =>
+            e.clientWidth > 0 && e.scrollWidth <= e.clientWidth);
+        `),
+      );
+    }
+    // A later change on disk must not alter the approved snapshot.
+    writeFileSync(path, "{}");
+  } finally {
+    debug.detach();
+  }
+}
+
+async function checkTeamworkImport(win) {
+  const { run, ready } = desktopPage(win);
+  win.setContentSize(720, 580);
+  await ready("!!q('#start-cruise').getClientRects().length && !q('#task').disabled");
+  await run("await api.updatePreferences({language:'zh-CN',theme:'light'})");
+  const features = [
+    {
+      id: "escape",
+      objective: "按 Escape 清空搜索框",
+      dependencies: [],
+      acceptanceCriteria: ["按方向键时保留搜索词"],
+    },
+    {
+      id: "race",
+      objective: "清空后丢弃旧搜索结果",
+      dependencies: ["escape"],
+      acceptanceCriteria: ["延迟响应到达时，搜索结果仍为空"],
+    },
+  ];
+  await startCruise(win, "Clear the search on Escape. " + goal, features);
+  await ready("q('#brief-heading').innerText === '功能清单已全部验收'");
+  await run("q('#cruise-features summary').click()");
+  for (const item of features)
+    assert((await run("return q('#cruise-features').innerText")).includes(item.objective));
+}
+
+// Only the scripted writer waits for us. The supervisor, agent handoffs and
+// history polling all run normally, regardless of how fast the test host is.
+async function checkTeamwork(win) {
+  const { run, ready } = desktopPage(win);
+  await ready("!!q('#start-cruise').getClientRects().length && !q('#task').disabled");
+  await run("await api.updatePreferences({language:'zh-CN',theme:'light'})");
+  const hold = (feature) => join(process.env.HOME, "hold-" + feature);
+  for (const feature of ["escape", "race"]) writeFileSync(hold(feature), "", { flag: "wx" });
+  await startCruise(win, "Clear the search on Escape. " + goal);
+  await ready("q('#cruise-features [aria-current=step] code')?.textContent === 'escape'");
+  assert(await run("return !q('#cruise-features').open"));
+  await run("const summary=q('#cruise-features summary'); summary.focus(); summary.click()");
+  await checkFeatures(win, 0);
+  rmSync(hold("escape"));
+  await ready("q('#cruise-features [aria-current=step] code')?.textContent === 'race'");
+  await checkFeatures(win, 1);
+  assert(await run("return document.activeElement === q('#cruise-features summary')"));
+  rmSync(hold("race"));
+  await ready("q('#brief-heading').innerText === '功能清单已全部验收'");
+  await checkFeatures(win, 2);
+}
+
+async function reopenTeamwork(win) {
+  const { run, ready } = desktopPage(win);
+  // Exercise the smallest desktop layout, with the saved language.
+  win.setContentSize(720, 580);
+  await ready("!!q('#rail-cruise').getClientRects().length && !q('#task').disabled");
+  await run("await api.updatePreferences({theme:'dark'});q('#rail-cruise').click()");
+  await ready("!!q('#cruise-rows .cruise-record')");
+  assert.match(await run("return q('#cruise-rows .cruise-record').innerText"), /已验收 2\/2 项/);
+  assert.equal(
+    await run("return q('#cruise-rows .cruise-record-project').textContent"),
+    "Clear the search on Escape",
+  );
+  assert(
+    await run(
+      "const r=q('#cruise-rows .cruise-record');return r.scrollWidth <= r.clientWidth && !!q('#cruise-report-link').getClientRects().length",
+    ),
+  );
+  await run("q('#cruise-report-link').click()");
+  await ready("q('#brief-heading').innerText === '功能清单已全部验收'");
+  assert(await run("return !q('#cruise-report-link').getClientRects().length"));
+  assert(await run("return !q('#cruise-features').open"));
+  await run("q('#cruise-features summary').click()");
+  const displayed = await checkFeatures(win, 2);
+  await run("q('#cruise-close').click()");
+  await ready("q('#cruise-features').hidden && !q('#cruise-features').textContent");
+  const { Store } = await import("../dist/store.js");
+  const store = new Store(process.env.EKIDEN_STATE_DIR, undefined, { readOnly: true });
+  try {
+    const rows = store.recent();
+    assert.equal(rows.length, 2);
+    for (const { autopilot } of rows) {
+      const evidence = displayed[autopilot.featureId];
+      assert(evidence.includes(autopilot.commit.slice(0, 12)), evidence);
+      assert(evidence.includes("第 " + autopilot.round + " 轮"), evidence);
+    }
+  } finally {
+    store.close();
+  }
+}
+
+async function checkFeatures(win, count) {
+  const { run } = desktopPage(win);
+  const { value, max, summary, rows, clipped } = await run(`
+    const graph = q('#cruise-features'), progress = graph.querySelector('progress');
+    const rowsToRead = all('#cruise-features ol details');
+    if (rowsToRead.length !== 2) throw new Error("Expected two feature disclosures");
+    if (${count} === 0 && rowsToRead.some(d=>d.open)) throw new Error("Receipts should start collapsed");
+    if (${count} === 1 && rowsToRead.some(d=>!d.open)) throw new Error("Lost feature details during refresh");
+    for (const item of rowsToRead) if (!item.open) item.querySelector('summary').click();
+    await document.fonts.ready;
+    graph.scrollIntoView({block:'center'});
+    const sheet = q('#cruise-sheet').getBoundingClientRect();
+    const clipped = all('#cruise-features, #cruise-features summary, #cruise-features li').filter(node => {
+      const r = node.getBoundingClientRect();
+      return !r.width || !r.height || r.left < sheet.left || r.right > sheet.right ||
+        r.top < sheet.top || r.bottom > sheet.bottom || node.scrollWidth > node.clientWidth;
+    }).map(node => node.innerText);
+    const rows = Object.fromEntries(all('#cruise-features ol > li').map(node => [
+      node.querySelector('code').innerText, node.innerText
+    ]));
+    return {value: progress.value, max: progress.max, summary: graph.querySelector('summary').innerText, rows, clipped};
+  `);
+  assert.deepEqual(clipped, []);
+  assert.deepEqual([value, max], [count, 2]);
+  assert(summary.includes("已验收 " + count + "/2 项"), summary);
+  assert.deepEqual(Object.keys(rows), ["escape", "race"]);
+  assert.match(rows.escape, /Escape clears the query and both arrows preserve it/);
+  assert.match(rows.race, /A delayed search cannot repopulate a cleared field/);
+  assert.match(rows.race, /依赖 escape/);
+  assert(rows.escape.includes(count ? "已验收" : "执行中"), rows.escape);
+  assert(rows.race.includes(["等待依赖", "执行中", "已验收"][count]), rows.race);
+  return rows;
+}
+
+async function checkCruise(win) {
+  const { run, ready, input, confirm } = await startCruise(win, goal);
+  await ready("!!q('#cruise-answer').getClientRects().length");
+  await ready("q('#cruise-brief').dataset.reply === 'true'");
+  assert.match(await run("return q('#cruise-resume-stage').innerText"), /remove search history/);
+  assert(
+    await run(
+      "return q('#brief-heading').hidden && q('#brief-next').hidden && !!q('.brief-draft').getClientRects().length",
+    ),
+  );
+  assert(await run("return !q('#brief-replay').getClientRects().length"));
+  assert(
+    await run(
+      "return q('#cruise-answer').getBoundingClientRect().right <= q('#cruise-sheet').getBoundingClientRect().right",
+    ),
+  );
+  assert(await run("return q('#cruise-resume').disabled"));
+  await input("cruise-answer", "Keep the search history.");
+  await ready("!q('#cruise-resume').disabled");
+  await run("q('#cruise-resume').click()");
+  await confirm();
+  await ready("!!q('#brief-results .brief-row > summary')");
+  const collapsed = await run("return q('#brief-results .brief-row > summary').innerText");
+  assert.match(collapsed, /1 项待核对|1 open check/);
+  assert.doesNotMatch(collapsed, /Pacer|Builder|Scout|Relief|cruise-|Token/i);
+  assert(await run("return !q('#brief-overview').open && !q('#brief-replay').open"));
+  await run("q('#brief-overview summary').click()");
+  assert((await run("return q('#brief-facts').innerText")).includes(goal));
+  assert.match(
+    await run("return q('#brief-facts').innerText"),
+    /接手方已回复 1 次|1 handoff with a reply/,
+  );
+  await run("q('#brief-overview summary').click()");
+  const top = await run(
+    "return q('#brief-results .brief-row > summary').getBoundingClientRect().top",
+  );
+  await run("q('#brief-results .brief-row > summary').click()");
+  await ready("!!q('.brief-file summary')");
+  assert(
+    Math.abs(
+      (await run("return q('#brief-results .brief-row > summary').getBoundingClientRect().top")) -
+        top,
+    ) < 2,
+  );
+  assert.deepEqual(
+    await run("return all('#brief-results .brief-order strong').map(agent => agent.textContent)"),
+    ["Pacer", "Builder", "Scout", "Relief", "Scout"],
+  );
+  assert(await run("return !q('.brief-technical').open"));
+  await run("q('.brief-technical summary').click()");
+  assert(
+    (await run("return q('.brief-technical').innerText")).includes("Keep the search history."),
+  );
+  await run("q('.brief-technical summary').click()");
+  await run("q('#cruise-view-toggle').click()");
+  await ready(
+    "q('#cruise-brief').hidden && q('#brief-replay').hidden && !!q('#cruise-history-rows summary')",
+  );
+  assert.equal(await run("return all('#cruise-history-rows summary .cruise-handoff').length"), 0);
+  await run("q('#cruise-view-toggle').click()");
+  await ready(
+    "!q('#cruise-brief').hidden && !q('#brief-replay').hidden && !!q('.brief-row[open]')",
+  );
+  assert.equal(await run("return all('.brief-checklist li').length"), 2);
+  assert.equal(await run("return all('.brief-checklist .brief-review-needed').length"), 1);
+  assert(
+    await run(
+      "return !q('.brief-checklist details').open && !!q('.brief-review-needed').getClientRects().length",
+    ),
+  );
+  await run("q('.brief-checklist summary').click()");
+  assert.match(
+    await run("return q('.brief-checklist details[open] p').innerText"),
+    /search.test.mjs/,
+  );
+  await run("q('.brief-checklist summary').click()");
+  await run("q('.brief-file summary').click()");
+  await ready("!!q('.brief-file .review-diff')");
+  assert.match(await run("return q('.brief-file .review-diff').textContent"), /id === revision/);
+  const { Store } = await import("../dist/store.js");
+  const store = new Store(process.env.EKIDEN_STATE_DIR, undefined, { readOnly: true });
+  try {
+    const [last, first, ...others] = store.recent();
+    assert.equal(others.length, 0);
+    assert.equal(last.autopilot.priorDelivery.commit, first.autopilot.commit);
+    assert.deepEqual(last.autopilot.decisions, ["Keep the search history."]);
+    assert.equal(first.options.acceptance, criteria);
+    assert.equal(first.options.cruiseTask, goal);
+    assert.equal(first.options.collaboration, "auto");
+    assert.equal(first.options.unattended, true);
+    assert.equal(last.options.unattended, true);
+    assert.equal(first.verification, "passed");
+    await run("q('#brief-actions button').click()");
+    await ready(
+      "!!q('#cruise-settings').getClientRects().length && !q('#cruise-refresh-models').disabled",
+    );
+    const draft = await run("return q('#cruise-create-task').value");
+    assert(draft.startsWith(goal));
+    assert(draft.includes("Keep the search history."));
+    assert(!draft.includes("remove search history?"));
+    assert.equal(await run("return q('#team-acceptance').value"), criteria);
+    assert(
+      await run("return !q('#cruise-create-mad-run').checked && !q('#cruise-worktree').checked"),
+    );
+    assert.equal(store.recent().length, 2);
+    assert.equal(
+      readFileSync(join(process.env.EKIDEN_DESKTOP_WORKSPACE, "notes.md"), "utf8"),
+      "This user draft must stay in the original folder.",
+    );
+  } finally {
+    store.close();
+  }
+}
+
+async function checkBranches(win) {
+  // Opening model settings requests a catalog for every installed CLI. Keep
+  // the real renderer and forms, but never probe the host's subscriptions.
+  electron.ipcMain.removeHandler("desktop:quotas");
+  electron.ipcMain.handle("desktop:quotas", () => ({ checkedAt: Date.now(), probes: {} }));
+  const { run, ready } = desktopPage(win);
   await ready("!!q('.chat-row[data-chat]')");
   await run(
     "await api.updatePreferences({language:'zh-CN',theme:'light'});q('.chat-row[data-chat]').click()",
@@ -240,6 +642,41 @@ async function checkBranches(win) {
   await ready("!q('#composer-prediction').hidden");
   await run("q('#open-settings').click()");
   await ready("q('#preferences-dialog').open && q('#settings-predictions').value==='inline'");
+  await run(`
+    const active=()=>q('.settings-nav [aria-selected="true"]');
+    function check(name) {
+      const item=active();
+      const panel=q('#settings-'+name);
+      if(item!==document.activeElement || item.dataset.section!==name || item.getAttribute('aria-controls')!==panel.id || panel.hidden || all('.settings-nav [tabindex="0"]').length!==1)throw new Error('Wrong settings tab '+name);
+    }
+    const move=(key)=>active().dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true,cancelable:true}));
+    check("general");
+    move("ArrowDown");check("projects");
+    const details=q('#settings-project-list details');
+    if(!details||details.open||!details.querySelector('code').textContent||q('#settings-project-list h3'))throw new Error('Unexpected project disclosure');
+    move("End");check("about");
+    move("ArrowDown");check("general");
+    move("ArrowUp");check("about");
+    move("Home");check("general");
+    if(!q('#settings-predictions option[value=sample]').textContent.includes('额外用量')) throw new Error('Missing sampling warning');
+  `);
+  await run("q('[data-section=teams]').click(); q('#new-team').click()");
+  await ready(
+    "q('#cruise-dialog').open && q('#team-name').checkVisibility() && !q('#team-name').disabled",
+  );
+  await run(`
+    const name=q('#team-name'), save=q('#team-editor-save'), roles=q('#cruise-settings');
+    if (!save.disabled || document.activeElement!==name || !roles.open || q('#cruise-settings > summary').checkVisibility() || roles.nextElementSibling!==q('#team-criteria')) throw new Error('Team editor hid the required name');
+    name.value='   ';name.dispatchEvent(new Event('input'));
+    if(!save.disabled) throw new Error('Team name cannot be blank');
+    name.value='Test team';name.dispatchEvent(new Event('input'));
+  `);
+  await ready("!q('#team-editor-save').disabled");
+  await run("q('#team-editor-back').click()");
+  await ready(
+    "!q('#cruise-dialog').open && q('#team-criteria').nextElementSibling===q('#cruise-settings')",
+  );
+  await run("q('[data-section=general]').click()");
   const predictionMode = (value) =>
     run(
       "const p=q('#settings-predictions');p.value='" +
@@ -304,6 +741,10 @@ async function checkBranches(win) {
     "Question 2",
   ]);
   assert.equal(await run("return q('#task').value"), "");
+  assert(
+    await run("return q('#task-status').hidden && q('.fork-origin').checkVisibility()"),
+    "The branch origin replaces a redundant waiting status",
+  );
   assert.equal(await run("return q('#primary-agent').value"), "author");
   assert(await run("return q('#composer-prediction').hidden"), "No inherited preview in a branch");
   assert(await run("return document.activeElement===q('#task')"), "Focus the new branch composer");
@@ -340,6 +781,14 @@ async function checkBranches(win) {
     "const p=q('#primary-agent'); p.value='reader'; p.dispatchEvent(new Event('change'));q('#task').value='Try a different solution';q('#task').dispatchEvent(new Event('input'))",
   );
   assert.equal(await run("return q('#primary-agent').value"), "reader");
+  await run("q('#routing-button').click();q('input[name=routing][value=auto]').click()");
+  assert(
+    await run(
+      "return q('#run-button').disabled && q('#agent-hint-text').textContent.includes('configured backups')",
+    ),
+    "An installed but unlisted planner must not receive a pinned agent's prompt",
+  );
+  await run("q('input[name=routing][value=solo]').click();q('#routing-button').click()");
   await ready("!q('#run-button').disabled");
   await run("q('#run-button').click()");
   await ready("all('.turn').length===3 && !!q('.turn:last-child .fork-chat')");
@@ -375,6 +824,7 @@ async function checkBranches(win) {
     ),
   );
   await checkRouting(run, ready, latestTurn);
+  await checkOrchestrator(run, ready, latestTurn);
   await checkSuggestions(run, ready);
   checkpoint("keyboard search and command routing");
   const shortcut = (key, shift = false) =>
@@ -398,12 +848,26 @@ async function checkBranches(win) {
         "}))",
     );
   await shortcut("p", true);
+  await query("new project");
+  await ready("q('#search-results [data-search-selected]')?.textContent==='New project'");
+  await enter();
+  await ready("q('#new-project-dialog').open && document.activeElement===q('#project-name')");
+  await run("q('#cancel-project').click()");
+  await shortcut("p", true);
+  await query("autopilot");
+  await ready("q('#search-results [data-search-selected]')?.textContent==='Autopilot'");
   await query("skills");
-  await ready("q('#search-results [data-search-selected]')?.textContent==='Ekiden Skills'");
+  await ready("q('#search-results [data-search-selected]')?.textContent==='Skills'");
   await enter("isComposing:true");
   assert(await run("return !q('#preferences-dialog').open"));
   await enter();
   await ready("q('#preferences-dialog').open && !q('#settings-skills').hidden");
+  await ready("!!q('#skill-rows p') && !q('#skill-rows').hasAttribute('aria-busy')");
+  assert(
+    await run(
+      "return q('#skill-options').hidden && q('#mcp-filters').hidden && q('#mcp-rows p')!==null",
+    ),
+  );
   await run("q('#close-settings').click()");
   await shortcut("k");
   await run("q('#search-scopes button:nth-child(2)').click()");
@@ -454,6 +918,140 @@ async function checkBranches(win) {
       "return all('.turn').length===33 && q('#chat-filter').hidden && q('#task').value==='original draft'",
     ),
   );
+  await shortcut("k");
+  await run("q('#search-scopes button:nth-child(2)').click()");
+  await query("Keep the value and add");
+  await ready("q('#search-results small')?.textContent==='Keep the value and add a comment.'");
+  await enter();
+  await ready(
+    "q('[data-message=steer][data-match]')?.textContent==='Keep the value and add a comment.'",
+  );
+}
+
+async function checkOrchestrator(run, ready, latestTurn) {
+  checkpoint("read-only chat planning, live interruption and handback");
+  await run(`
+    const primary=q('#primary-agent');
+    primary.value='codex';
+    primary.dispatchEvent(new Event('change'));
+    q('#task').value='Update the saved flag in sample.ts';
+    q('#task').dispatchEvent(new Event('input'));
+  `);
+  await ready("!q('#run-button').disabled && q('input[name=routing][value=auto]').checked");
+  await run("q('#run-button').click()");
+  await ready(
+    "!!q('details.chat-plan') && q('#agent-progress').textContent.includes('fileChange')",
+  );
+  const before = await latestTurn();
+  assert.equal(before.orchestration.stage, "executing");
+  assert.equal(before.orchestration.plan.summary, "Update the saved flag.");
+  assert(
+    await run(
+      "return !q('#cancel').hidden && q('#task-live').hidden && !q('#run-button').hidden && q('#run-button').ariaLabel==='Send and replan'",
+    ),
+  );
+  await run("q('.chat-plan summary').click()");
+  assert.deepEqual(await run("return all('.chat-plan code').map(el=>el.textContent)"), [
+    "sample.ts",
+    "node --check sample.ts",
+  ]);
+  assert(
+    await run(
+      "return all('.chat-plan,.chat-plan summary,.composer-controls').every(el=>el.scrollWidth<=el.clientWidth+1)",
+    ),
+  );
+  await run(`
+    const input=q('#task');
+    if(!q('#composer-summary').hidden)throw new Error("idle handback hint");
+    input.value='Keep the value and add a comment.';
+    input.dispatchEvent(new Event('input'));
+    if(q('#composer-summary').hidden || !q('#composer-summary').textContent.includes('replanning'))throw new Error('missing handback warning');
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  `);
+  await ready("q('.turn [data-message=steer]')?.textContent==='Keep the value and add a comment.'");
+  await ready(
+    "q('.turn [data-message=answer]')?.textContent.includes('Documented the original value.') && q('#cancel').hidden",
+  );
+  const result = await latestTurn();
+  assert.equal(before.id, result.id);
+  assert.equal(result.orchestration.history.length, 1);
+  assert.equal(result.orchestration.history[0].reason, "steer");
+  assert.equal(result.reportedChecks, "node --check sample.ts · passed · Syntax OK");
+  assert(
+    await run(
+      "return q('.message-checks summary').textContent.includes('Not independently verified') && q('.message-checks p').textContent.includes('Syntax OK') && !q('.tool-call[data-status=succeeded]') && q('.chat-activity').textContent.includes('fileChange')",
+    ),
+  );
+  assert.deepEqual(
+    result.workers.map(({ phase, state }) => [phase, state]),
+    [
+      ["plan", "succeeded"],
+      ["implement", "interrupted"],
+      ["plan", "succeeded"],
+      ["implement", "succeeded"],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(result), /private-planner|private-executor/);
+  assert(
+    await run(
+      "return all('.turn').length===1 && !q('#task').value && !q('.chat-plan').open && q('.chat-plan code') && !q('.reply-actions')",
+    ),
+  );
+  checkpoint("answer a follow-up with the latest file and the complete user history");
+
+  await run(`
+    const input=q('#task');
+    input.value='What does sample.ts export?';
+    input.dispatchEvent(new Event('input'));
+    q('#run-button').click();
+  `);
+  await ready(
+    "q('.turn:last-child [data-message=answer]')?.textContent.includes('sample.ts exports saved as true.')",
+  );
+  const answer = await latestTurn();
+  assert.equal(answer.conversationId, result.conversationId);
+  assert.equal(answer.orchestration.executor, undefined);
+  assert.deepEqual(
+    answer.workers.map(({ phase }) => phase),
+    ["plan"],
+  );
+  assert(
+    await run(
+      "return all('.turn').length===2 && q('.turn:last-child .turn-route').textContent.includes('Read-only answer') && !q('.turn:last-child :is(.chat-plan,.reply-actions,.message-checks)')",
+    ),
+  );
+  assert.equal(
+    readFileSync(join(process.env.EKIDEN_DESKTOP_WORKSPACE, "sample.ts"), "utf8"),
+    "// Saved state\nexport const saved = true;\n",
+  );
+  checkpoint("review handoff content and cancel a sample task");
+  await run("q('#routing-button').click();q('#start-relay').click()");
+  await ready("q('#relay-dialog').open && !q('#relay-confirm').disabled");
+  await run(`
+    const clean=q('#relay-clean'), text=q('#relay-fields textarea'), payload=q('#relay-payload');
+    text.value='Test edit';text.dispatchEvent(new Event('input'));
+    const preview=q('#relay-payload pre').textContent;
+    if(!preview.includes('Test edit'))throw new Error('Missing edited text');
+    clean.click();
+    if(!payload.hidden || !q('#relay-fields').hidden || !q('#relay-skills').hidden || q('#relay-payload pre').textContent.includes('Test edit'))throw new Error('History was included');
+    clean.click();
+    if(payload.hidden || q('#relay-fields').hidden || q('#relay-payload pre').textContent!==preview)throw new Error('Draft lost');
+    q('#relay-close').click();
+    q('#light-project').click();
+  `);
+  await ready(
+    "q('#light-dialog').open && !q('#light-goal').disabled && !q('#light-status').textContent",
+  );
+  await run(`
+    const kind=q('#light-kind'), start=q('#light-start');
+    if(!start.disabled || !q('#light-trial').checked)throw new Error('Unexpected quick task default');
+    const goal=q('#light-goal');goal.value='Sample slides';goal.dispatchEvent(new Event('input'));
+    kind.value="rename";kind.dispatchEvent(new Event('change'));
+    if(!start.disabled || !q('#light-status').textContent)throw new Error('Missing files not explained');
+    kind.value="deck";kind.dispatchEvent(new Event('change'));
+    if(!q('#trial-label').textContent || q('#light-status').textContent)throw new Error('Stale task hint');
+    q('#light-close').click();
+  `);
 }
 
 async function checkRouting(run, ready, latestTurn) {
@@ -471,6 +1069,26 @@ async function checkRouting(run, ready, latestTurn) {
     run(`return ['plan','implement','review'].map(role=>q('#${prefix}-'+role).value)`);
   await run("q('#new-task').click()");
   await ready("!q('#task').disabled && q('#primary-agent').value==='auto' && !q('#task').value");
+  assert.deepEqual(
+    await run("return [q('#primary-agent').options[0].text, q('#routing-text').textContent]"),
+    ["Auto-select", "Plan first"],
+  );
+  assert.match(await run("return q('#task').placeholder"), /Questions stay read-only/);
+  assert(
+    await run(`
+    const nav=q('#projects .project-line .project-title');
+    const actions = () => [...nav.parentElement.querySelectorAll('.project-title ~ .icon')].map(b=>b.getBoundingClientRect().x);
+    q('#task').focus();
+    const [menu, add]=actions();
+    nav.focus();
+    if(menu>=add || actions()[0]!==menu || actions()[1]!==add) throw Error("Project actions moved on focus");
+    const root=nav.dataset.projectRoot;
+    q('#task').value='Draft';q('#task').dispatchEvent(new Event('input'));
+    const restored=document.activeElement.matches('.project-title') && document.activeElement.dataset.projectRoot===root;
+    q('#task').value='';q('#task').dispatchEvent(new Event('input'));
+    return restored && !q('#view-cruises').getClientRects().length && q('#rail-cruise').getClientRects().length>0;
+  `),
+  );
   await open();
   const defaults = ["author", "reader", "author"];
   assert.deepEqual(await roles("routing"), defaults);
@@ -489,6 +1107,11 @@ async function checkRouting(run, ready, latestTurn) {
       "return q('#routing-single').hidden && q('#routing-roles').hidden && q('#routing-models').hidden",
     ),
   );
+  // Only the project has Codex. This team's custom planner lacks isolated tools.
+  await run("q('#task').value='Explain the code';q('#task').dispatchEvent(new Event('input'))");
+  assert(await run("return !q('#agent-hint').hidden && q('#run-button').disabled"));
+  assert.match(await run("return q('#agent-hint-text').textContent"), /team.*read-only planner/i);
+  await run("q('#task').value='';q('#task').dispatchEvent(new Event('input'))");
   await pick("chat-team-picker", "");
   await pick("routing-plan", "reader");
   await pick("routing-implement", "author");
@@ -496,6 +1119,15 @@ async function checkRouting(run, ready, latestTurn) {
   await run("q('#routing-models').click()");
   await ready("q('#model-dialog').open && !q('#model-project-default').checked");
   assert.deepEqual(await roles("role"), ["reader", "author", "reader"]);
+  await run(`
+    const toggle=q('#model-project-default'), apply=q('#apply-models');
+    if(q('.model-row label span').checkVisibility())throw new Error('Repeated model heading');
+    const local=apply.textContent;
+    toggle.click();
+    if(apply.textContent===local)throw new Error('Durable settings change does not affect action');
+    toggle.click();
+    if(apply.textContent!==local)throw new Error('Unexpected project default');
+  `);
   await pick("role-plan", "author");
   await pick("role-implement", "reader");
   await pick("role-review", "author");
@@ -505,6 +1137,7 @@ async function checkRouting(run, ready, latestTurn) {
   assert.deepEqual(await roles("routing"), defaults);
   await run("q('input[name=routing][value=solo]').click()");
   assert(await run("return q('#routing-roles').hidden && !q('#routing-single').hidden"));
+  assert.doesNotMatch(await run("return q('#task').placeholder"), /Questions stay read-only/);
   await pick("routing-primary", "author");
   assert.equal(await run("return q('#primary-agent').value"), "author");
   await run("q('input[name=routing][value=auto]').click()");
@@ -517,6 +1150,7 @@ async function checkRouting(run, ready, latestTurn) {
   );
   assert.deepEqual(await roles("routing"), defaults);
   await pick("routing-review", "reader");
+  await run("q('input[name=routing][value=solo]').click()");
   await run(
     "q('#routing-button').click();q('#task').value='Read-only review of sample.ts';q('#task').dispatchEvent(new Event('input'))",
   );
@@ -542,6 +1176,11 @@ async function checkRouting(run, ready, latestTurn) {
     "!q('#task-reference').hidden && q('#task-reference-body').value.includes('sample.ts')";
   await ready("q('[data-intent=deliver]').ariaPressed==='true' && " + quoted);
   assert(await run("return !q('.reply-actions').getClientRects().length"));
+  assert.deepEqual(
+    await run("return all('#assignment-preview > span small').map(el=>el.textContent)"),
+    ["Planning", "Execution", "Review"],
+  );
+  assert.equal(await run("return q('#primary-agent').options[0].text"), "Auto-select");
   assert(
     await run(
       "return !q('#task').value && !q('#run-button').disabled && q('#primary-agent').value==='auto'",
@@ -691,7 +1330,9 @@ async function checkOfflineGuide(index) {
   });
   const page = viewer.webContents;
   const remote = [];
+  const films = new Set();
   page.session.webRequest.onBeforeRequest((request, reply) => {
+    if (request.url.endsWith(".mp4")) films.add(request.url.split("/").pop());
     const cancel = !request.url.startsWith("file:");
     if (cancel) remote.push(new URL(request.url).protocol);
     reply({ cancel });
@@ -722,16 +1363,51 @@ async function checkOfflineGuide(index) {
     assert.deepEqual(state, [true, true, true], "Open, reach a link and dismiss " + selector);
   };
   try {
+    const checkFilm = async (name, width, height) => {
+      assert.equal(await read("return q('video').hasAttribute('src')"), false);
+      assert(!films.has(name), "Only load film on request");
+      await read("q('video').muted=true;q('[data-film]').click()");
+      await waitFor("offline film metadata " + name, () =>
+        read("const v=q('video');return !!v.error||v.readyState>=1"),
+      );
+      assert.deepEqual(
+        await read(`
+        const v=q('video');
+        return [q('.player').open,v.videoWidth,v.videoHeight,v.duration,q('.chapters a').href===v.src];
+      `),
+        [true, width, height, 40, true],
+      );
+      assert(films.has(name));
+      await read(`q('.chapters [data-time="21"]').click();q('video').pause()`);
+      await waitFor("relay chapter " + name, () =>
+        read(
+          "const v=q('video');return !v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-21)<.35&&q('.chapters [aria-current]')?.dataset.time==='21'",
+        ),
+      );
+      assert.equal(
+        await read(
+          "q('.player').requestClose();return !q('.player').open&&q('video').paused&&!q('video').hasAttribute('src')",
+        ),
+        true,
+      );
+    };
     await viewer.loadFile(index);
     await checkFit();
     await checkNavigation(".mobile-menu");
     assert.equal(await read("return document.documentElement.lang"), "zh-CN");
     assert.equal(await read("return typeof window.ekiden"), "undefined");
     assert.equal(await read("return q('.tour [aria-selected=true]').id"), "tab-autopilot");
-    assert.equal(
-      await read("const img=q('.hero .landscape');return img.complete && img.naturalWidth > 0"),
-      true,
-      "The relay illustration decodes offline",
+    assert.equal(await read("return q('.hero h1').textContent"), "让 Agent 接力写代码");
+    assert.deepEqual(
+      await read(`
+        const image = q('.hero .landscape img');
+        const frame = image.parentElement.getBoundingClientRect();
+        const rect = image.getBoundingClientRect();
+        return [image.naturalWidth, image.naturalHeight, rect.left + rect.width * .33 >= frame.left,
+          rect.left + rect.width * .91 <= frame.right, rect.height >= rect.width * .24];
+      `),
+      [1942, 809, true, true, true],
+      "The offline hero shows both runners and Mount Fuji",
     );
     const recommended = { win32: "win", darwin: "mac", linux: "source" }[process.platform];
     if (recommended)
@@ -750,12 +1426,63 @@ async function checkOfflineGuide(index) {
       "Ekiden-macos-arm64.zip",
       "README.zh-CN.html",
     ]);
-    // Exercise both handoff entry points and all three recordings and ensure closing the modal stops playback.
-    for (const [selector, filename] of [
-      [".hero", "handoff.gif"],
-      ["#panel-autopilot", "autopilot.gif"],
-      ["#panel-chats", "handoff.gif"],
-      [".relay", "failover.gif"],
+    // The homepage starts at the quota handoff. Every stage is accessible offline.
+    assert.equal(await read("return q('.intro .inline').hash"), "#relay");
+    assert.deepEqual([...films], []);
+    await checkFilm("ekiden-mobile-zh-CN.mp4", 720, 1280);
+    assert.deepEqual([...films], ["ekiden-mobile-zh-CN.mp4"]);
+    assert.equal(await read("return q('.race a').hash"), "#panel-autopilot");
+    assert.equal(await read("return q('.race input:checked').id"), "leg-3");
+    for (const [i, name] of [
+      "Pacer",
+      "Builder",
+      "Scout",
+      "Builder → Relief",
+      "Scout → Pacer",
+    ].entries()) {
+      const visible = await read(`
+        q('label[for="leg-${i}"]').click();
+        return [...document.querySelectorAll('.race-art')].filter(el=>el.getClientRects().length).map(el=>el.querySelector('span').textContent)`);
+      assert.deepEqual(visible, [name]);
+    }
+    await read(`
+      q('label[for="leg-2"]').click();
+      q('video').addEventListener('loadedmetadata', event => event.target.pause(), {once:true});
+      q('[data-clip]').click();
+    `);
+    await waitFor("selected review scene", () =>
+      read(
+        "const v=q('video');return !v.seeking&&v.readyState>=1&&Math.abs(v.currentTime-15.5)<.4",
+      ),
+    );
+    await read("q('.player-top button').click()");
+    assert.match(await read("return q('#reproduce code').textContent"), /pnpm example:cruise/);
+    await read("q('.experiment button').click();q('.experiment button').click()");
+    await waitFor("late response trial", () =>
+      read("return q('.experiment').dataset.step==='done'"),
+    );
+    assert.deepEqual(
+      await read(
+        "return Array.from(document.querySelectorAll('.experiment output'),el=>el.textContent)",
+      ),
+      ["old", "列表为空"],
+    );
+    await read("q('#panel-autopilot img').loading='eager'");
+    await waitFor("bundled review receipt", () =>
+      read(
+        "const img=q('#panel-autopilot img');return img.complete && img.naturalWidth && img.currentSrc.includes('cruise-report-zh-CN-')",
+      ),
+    );
+    // A repeated offline link must restore the report even when its hash is unchanged.
+    await read("q('.race a').click()");
+    await waitFor("report link", () => read("return location.hash === '#panel-autopilot'"));
+    await read("q('#tab-chats').click();q('.race a').click()");
+    await waitFor("return to report", () => read("return !q('#panel-autopilot').hidden"));
+    // Verify all dismissal routes with the conversation and account recordings.
+    for (const [selector, filename, close] of [
+      ["#panel-chats", "handoff.gif", "q('.player').requestClose()"],
+      [".relay", "failover.gif", "q('.player button').click()"],
+      [".relay", "failover.gif", "q('.player').click()"],
     ]) {
       if (selector === "#panel-chats") {
         assert.equal(
@@ -771,8 +1498,8 @@ async function checkOfflineGuide(index) {
         const [src, href] = await read(
           "const link=q('#panel-chats .app-frame');return [link.querySelector('img').currentSrc,link.href]",
         );
-        assert.match(src, /\/previews\/branch-zh-CN-[\da-f]+-\d+\.webp$/);
-        assert.match(href, /\/docs\/assets\/branch-zh-CN\.png$/);
+        assert.match(src, /\/previews\/chat-planning-zh-CN-[\da-f]+-\d+\.webp$/);
+        assert.match(href, /\/docs\/assets\/chat-planning-zh-CN\.png$/);
       }
       await read(`q('${selector} [data-demo]').click()`);
       await waitFor("bundled " + filename, () =>
@@ -780,12 +1507,6 @@ async function checkOfflineGuide(index) {
           `const img=q('.player img');return q('.player').open&&img.src.endsWith('/${filename}')&&img.complete&&img.naturalWidth>0`,
         ),
       );
-      const close =
-        filename === "autopilot.gif"
-          ? "q('.player button').click()"
-          : filename === "handoff.gif"
-            ? "q('.player').requestClose()"
-            : "q('.player').click()";
       assert.equal(
         await read(`${close};return !q('.player').open && !q('.player img').hasAttribute('src')`),
         true,
@@ -802,9 +1523,23 @@ async function checkOfflineGuide(index) {
     );
     assert.equal(
       await read(
-        "q('#tab-skills').click();return !q('#panel-skills').hidden && q('#panel-git').hidden",
+        "q('#tab-teamwork').click();return !q('#panel-teamwork').hidden && q('#panel-git').hidden",
       ),
       true,
+    );
+    await read("q('#panel-teamwork img').loading='eager'");
+    await waitFor("bundled feature map", () =>
+      read(
+        "const img=q('#panel-teamwork img');return img.complete && img.naturalWidth && img.currentSrc.includes('feature-map-zh-CN-')",
+      ),
+    );
+    await read(
+      "q('#tab-setup').click();q('#panel-setup img').loading='eager';q('#relay-h').click()",
+    );
+    await waitFor("bundled cruise setup", () =>
+      read(
+        "const img=q('#panel-setup img');return img.complete && img.naturalWidth && img.currentSrc.includes('cruise-setup-zh-CN-')",
+      ),
     );
     for (const [i, label] of ["Codex A", "Codex B", "ZCode"].entries()) {
       assert.equal(
@@ -858,6 +1593,10 @@ async function checkOfflineGuide(index) {
     `),
       [true, "Copy selection"],
     );
+    await viewer.loadFile(join(dirname(index), "index.html"));
+    await checkFit();
+    await checkFilm("ekiden-en.mp4", 1440, 810);
+    assert.deepEqual([...films], ["ekiden-mobile-zh-CN.mp4", "ekiden-en.mp4"]);
     assert.deepEqual(remote, []);
   } finally {
     viewer.destroy();
@@ -918,6 +1657,10 @@ async function checkDecisions(win) {
   await click("#open-settings");
   await click("[data-section=about]");
   await ready("!!q('#build-id').textContent && !!q('#build-notes li')");
+  assert(await run("return !q('#release-notes').open && !q('#build-notes li').checkVisibility()"));
+  await click("#release-notes summary");
+  await ready("q('#release-notes').open && q('#build-notes li').checkVisibility()");
+  await click("#release-notes summary");
   const version = JSON.parse(
     readFileSync(join(import.meta.dirname, "../package.json"), "utf8"),
   ).version;
@@ -936,7 +1679,16 @@ async function checkDecisions(win) {
     copied = text;
   };
   await click("#copy-version");
-  assert.equal(copied, "Ekiden " + (await run("return q('#build-id').textContent")));
+  assert.equal(
+    copied,
+    "Ekiden " +
+      (await run("return q('#build-id').textContent")) +
+      " · " +
+      process.platform +
+      " " +
+      process.arch,
+  );
+  assert.equal(copied, "Ekiden " + (await run("return q('#build-id').title")));
   let opened;
   shell.openPath = async (path) => {
     opened = path;
@@ -1016,8 +1768,34 @@ async function checkDecisions(win) {
   );
   await click("#cancel-project");
   await ready("!q('#field-validation')");
-  await click("#pick-workspace");
-  await ready("!!q('.project-more')");
+  await ready("q('#pick-workspace').checkVisibility()");
+  await click("#view-cruises");
+  await ready(
+    "q('#cruise-list-view').dataset.empty==='true' && q('#cruise-open-project').checkVisibility()",
+  );
+  assert(
+    await run(
+      "return q('#cruise-create').hidden && q('#cruise-scene').hidden && !q('#cruise-empty').hidden",
+    ),
+  );
+  assert(
+    await run(
+      "return !q('#cruise-auto-refresh-label').checkVisibility() && q('#cruise-refresh').checkVisibility()",
+    ),
+  );
+  await click("#cruise-open-project");
+  await ready("!q('#cruise-dialog').open && !!q('.project-more')");
+  await click("#rail-cruise");
+  await ready(
+    "q('#cruise-list-view').dataset.empty==='true' && q('#cruise-create').checkVisibility()",
+  );
+  assert(
+    await run(
+      "return q('#cruise-open-project').hidden && q('#rail-cruise').getAttribute('aria-expanded')==='true'",
+    ),
+  );
+  await key("Escape", 27);
+  await ready("!q('#cruise-dialog').open && document.activeElement === q('#rail-cruise')");
   await click("#nav-files");
   await ready("!!q('[data-file=\"sample.ts\"]')");
   await run(
@@ -1066,7 +1844,7 @@ async function record(page, windows) {
     const q = s => document.querySelector(s);
     q("#open-settings").click();
     q("[data-section=acceptance]").click();
-    q("#scenario-list > button").click();
+    q("#scenario-list .settings-subhead button").click();
     const input = q(".detail-sheet[open] input");
     input.value = "Test project";
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1135,7 +1913,7 @@ async function record(page, windows) {
       demo.isDestroyed() &&
       page.executeJavaScript(
         `document.querySelector("#scenario-list .scenario-name")?.textContent === "Test project" &&
-        !document.querySelector("#scenario-list > button").disabled`,
+        !document.querySelector("#scenario-list .settings-subhead button").disabled`,
       )
     );
   });

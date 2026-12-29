@@ -1,16 +1,257 @@
 /** Only application-authored strings belong here. Values supplied by users,
  * files, providers and command output are never used as translation keys. */
 export const english = {
+  "搜索，{0} 项待确认": "Search, {0} pending",
+  "发送时自动选择 Agent": "Select an agent on send",
+  "未读到模型目录，仍可调整分工。": "No model catalog available. You can still assign roles.",
+  "技能随会话交接。": "Skills follow chat handoffs.",
+  "仅启用可信技能。Agent 会收到技能说明和本地资源路径。":
+    "Enable trusted skills only. Agents receive instructions and local resource paths.",
+  还没有巡航记录: "No cruises yet",
+  没有未提交的改动: "No uncommitted changes",
+  "切换会更新工作区。未跟踪文件会保留，路径冲突时停止切换。":
+    "Switching updates the working directory. Untracked files stay in place. A path conflict stops the switch.",
+  "将创建同名文件夹并初始化 Git 仓库。":
+    "Creates a folder with this name and initializes a Git repository.",
+  推理: "Reasoning",
+  沿用本机配置: "Local settings",
+  目录读取失败: "Catalog unavailable",
+  无可用订阅或模型: "No plan or model",
+  暂无目录: "No catalog",
+  "自动分工会根据项目规则、终端能力和额度调整人选。":
+    "Automatic assignments depend on project rules, terminal support and quota.",
+  保存并应用: "Save and apply",
+  "未提交的改动由本机会话共享。": "Local chats share these uncommitted changes.",
+  主目录没有未提交的改动: "No uncommitted changes in the main working directory",
+  管理: "Manage",
+  "管理账号 {0}": "Manage {0}",
+  "新任务从首选账号开始，按顺序接力。":
+    "Each task starts with the preferred account and follows this order.",
+  "仅用首选账号。其他 Agent 仍可接力。":
+    "Only the preferred account is used. Other agents can still take over.",
+  "例如，把调研记录整理成一份提案": "For example, turn the research notes into a proposal",
+  执行者: "Assign to",
+  保存到: "Save to",
+  "使用独立副本。Agent 可能将资料发送给模型服务。":
+    "Works on separate copies. The agent may send files to its model provider.",
+  "与所选 Agent 新开会话。文件和工具的访问权限由该 Agent 决定。":
+    "New session with this agent only. The agent controls file and tool access.",
+  编辑团队: "Edit team",
+  隐私: "Privacy",
+  "团队可跨项目复用，请勿填写私人资料。":
+    "Teams can be used across projects. Leave out private data.",
+  "本项目还没有可比较的任务记录。": "This project has no tasks to compare yet.",
+  统计方式: "How metrics are calculated",
+  "没有符合筛选条件的记录。": "No records match these filters.",
+  "请选择可用的 Agent。": "Choose an available agent.",
+  关于: "About",
+  "Codex 采样（额外用量）": "Codex (extra usage)",
+  "仅读取本地配置，不连接服务器、复制密钥或更改权限。":
+    "Reads local settings without contacting servers, copying secrets or changing permissions.",
+  "归档或移除只影响项目列表，文件、会话和草稿都会保留。":
+    "Archiving or removing a project keeps files, chats and drafts intact.",
+  "参与任务的 Agent 可能把消息、技能和文件发给服务商。可在「交接预览」缩小范围。":
+    "Agents working on the task may send messages, skills and files to providers. Use the handoff preview to limit what you share.",
+  "Agent 以本机权限运行。独立工作树只隔离文件改动，请先检查项目配置。":
+    "Agents use local permissions. Worktrees isolate file changes only. Review your project settings first.",
+  "在「账号与订阅额度」调整顺序。移除账号会保留原生登录文件。":
+    "Set the order in Accounts and usage. Removing an account keeps its local sign-in files.",
+  "清理或备份前请先停止所有任务。": "Stop all tasks before cleanup or backup.",
+  存储位置: "Storage location",
+  "未配置 MCP 服务。": "No MCP servers configured.",
+  "导入本地 SKILL.md 文件即可添加技能。": "Import a local SKILL.md file to add a skill.",
+  "团队保存在本机，可在不同项目中复用。":
+    "Teams are saved locally and can be used across projects.",
+  项目规则: "Project rules",
+  客户端操作: "App scenarios",
+  "仅用于「{0}」，从下一次任务起生效。": "Applies to “{0}” starting with the next task.",
+  "在示例项目中录制。更新后首次启动时自动回放已启用的场景。":
+    "Record with a sample project. Enabled scenarios run on first launch after an update.",
+  技能和验收条件: "Skills and acceptance criteria",
+  "例如，修复清空搜索后旧结果再次出现的问题":
+    "For example, fix stale results after clearing search",
+  "可选，每行一项": "Optional, one per line",
+  轮数上限: "Round limit",
+  重试和修复可能增加用量: "Retries and repairs may increase usage",
+  "断线后重试，检查或审查失败时尝试修复。":
+    "Retry after a disconnect and attempt repairs after failed checks or reviews.",
+  "成员并行分析、互发消息，会增加用量。":
+    "Agents analyze in parallel and exchange messages. This increases usage.",
+  "无人值守时关闭。逐条审批超过 2 分钟未回应会停止巡航。已确认的检查照常执行。":
+    "Keep off when unattended. Each request needs approval within 2 minutes or the cruise stops. Approved checks still run.",
+  "审查通过后仅在本地提交。关闭窗口仍会继续。":
+    "Commits locally after review. Continues with the window closed.",
+  "从 {0} 启动，沿用项目配置，不含未提交改动，不自动合并。":
+    "From {0} with project settings. Excludes uncommitted changes. No auto-merge.",
+  "有未提交改动。请选择独立工作树，或处理后重新检查。":
+    "Uncommitted changes. Choose a separate worktree or resolve them and recheck.",
+  每轮项目检查: "Check every round",
+  "未配置项目检查，不能使用功能清单。": "Feature maps require project checks.",
+  清单中每一项都须通过检查: "Every feature must pass checks",
+  "项目要求，失败不提交": "Required for each commit",
+  检查失败不提交: "Failed checks prevent commits",
+  "按需检查，清单项目仍须通过": "On demand. Required for every feature.",
+  仅本次巡航生效: "This cruise only",
+  "约 {0} 起不再开新轮": "No new rounds after about {0}",
+  到点后不再开新轮: "No new rounds after this time",
+  "用本机 Agent 对话、改代码或自主巡航。":
+    "Chat, edit code or run Autopilot with your local agents.",
+  搜索: "Search",
+  提问或修改代码: "Ask a question or edit code",
+  "独立审查后停止，不提交": "Stop after independent review without committing",
+  单项任务: "One task",
+  转为巡航: "Use in cruise",
+  "提问或描述改动，@ 引用文件": "Ask or request a change. Use @ for files.",
+  "设定目标，逐轮执行、审查并提交到本地":
+    "Set a goal. Each round runs, reviews and commits locally.",
+  "发送后将停止当前步骤，重新规划。": "Sending stops this step and starts replanning.",
+  "指定的 Agent 负责实施，另行独立审查。":
+    "The selected agent implements the change. Review is independent.",
+  "只读分析，不委派。允许候补时，其他 Agent 可在首选不可用时接手。":
+    "Read-only, no delegation. A fallback can step in if your agent is unavailable.",
+  "只读规划。提问直接回答，改动交给执行者，遇阻时重新规划。":
+    "The read-only planner answers questions, hands edits to the executor and replans if blocked.",
+  "请先核对或移除单项任务中的引用。": "Check or remove the existing reference in One task first.",
+  "请先配置 testCommands，再要求每轮通过项目检查。":
+    "Configure testCommands before requiring project checks for each round.",
   "上轮讨论请求（请核对哪些限制仍适用于实施）":
     "Previous discussion request (check which constraints still apply to implementation)",
+  "找不到支持工具隔离的只读规划者。请检查分工或更新本机 CLI。":
+    "No planner with isolated read tools is available. Check the assigned roles or update the local CLI.",
+  先只读规划: "Plan with read-only tools",
+  根据当前进度复核方案: "Review the plan against current progress",
+  按计划执行并验证: "Implement the plan and check the result",
+  "规划结果无效，未启动本次执行。请重试或调整任务范围。":
+    "Invalid plan. This execution did not start. Retry or narrow the task.",
+  "本条消息仅允许回答。已拦截规划者提出的写入。":
+    "Only a reply is allowed for this message. Ekiden blocked the proposed edit.",
+  "复杂改动需要文件路径、实施步骤、验证命令和重规划条件。":
+    "A complex change needs file paths, steps, verification commands and replanning conditions.",
+  "执行者没有返回有效的进度或验证结果。请检查已产生的改动。":
+    "The executor returned no usable progress or verification report. Inspect any changes it made.",
+  "等待当前 Agent 停止。": "Waiting for the current agent to stop.",
+  "已停止执行，按新消息重新规划。": "Execution stopped. Replanning with the new message.",
+  "已停止规划，处理新消息。": "Planning stopped. Reviewing the new message.",
+  "执行范围有变化，新增路径为 {0}": "The scope changed. Newly modified paths include {0}",
+  "执行者没有提供以下验证记录：{0}": "The executor omitted verification results for {0}",
+  "执行者报告检查失败或跳过：{0}": "The executor reported failed or skipped checks for {0}",
+  "已到进度复核点。{0}": "Progress review due. {0}",
+  "已达到本轮复核上限。请检查改动后补充下一步要求。":
+    "Review limit reached for this turn. Inspect the changes and send your next instruction.",
+  "未能完成任务，等待你补充信息。": "The task still needs your input.",
+  "本轮没有能执行计划的 Agent。请检查角色分工、可用额度和命令审批。":
+    "No agent can carry out this plan. Check assigned roles, available quota and command approvals.",
+  "当前工作区或分支已变化，请检查现场后再继续。":
+    "The workspace or branch changed. Inspect the checkout before continuing.",
+  "执行者会话已失效，改用本地对话记录。":
+    "The executor session expired. Using local conversation history.",
+  "复核后的方案仍缺少通过验证的证据。": "The revised plan still lacks verification evidence.",
+  "检测到改动 · {0}": "Changes detected · {0}",
+  "尚未检测到文件改动。": "No file changes detected yet.",
+  "未收到完整执行记录。请先核对现场，不要重复执行未确认的操作。":
+    "Incomplete execution record. Inspect the checkout before acting. Do not repeat unconfirmed operations.",
+  "规划期间文件有变化，请重新核对 · {0}": "Files changed during planning. Inspect again · {0}",
+  "未检测到文件改动，无法确认执行者已完成修改。":
+    "No file changes detected. The executor’s reported edits could not be confirmed.",
+  "已收到新要求，尚未处理。": "The new instruction was received but has not been processed.",
+  "指定的 Agent 无法承担此步骤，使用已配置的候补。":
+    "The selected agent cannot perform this step. Using a configured fallback.",
+  功能清单: "Feature map",
+  功能清单已全部验收: "All features verified",
+  "已验收 {0}/{1} 项": "{0}/{1} features verified",
+  "功能清单仍有 {0} 项未验收": "{0} features still need verification",
+  "打开功能清单，核对尚未验收的项目和依赖。":
+    "Open the feature map to check outstanding items and dependencies.",
+  待开始: "Ready",
+  等待依赖: "Waiting for dependencies",
+  受阻: "Blocked",
+  验收进度: "Verification progress",
+  "依赖 {0}": "Requires {0}",
+  "受阻于 {0}": "Blocked by {0}",
+  "已核验，无需修改": "Verified without edits",
+  "执行中 · {0}": "Working on {0}",
+  "下一项 · {0}": "Next up · {0}",
+  "{0} 项受阻": "{0} blocked",
+  追加改动仍需整体验收: "Additional changes still need integration review",
+  "先核对最新改动是否影响已通过的项目。":
+    "Check that the latest changes preserve the verified features.",
+  "展开功能清单，核对每项的验收条件和记录。":
+    "Expand the feature map to check the criteria and results for each item.",
+  "本轮执行已停止，已有改动尚未完成验证。":
+    "Execution stopped. Any changes still need verification.",
+  "规划者只提供了说明，未执行所请求的操作。":
+    "The planner gave an explanation. The requested action did not run.",
+  "执行者没有提供请求的命令结果，无法确认是否执行。":
+    "The executor did not report a command result. Execution is unconfirmed.",
+  "派发前检测到新的文件改动，已停止执行。请先核对现场。":
+    "Files changed before dispatch. Inspect the checkout before continuing.",
+  "执行期间 HEAD 从 {0} 变为 {1}。请核对提交，不要重复执行。":
+    "HEAD changed from {0} to {1} during execution. Inspect the commit. Do not replay the task.",
+  目标尚未验证: "Goal unverified",
+  "追加任务还没有可执行的步骤。请补充复现方式或验收条件，继续本轮。":
+    "No actionable step was selected for your added task. Supply reproduction steps or acceptance criteria to continue this round.",
+  "还有 {0} 项追加任务未开始": "Queued user tasks still waiting · {0}",
+  "打开待办，核对未开始的任务，再决定下一趟的范围。":
+    "Open the queue and check which tasks to include in your next cruise.",
+  "上次要求不要委派。请切回原 Agent 后继续，或另开新任务。":
+    "The earlier request disallowed delegation. Switch back to the original agent to continue, or start a separate task.",
+  "本次规划缺少成功的只读检查记录，未交给执行者。请先检查项目再继续。":
+    "No successful read-only inspection was recorded in this planning pass. Inspect the project before handing off to an executor.",
+  "执行者未提供指定命令的验证记录 · {0}":
+    "The executor did not report the requested commands · {0}",
+  "这支团队没有可用的只读规划者。请更换团队或切回项目默认。":
+    "This team has no eligible read-only planner. Choose another team or use project defaults.",
+  "团队首选规划者不支持只读规划。请允许候补或更换团队。":
+    "The team's first choice cannot plan with read-only tools. Allow fallback or choose another team.",
+  "只读规划将由团队候补负责。": "A backup planner from this team will handle the read-only step.",
   首选分工: "Preferred roles",
-  自动选择实施者: "Auto-assign",
   另开草稿: "New draft",
   允许候补: "Allow fallback",
   不换人: "Keep agent",
   只读讨论: "Read-only",
-  "由一位 Agent 只读分析，不委派。允许候补时，首选不可用可由其他 Agent 接手。":
-    "One agent answers without editing or delegating. Allow fallback to use another agent if your first choice is unavailable.",
+  先规划: "Plan first",
+  自动选人: "Auto-select",
+  "提问只读，改动先规划。@ 引用文件": "Questions stay read-only. Use @ for files.",
+  单人执行: "Solo",
+  只读回答: "Read-only answer",
+  只读规划: "Planning · read-only",
+  按计划执行: "Following the plan",
+  只读复核进度: "Reviewing progress · read-only",
+  "正在等待当前步骤停止…": "Waiting for the current step to stop…",
+  "正在整理回复…": "Preparing the reply…",
+  实施计划: "Implementation plan",
+  简要计划: "Quick plan",
+  执行步骤: "Steps",
+  涉及文件: "Files",
+  计划验证命令: "Planned checks",
+  "执行者报告的检查 · 未独立验证": "Executor checks · Not independently verified",
+  执行者未报告检查结果: "The executor did not report any checks",
+  重新规划条件: "Replan if",
+  收到新要求: "New guidance",
+  执行受阻: "Execution blocked",
+  实际情况与计划不符: "The plan no longer fits",
+  验证未通过: "Verification failed",
+  进度复核: "Progress review",
+  发送并重新规划: "Send and replan",
+  "发送并重新规划 · Enter": "Send and replan · Enter",
+  "补充要求，让规划者调整方案": "Send new guidance to the planner",
+  "正在切换步骤，可以先起草要求": "Switching steps. Draft a message here.",
+  "当前步骤仅接收文字。请移除选区，或等本轮结束后再发送。":
+    "This step accepts text only. Remove the selected region or wait until the turn ends.",
+  "只读讨论需要支持只读规划的 Agent。请先安装或启用。":
+    "Enable an agent that supports read-only planning to discuss the project.",
+  "{0} 不支持只读规划。请换一位 Agent，或允许候补。":
+    "{0} cannot plan with read-only tools. Choose another agent or allow fallback.",
+  "{0} 和项目候补都不支持只读规划。请更换 Agent。":
+    "Neither {0} nor its configured backups can plan with read-only tools. Choose another agent.",
+  "{0} 和项目候补都不支持只读规划。请更换 Agent，或改为单人执行。":
+    "Neither {0} nor its configured backups can plan with read-only tools. Choose another agent or Solo.",
+  "{0} 不支持只读规划，将由项目候补回答。":
+    "{0} cannot plan with read-only tools. A configured backup will answer.",
+  "{0} 是首选执行者。只读规划由项目候补负责。":
+    "{0} is the preferred executor. A configured backup handles read-only planning.",
+  "未找到支持只读规划的 Agent。请在协作设置中改为单人执行，或安装可只读规划的 Agent。":
+    "No read-only planner is available. Choose Solo in collaboration settings or install an agent that supports read-only planning.",
   "在这里开始新一轮？": "Start a new turn here?",
   "发送后，原任务将无法从检查点继续。要保留进度，请取消并选择「另开草稿」。":
     "Sending will prevent the previous task from resuming at its checkpoint. To keep that option, cancel and choose New draft.",
@@ -46,10 +287,18 @@ export const english = {
     "Could not resume. Check the workspace, running processes and original deadline.",
   这趟没有进入实施: "Implementation never started",
   "审查通过，没有新提交": "Review passed without a new commit",
+  "规划者无法核实问题，本轮未运行验证。请附上复现步骤和预期结果。":
+    "The planner could not verify the reported issue. No verification ran in this round. Include steps to reproduce and the expected result.",
+  "规划者认为已有改动覆盖了目标，本轮未运行验证。请核对验收条件。":
+    "The planner believes the requested change is already covered. No verification ran in this round. Check your acceptance criteria.",
+  "规划者判断剩余改动收益有限，本轮未运行验证。可补充实际影响。":
+    "The planner found no remaining change worth making. No verification ran in this round. Describe its impact if needed.",
   "没有选出可执行的步骤，目标仍待确认。可以补充示例或验收条件。":
     "No actionable step was selected. The goal is unconfirmed. Add an example or acceptance criteria.",
   未进入实施: "No implementation",
   已交付: "Delivered",
+  "{0} 项任务被跳过": "{0} tasks skipped",
+  "{0} 项已跳过": "{0} skipped",
   下一轮: "Next round",
   验证: "Verification",
   "请先检查工作区并停止残留进程。确认后仍会保持暂停。":
@@ -71,8 +320,8 @@ export const english = {
   "请查看巡航历程，确认任务已停止后再决定是否恢复。":
     "Check the cruise report and confirm the task stopped before resuming.",
   当前巡航: "Active cruise",
-  截止后交付: "Delivered after deadline",
-  截止前交付: "Delivered by deadline",
+  截止后版本: "Version after the deadline",
+  截止前版本: "Version before the deadline",
   回放本轮: "Replay round",
   "允许本次任务运行这些检查？": "Allow these checks for this task?",
   "实施、修复或复审后可能重复运行。请核对命令和目录。":
@@ -86,11 +335,7 @@ export const english = {
   "起草下一条消息，当前任务结束后可发送": "Draft a follow-up to send after this task",
   描述要交付的改动与验收条件: "Describe the change and how to verify it",
   "想先讨论什么？": "What would you like to discuss?",
-  "只用 {0}": "Only {0}",
-  "{0} 牵头": "Led by {0}",
   实施者: "Implementer",
-  "本次按角色分工。指定的 Agent 只负责实施，审查保持独立。":
-    "The selected agent handles implementation. Review runs separately.",
   "对话按任务选择团队成员，单项任务和巡航按角色分工。":
     "Chat selects a team member by task. Single tasks and cruises use the assigned roles.",
   "请先处理当前的交接或选区，再创建单项任务。":
@@ -107,7 +352,6 @@ export const english = {
   查看成果: "See results",
   查看巡航报告: "View cruise report",
   回到上次任务: "Return to last task",
-  "只读讨论，不修改文件。": "Read-only discussion. Files stay unchanged.",
   "仅发送当前草稿，独立审查后停下，不提交。":
     "Only this draft is sent. Independent review, no commit.",
   "未带入上文，独立审查后停下，不提交。":
@@ -119,8 +363,6 @@ export const english = {
   移除引用: "Remove reference",
   "还需要调整哪里？": "What needs to change?",
   "补充要求（可选）": "Additional requirements (optional)",
-  "「只做这一件」里还有一份引用。请先核对或移除它。":
-    "Check or remove the existing reference in One task first.",
   已验收: "Accepted",
   仅人工验收: "Accept manually",
   确认验收: "Accept result",
@@ -148,12 +390,7 @@ export const english = {
   "请在巡航历程中补充要求。": "Send guidance in the cruise report.",
   查看巡航: "View cruise",
   工作方式: "Task mode",
-  "对话、改动和日常协作": "Chat, edit and collaborate",
-  日常协作: "Chat & edit",
   "只读分析，不修改文件": "Discuss without changing files",
-  先聊聊: "Discuss",
-  "规划、实施、检查与独立审查": "Plan, implement, check and review independently",
-  只做这一件: "One task",
   用当前草稿新建巡航: "Plan a cruise with this draft",
   继续处理: "Pick up where you left off",
   "关闭窗口不会停止巡航。继续前会核对原分支、文件和检查点。":
@@ -298,8 +535,6 @@ export const english = {
   上一步: "Previous step",
   下一步: "Next step",
   操作验收: "Interaction checks",
-  "在示例项目中演示一次。新版本首次启动时会自动复查启用的场景。":
-    "Demonstrate a workflow in a sample project. Enabled scenarios run when an updated client first opens.",
   "请在示例窗口演示操作。关闭窗口可取消。": "Demonstrate in the sample window. Close it to cancel.",
   录制验收场景: "Record a scenario",
   "只在独立的示例窗口中录制，最多 24 步。保存步骤、控件位置和截图。不会调用模型。":
@@ -378,8 +613,6 @@ export const english = {
   "已保存到轻任务的「我的工具」。本地核对不运行 Agent，内容和样式需要在下次试做时确认。":
     "Saved under My tools in Quick task. Local checks do not run an agent. Confirm content and style on your next trial.",
   我的工具: "My tools",
-  "复用做法，换一批资料。每次都会创建独立的工作副本。":
-    "Use the same steps with new files. Each task gets its own working copy.",
   "完成一项任务后，从成果菜单选择「以后照这样做」。":
     "Finish a task, then choose Save as a tool from its result menu.",
   查看步骤: "View steps",
@@ -430,16 +663,13 @@ export const english = {
   "同类任务的验收证据不足，沿用当前分工。":
     "Insufficient acceptance evidence for this task. Keeping your choices.",
   "先描述任务，再来查看推荐。": "Describe a task to get suggestions.",
-  如何解读这些数据: "How to read these figures",
   "每种分工至少需要 3 次可判断的结果。推荐参考交付、修复次数、采纳和复发情况。只收到回复不等于验收通过。审查者提出有效阻断也算履职。耗时和用量只统计有记录的样本。":
     "Suggestions require at least 3 known outcomes for each role. They use delivery, repairs, adoption and recurrences. Replies alone do not count as acceptance. A valid block counts as a completed review. Only reported time and usage are averaged.",
   "{0} 次任务": "{0} tasks",
   建议: "Suggested",
   样本不足: "Limited data",
-  "暂无匹配记录。完成几次任务后再来看。": "No matching history. Check back after a few tasks.",
   "选为主 Agent": "Use as primary agent",
   应用建议: "Apply suggestions",
-  根据任务推荐: "Suggest agent",
   推荐分工: "Suggest roles",
   能力档案: "Performance",
   验收: "Acceptance",
@@ -477,10 +707,7 @@ export const english = {
     "Use the current file as a sample. Missing or unreadable files fail the check.",
   完成: "Done",
   已添加验收保护: "Rule saved",
-  "只在「{0}」生效。修改从下一次任务开始。": "Applies to “{0}” only, starting with the next task.",
   删除规则: "Delete rule",
-  "在已完成的任务上选择「保护这次修复」，或在这里添加。":
-    "Select Protect this fix on a completed task or add a rule here.",
   成果操作: "Result actions",
   "请检查文件路径和验收条件。": "Check the file path and acceptance condition.",
   "规则已变化，请重新打开。": "The rules changed. Reopen to refresh.",
@@ -513,10 +740,8 @@ export const english = {
   "正在准备副本…": "Preparing a copy…",
   "导出提交时的文件，不含未提交的修改和 Git 历史。":
     "Export committed files without uncommitted changes or Git history.",
-  "完成审查并提交后会自动保留一份。到点后，本轮仍可收尾。":
-    "Reviewed commits are preserved automatically. The current round can finish past the deadline.",
-  "没有可确认的保底版本。需在截止前通过审查，并核对实际提交。":
-    "No confirmed on-time delivery. A review and a matching commit are required before the deadline.",
+  "未确认可取出的版本，请核对提交和审查记录。":
+    "No confirmed version to export. Check the commits and reviews.",
   "先确认上次执行已经停止，避免重复派发。":
     "Confirm the previous attempt stopped before sending this task again.",
   "先查看保留的工作区，决定哪些改动值得继续。":
@@ -565,12 +790,9 @@ export const english = {
   本趟已结束: "Cruise ended",
   "不足 1 秒": "Under a second",
   补充要求: "Additional requests",
-  未记录额度或连接异常: "No quota or connection issues recorded",
   "从检查点恢复 {0} 次": "{0} restarts from checkpoints",
   "查看之前 {0} 轮的记录": "View earlier rounds · {0}",
   "候补不可用，请移除或替换": "Remove or replace unavailable backups",
-  "可为团队中的同一 Agent 设置不同阶段的模型。":
-    "A team member can use a different model for each stage.",
   "我已核对当前分工和技能，按此配置继续。":
     "I’ve checked these assignments and skills. Use the current selection.",
   "项目分工已改变，请重新选择各阶段的 Agent。":
@@ -703,13 +925,10 @@ export const english = {
   检查登录和额度: "Check sign-in and usage",
   "仍未检测到所需工具。若安装时修改了 PATH，请重启 Ekiden。":
     "Some tools are still missing. Restart Ekiden if installation changed your PATH.",
-  "今天想完成什么？": "What would you like to make?",
   "拖入资料开始轻任务，或打开项目继续工作。":
     "Drop files for a quick task or open a project to continue.",
   任务成果: "Task results",
   放开以添加资料: "Drop to add files",
-  "描述你想要的成果，例如，把调研记录整理成一份 10 页提案":
-    "Describe the result, e.g. turn research notes into a 10-slide proposal",
   任务目标: "Task goal",
   选择资料或拖到这里: "Choose files or drop them here",
   任务类型: "Task type",
@@ -719,11 +938,8 @@ export const english = {
   文稿: "Writing",
   批量重命名: "Batch rename",
   其他: "Other",
-  交给谁: "Assign to",
   先试做: "Try a sample first",
   更改保存位置: "Change destination",
-  "在独立文件夹中使用资料副本。确认后，所选 Agent 可能会将内容发送给模型服务。":
-    "Works on copies in a separate folder. After you start, the selected agent may send content to its model provider.",
   开始试做: "Make sample",
   "先做 1 页幻灯片": "Make one slide",
   "先处理 10 行数据": "Process ten rows",
@@ -736,7 +952,6 @@ export const english = {
   "正在检查环境…": "Checking setup…",
   请添加要重命名的文件: "Add files to rename",
   "已选 {0} 个文件": "{0} files selected",
-  资料可选: "Files are optional",
   开始制作: "Start task",
   "移除 {0}": "Remove {0}",
   添加资料: "Add files",
@@ -773,19 +988,14 @@ export const english = {
   使用团队分工: "Using team roles",
   " · 已变化": " · Changed",
   团队模型: "Team models",
-  在路由与协作中更换团队: "Change teams in Routing and collaboration",
   "对话按任务选择团队成员。巡航才会依次安排规划、开发与审查。":
     "Chat selects the right team member for each request. Cruises schedule planning, implementation and review in turn.",
   新建团队: "New team",
-  "团队保存在本机，可跨项目复用。账号和凭据由各个 Agent 单独管理。":
-    "Reuse local teams across projects. Agents manage their own accounts and credentials.",
   技能: "Skills",
   删除团队: "Delete team",
   "删除团队「{0}」？": "Delete the team “{0}”?",
   "已启动的任务和账号不会受影响。": "Current tasks and accounts won’t be affected.",
   编辑分工: "Edit roles",
-  "还没有团队。新建一个团队，或从巡航的分工中保存。":
-    "No teams yet. Create one here or save a team from a cruise.",
   "团队已更改，请重新选择。": "Team changed. Select it again.",
   "请核对团队名称、验收习惯和分工，不要填写凭据。":
     "Check the team name, acceptance preferences and roles. Leave out credentials.",
@@ -798,8 +1008,6 @@ export const english = {
   团队: "Team",
   保存团队: "Save team",
   团队名称: "Team name",
-  "仅保存分工、接力顺序、模型、技能和验收习惯。请勿填写私人资料。":
-    "Saves roles, fallback order, models, skills and acceptance preferences. Leave out personal information.",
   技能与验收习惯: "Skills and acceptance",
   沿用技能绑定: "Use existing skill bindings",
   验收习惯: "Acceptance preferences",
@@ -870,8 +1078,6 @@ export const english = {
   "接手的 Agent": "Send to",
   不带聊天记录和技能: "Omit history and skills",
   请求只读访问: "Request read-only access",
-  "新开原生会话，只发给所选 Agent。工作区内的文件和工具仍可能可用，实际权限由 Agent 控制。":
-    "Start a fresh session with the selected agent only. Workspace files and tools may remain accessible. The agent enforces permissions.",
   恢复自动交接: "Restore automatic handoff",
   应用到下一条消息: "Apply to next message",
   指定结束时间: "Set end time",
@@ -886,7 +1092,7 @@ export const english = {
   未声明终端支持: "No declared terminal support",
   支持命令审批: "Command approval supported",
   未声明命令审批: "No declared command approval",
-  本轮关闭委派: "Delegation off for this turn",
+  本轮关闭委派: "Delegation off",
   无委派工具: "No delegation tool",
   "{0} 个技能不可用，请核对挂载": "{0} skills unavailable. Check your selection.",
   "正在整理本地上下文…": "Reading local context…",
@@ -895,8 +1101,11 @@ export const english = {
   已编辑交接: "Custom handoff",
   交给巡航: "Start a cruise",
   将这条回复整理成巡航草稿: "Draft a cruise from this reply",
-  "这份草稿来自独立工作树。巡航将在上方的项目目录运行，不会合并工作树改动。":
-    "This draft is from a worktree. The cruise runs in the project above. Worktree changes are not merged.",
+  "这份草稿来自独立工作树。巡航不会带入那里的未合并改动。":
+    "This draft is from a worktree. The cruise excludes its unmerged changes.",
+  改用对话: "Switch to chat",
+  设置巡航: "Set up cruise",
+  巡航目标: "Cruise goal",
   "草稿取自本地对话，请核对目标、约束和验收条件。":
     "Drafted from this chat. Check the goal, constraints and acceptance criteria.",
   巡航报告: "Cruise report",
@@ -911,13 +1120,15 @@ export const english = {
   额度用尽: "Quota limit",
   触发限流: "Rate limit",
   会话失效: "Session lost",
-  额度接力: "Handoff",
+  额度接力: "Quota handoff",
+  修复接力: "Repair handoff",
   恢复响应: "Recovered",
   重新接手: "Returned",
   恢复运行: "Resumed",
   更换执行者: "Reassigned",
   收尾: "End",
   Agent: "Agent",
+  "{0} 修复未通过，{1} 已接手并返回结果。": "{1} took over and replied after {0}’s repair failed.",
   "{0} 受限后，{1} 已接手并返回结果。": "{0} reached a limit. {1} took over and replied.",
   "原 Agent": "The previous agent",
   "{0} 已再次响应。": "{0} replied again.",
@@ -929,7 +1140,74 @@ export const english = {
   "由 Agent 决定检查方式，未记录托管命令通过。":
     "Agent-directed checks. No passing managed suite is recorded.",
   未记录通过的检查: "No passing check recorded",
-  接力顺序: "Agents in order",
+  协作消息: "Team messages",
+  "执行者收到 {0} 条协调消息，提交了 {1} 条报告":
+    "Delivered to writers · {0} · Reports from writers · {1}",
+  "工作区有未提交的改动。请选择独立工作树，或处理改动后重新检查。":
+    "There are uncommitted changes. Choose a separate worktree or handle the changes and check again.",
+  "请在目标中补充你的决定 · {0}": "Add your decision to the goal · {0}",
+  补充验证: "Additional verification",
+  "审查者未提供逐项依据，请核对。": "No evidence for this item. Check it manually.",
+  "需手动核对 · {0}": "Manual check · {0}",
+  "需人工核对的条件序号 {0}": "Manual checks for criteria {0}",
+  "缺少依据的条件序号 {0}": "No notes for criteria {0}",
+  "审查依据 · {0}": "Reviewer’s observation · {0}",
+  轮数上限与实时协作: "Round limit and live collaboration",
+  仅按时间限制: "Time limit only",
+  接收额外命令申请: "Allow command requests",
+  无人值守: "Unattended",
+  逐条审批: "Ask each time",
+  "请将验收条件缩短至 {0} 个字符以内。": "Keep your acceptance criteria within {0} characters.",
+  自动恢复: "Auto-recovery",
+  每轮必须通过项目检查: "Require project checks every round",
+  只读审查: "Read-only review",
+  "功能清单、轮数与协作": "Feature map, round limit and collaboration",
+  "功能清单中的每一项都必须通过项目检查。": "Every feature on a map must pass project checks.",
+  "导入 JSON": "Import JSON",
+  "功能清单 · 最多 64 KiB": "Feature map · Up to 64 KiB",
+  "功能清单 · {0} 项": "Feature map ({0})",
+  "无法导入功能清单。请核对 JSON、唯一编号、依赖和验收条件。":
+    "Could not import the feature map. Check the JSON, unique IDs, dependencies and acceptance criteria.",
+  "请重新导入或移除功能清单。": "Reimport or remove the feature map.",
+  "请重新核对功能清单及项目检查。": "Review the feature map and project checks again.",
+  核对命令与功能清单: "Review commands and feature map",
+  按需运行项目检查: "Project checks on request",
+  准备独立工作树: "Set up a separate worktree",
+  确认并开始巡航: "Confirm and start cruise",
+  "轮数上限必须是正整数。": "Set a positive whole number of rounds.",
+  等待你决定: "Decision needed",
+  你的决定: "Your decision",
+  上次巡航中你的决定: "Your decisions from the previous cruise",
+  "请核对沿用的目标和决定。新巡航从当前项目开始，不自动合并上次工作树的改动。":
+    "Review the goal and decisions. This cruise starts in the current project. Changes in the previous worktree stay there.",
+  "本轮已暂停。打开巡航报告，查看需要你决定的问题。":
+    "This round is paused. Open the cruise report to see the question.",
+  写下你的决定: "Enter your decision",
+  "请将答复缩短至 {0} 个字符以内。": "Keep your answer within {0} characters.",
+  "答复适用于本轮和后续轮次。请勿填写敏感信息。":
+    "Your answer applies to this and later rounds. Leave out sensitive information.",
+  答复并继续: "Answer and resume",
+  "将“{0}”交给原团队，继续本轮{1}。沿用原工作区和截止时间，可能消耗额度。临时授权不会沿用。":
+    "Send “{0}” to the team and resume this round at {1}. The original workspace and deadline still apply. This may use quota. Temporary grants expire.",
+  从当前项目另开草稿: "New draft from current project",
+  "请核对问题编号，用一行文字答复，不要包含敏感信息。":
+    "Check the question number and answer on one line without sensitive information.",
+  "巡航已暂停。核对问题和已有改动，补充目标后再启动。":
+    "The cruise paused. Check the question and any existing changes before continuing.",
+  "问题、时限或任务状态已变化，请刷新后核对。":
+    "The question, deadline or run changed. Refresh and check again.",
+  上一轮交付: "Previous delivery",
+  你的验收条件: "Your acceptance criteria",
+  "展开成果，查看还需核对的条件和对应文件。":
+    "Open the result to see remaining checks and the files that changed.",
+  本轮验收条件: "Criteria for this round",
+  退回原因: "Why review sent it back",
+  审查要求修复: "Review requested changes",
+  审查要求补充验证: "Review requested more evidence",
+  "审查未通过，需补充验证": "Review blocked · More evidence needed",
+  "{0}超时": "{0} timed out",
+  "检查命令含敏感内容或不可见字符，请先在项目中清理。":
+    "Remove sensitive or invisible characters from the project checks before starting.",
   验收条件: "Acceptance criteria",
   执行摘要: "Work summary",
   检查记录: "Checks",
@@ -943,13 +1221,42 @@ export const english = {
   查看提交差异: "Show commit diff",
   收起差异: "Hide diff",
   带入下次巡航: "Plan a follow-up",
-  "有 {0} 项需要你查看": "{0} items to review",
-  "巡航交付了 {0} 项成果": "{0} objectives completed",
+  "{0} 项待处理": "{0} items need attention",
+  "{0} 项待核对": "{0} open checks",
+  "其余 {0} 项成果": "{0} more results",
+  曾有未提交改动: "Uncommitted changes recorded",
+  运行详情: "Run details",
+  运行时间: "Run time",
+  接力与恢复: "Handoffs and recovery",
+  用量: "Usage",
+  本轮任务: "Round task",
+  本轮记录: "Round details",
+  查看审查: "See review",
+  查看检查: "See checks",
+  查看记录: "View details",
+  验收信息不完整: "Incomplete evidence",
+  之前的轮次待核对: "Earlier checks open",
+  验收条件待核对: "Acceptance checks pending",
+  "巡航交付了 {0} 项成果": "{0} results delivered locally",
+  只读复核仍有验收条件待核对: "A read-only review has open acceptance checks",
+  "轮次记录不完整，无法确认全部交付": "Incomplete round history. Some deliveries may be missing.",
+  "轮次记录不完整，仍有验收条件待核对": "Incomplete round history. Open acceptance checks remain.",
+  "请先对照巡航历史，核实先前的提交和验收条件。":
+    "Check earlier commits and acceptance criteria against cruise history.",
+  "已记录 {0} 项成果，验收信息不完整": "{0} results recorded with incomplete acceptance evidence",
+  "展开成果，核对原始提交和审查记录。":
+    "Expand the results to inspect the original commits and reviews.",
   本次巡航没有新提交: "No new commits this cruise",
   "本地提交 {0} 次": "{0} local commits",
-  "接力成功 {0} 次": "{0} handoffs",
+  "接手方已回复 {0} 次": "{0} handoffs with a reply",
   "恢复响应 {0} 次": "{0} recoveries",
-  完成的工作: "Completed",
+  "本趟上报 {0} Token": "This cruise reported {0} tokens",
+  "用量记录不完整 · 已确认上报 {0} Token": "Usage incomplete · {0} tokens confirmed",
+  用量记录不完整: "Usage incomplete",
+  "其中缓存读取 {0}": "Including {0} cached reads",
+  "缓存记录不完整 · 已确认读取 {0}": "Cached reads incomplete · {0} confirmed",
+  缓存读取未完整上报: "Cached reads were not fully reported",
+  巡航成果: "Results",
   规划下一趟: "Plan next cruise",
   "新巡航报告，点击查看": "New cruise report. Open to review.",
   新的巡航报告: "New cruise report",
@@ -975,7 +1282,6 @@ export const english = {
   "{0}不足 1%": "{0} below 1%",
   "{0}剩 {1}%": "{0} remaining · {1}%",
   "在 {0} 新建会话": "New chat in {0}",
-  "在 {0} 中开始": "Start in {0}",
   "图片「{0}」无法显示：{1}": "Cannot display image “{0}” · {1}",
   "图片无法显示：{0}": "Cannot display image · {0}",
   "采用{0}": "Use {0}",
@@ -1022,7 +1328,6 @@ export const english = {
     "Continue from this sample. Approve the revised sample separately.",
   从这里分支: "Branched here",
   查看原会话: "Open source chat",
-  等待新消息: "Ready for a new message",
   在当前项目中开始新对话: "Start a chat in this project",
   "打开项目 · Ctrl+O": "Open project · Ctrl+O",
   "选择本地 Git 工作区": "Choose a local Git workspace",
@@ -1046,7 +1351,6 @@ export const english = {
   "语言、外观、技能和项目": "Language, appearance, skills and projects",
   项目和会话: "Projects and chats",
   "搜索会话、任务和操作 · Ctrl+K": "Find chats, tasks and actions · Ctrl+K",
-  搜索与操作: "Search",
   搜索范围: "Search in",
   消息: "Text",
   任务: "Tasks",
@@ -1064,7 +1368,6 @@ export const english = {
   暂无待确认或运行中的任务: "No approvals or running tasks",
   需要确认是否已停止: "Check whether this task stopped",
   "未能定位消息，请重新搜索。": "Couldn’t locate that message. Search again.",
-  "搜索与操作，{0} 项待确认": "Search, {0} pending",
   "消息关键词最多 128 个字符。": "Use up to 128 characters for message search.",
   本轮提问: "Question",
   本轮回复: "Reply",
@@ -1084,6 +1387,7 @@ export const english = {
   已打开文件: "Open files",
   分栏: "Split",
   打开已有项目: "Open existing project",
+  "从 Git 项目开始巡航": "Start a cruise in a Git project",
   重试: "Retry",
   最近项目: "Recent projects",
   会话消息: "Chat messages",
@@ -1098,7 +1402,6 @@ export const english = {
   日志: "Logs",
   测试: "Tests",
   审查: "Review",
-  开始新会话: "Start a new chat",
   回到底部: "Jump to bottom",
   此会话已归档: "This chat is archived",
   恢复会话: "Restore chat",
@@ -1112,10 +1415,7 @@ export const english = {
   工作树: "Worktree",
   发送消息: "Send message",
   下一句建议: "Follow-up suggestions",
-  "默认随回复生成。Codex 独立采样会额外消耗额度。":
-    "Included in replies by default. Separate Codex sampling uses additional quota.",
   随回复生成: "With the reply",
-  "Codex 独立采样": "Codex sampling",
   不显示: "Off",
   接受建议作为草稿: "Accept suggestion as a draft",
   "Tab 接受建议，Esc 忽略": "Tab to accept, Esc to dismiss",
@@ -1127,7 +1427,6 @@ export const english = {
   "主 Agent 偏好": "Preferred agent",
   "主 Agent": "Primary agent",
   自动路由: "Auto",
-  路由与协作: "Routing and collaboration",
   按需协作: "As needed",
   "模型、推理与自动分工": "Models, reasoning and roles",
   模型设置: "Model settings",
@@ -1172,6 +1471,7 @@ export const english = {
   新建分支: "New branch",
   "返回列表 · Esc": "Back to list · Esc",
   返回列表: "Back to list",
+  返回项目: "Back to project",
   比较起点: "Compare from",
   比较终点: "Compare to",
   交换方向: "Swap sides",
@@ -1248,15 +1548,11 @@ export const english = {
     "Database and companion files use {0}. Logs, worktrees and account folders are separate.",
   "数据库大小暂时不可用。": "Database size is unavailable.",
   在文件夹中查看: "Show in folder",
-  "归档或移除项目会保留本地记录。清理或备份前请先停止所有任务。":
-    "Archiving or removing a project preserves its history. Stop all tasks before cleanup or backup.",
   账号与自动接力: "Accounts and failover",
   "未自定义账号顺序。原生工具负责登录。":
     "The native tools manage sign-in. No custom account order is set.",
   "{0} · {1} 个账号 · 自动接力": "{0} · Accounts {1} · Automatic failover",
   "{0} · {1} 个账号 · 仅首选": "{0} · Accounts {1} · Preferred only",
-  "在「账号与订阅额度」管理登录和顺序。移除账号会保留原生登录文件。":
-    "Manage sign-in and order in Accounts and quotas. Removing an account keeps its original sign-in files.",
   发送给谁: "What leaves this device",
   "所选 Agent、接力者和受托执行者可能把消息、技能和文件发送给服务商。发送前可用「交接预览」缩小范围。":
     "Agents, backups and delegated workers may send messages, skills and files to their providers. Use Review handoff to narrow the context before sending.",
@@ -1274,7 +1570,6 @@ export const english = {
   浅色: "Light",
   深色: "Dark",
   启动时打开最近的项目: "Reopen the last project on startup",
-  模型与自动分工: "Models and roles",
   导入: "Import",
   重新扫描: "Rescan",
   挂载范围: "Skill scope",
@@ -1282,19 +1577,13 @@ export const english = {
   当前项目: "This project",
   所有项目: "All projects",
   挂载到: "Attach to",
-  "仅挂载信任的技能。启用后，所选 Agent 会收到技能说明和本地资源路径。":
-    "Only attach skills you trust. Selected agents receive the instructions and local resource path.",
   搜索技能: "Search skills",
   "来源 Agent": "Source agent",
   技能状态: "Skill status",
   全部技能: "All skills",
   已挂载: "Attached",
   已收录: "Saved",
-  "这里显示本地配置。Ekiden 不会连接服务器，也不会复制密钥或改变 Agent 的权限。":
-    "Local configuration only. Ekiden does not contact servers, copy credentials or change agent permissions.",
   搜索服务器: "Search servers",
-  "归档可以隐藏项目，随时恢复。移除后可重新打开原目录。文件、会话和草稿都会保留。":
-    "Archive a project to hide it until you restore it. To bring back a removed project, reopen its folder. Files, chats and drafts stay on disk.",
   重命名: "Rename",
   归档: "Archive",
   刷新目录: "Refresh catalog",
@@ -1302,17 +1591,12 @@ export const english = {
   "首选 Agent": "Preferred agent",
   规划: "Planning",
   "规划首选 Agent": "Preferred planner",
-  常规实施: "Implementation",
   "实施首选 Agent": "Preferred implementer",
   "审查首选 Agent": "Preferred reviewer",
-  "自动分工时，Ekiden 会根据项目路由、终端能力和可用额度调整人选。":
-    "Automatic routing considers project rules, terminal support and available quota.",
   设为项目默认: "Set project defaults",
   应用到会话: "Apply to chat",
   新分支名: "New branch name",
   "例如 feature/login": "e.g. feature/login",
-  "会更新工作区文件。请先保存编辑并提交已跟踪文件的改动。未跟踪文件会保留，路径冲突时将停止切换。":
-    "Switching updates workspace files. Save your edits and commit tracked changes first. Untracked files are kept. A path conflict will stop the switch.",
   确认切换: "Confirm switch",
   比较文件: "Compare files",
   差异改动导航: "Navigate changes",
@@ -1343,7 +1627,6 @@ export const english = {
   重置筛选: "Reset filters",
   上一页: "Previous page",
   下一页: "Next page",
-  "这趟想完成什么？": "What should this cruise accomplish?",
   "例如，修复切换项目后草稿丢失的问题，补上回归测试，保留原有快捷键。":
     "Fix drafts disappearing on project switch, add a regression test and preserve existing shortcuts.",
   巡航时长: "Duration",
@@ -1354,20 +1637,30 @@ export const english = {
   "8 小时": "8 hours",
   自定义巡航时长: "Custom duration",
   "自定义，如 90m": "Custom, e.g. 90m",
-  疯跑模式: "Mad Run",
   实时协作: "Live collaboration",
   "重新开启上次的{0}（可能增加用量）": "Turn {0} back on (may increase usage)",
   "本趟允许 Agent 并行分析和互发消息，可能增加模型用量。请留意巡航页的命令授权请求。":
     "Let agents analyze in parallel and exchange messages on this cruise. This can increase model usage. Watch the cruise for command requests.",
   本轮协作: "Live team",
   暂停发送: "Paused",
+  本次审查附言已满: "Reviewer note limit reached",
+  "本次执行已附满 {0} 条要求。请直接发给执行者，或给下一轮留言。":
+    "All {0} reviewer notes for this edit are in use. Send directly to the writer or leave a note for the next round.",
   附给本轮审查: "Share with this round’s reviewer",
   "送达后记入本轮，供审查者核对，可能跨服务商。不会授权命令。":
     "Once delivered, this message is saved for review, possibly by another provider. It grants no command access.",
   待授权: "Approval",
   巡航命令待授权: "A cruise command needs your approval",
+  未连接: "Not connected",
+  不支持即时消息: "Live input unsupported",
+  暂停接收消息: "Input paused",
   协调中: "Coordinating",
   只读分析: "Inspecting",
+  "暂时无法确认执行者是否还在工作。": "We can’t confirm whether the writer is still working.",
+  "{0} 仍在工作（只读）": "{0} is still working (read-only)",
+  协作连接已断开: "Live connection is offline",
+  "当前没有可接收即时消息的成员，恢复连接前不会发送新消息。":
+    "No member can receive live messages right now. Messages are not sent until a connection is verified again.",
   "发给 {0}，仅本次执行有效": "Send to {0} for this turn only",
   "选择正在工作的 Agent，发送即时消息": "Choose an active agent to message",
   "此 Agent 暂不接收即时消息": "This agent is not accepting live messages",
@@ -1392,7 +1685,6 @@ export const english = {
   "断线后重试，验证失败时接力修复。额度用尽时等待恢复。":
     "Retry after disconnects, hand off failed checks for repair and wait for quota to recover.",
   分工与模型: "Roles and models",
-  "模型仅用于本次巡航。": "Models apply to this cruise only.",
   刷新模型: "Refresh models",
   执行与修复: "Implementation and repair",
   执行: "Execution",
@@ -1420,8 +1712,6 @@ export const english = {
   会话名称: "Chat name",
   项目名称: "Project name",
   "例如 my-project": "e.g. my-project",
-  "选择上级目录后，创建同名文件夹并初始化 Git 仓库。":
-    "Choose a parent folder. Ekiden will create the project folder and initialize Git.",
   选择位置并创建: "Choose location and create",
   查找文件: "Find files",
   查找引用文件: "Find a file to include",
@@ -1522,12 +1812,9 @@ export const english = {
   " 字上限。": " character limit.",
   "接近上限，还可输入 ": "Near the limit. You can enter ",
   " 字。": " more characters.",
-  "预计 ": "Ends around ",
-  " 截止，届时只收尾，不再开新轮。": ". The current round can finish after the deadline.",
   "请展开分工与模型，选择可用的 Agent。": "Open Roles and models to choose an available agent.",
   "请展开分工与模型，核对模型状态。": "Open Roles and models to check model availability.",
   "正在启动…": "Starting…",
-  开始疯跑: "Start Mad Run",
   "正在检查项目…": "Checking project…",
   "项目范围 · ": "Project scope · ",
   "正在准备第一轮…": "Preparing the first round…",
@@ -1540,6 +1827,9 @@ export const english = {
   本轮已受阻: "Round blocked",
   无有效截止时间: "Invalid deadline",
   "剩余 ": "Remaining · ",
+  "巡航{0}": "Cruise · {0}",
+  "本轮约剩 {0}": "Round · about {0} left",
+  "本轮计时已到，等待状态更新": "Round timer elapsed · waiting for an update",
   " 天 ": " d ",
   " 天": " d",
   " 小时 ": " h ",
@@ -1570,6 +1860,8 @@ export const english = {
     "Switch to a local branch and complete any pending Git operation.",
   "无法检查工作区，请确认项目已有 Git 提交并重试。":
     "Cannot check the workspace. Make sure the project has a Git commit.",
+  "无法读取当前提交。新项目可先用对话准备文件，完成 Git 首次提交后再重新检查。":
+    "Cannot read the current commit. In a new project, use chat to prepare files, make the first Git commit and check again.",
   "Git 根目录已变化，请重新打开项目。": "Git root changed. Reopen the project.",
   "工作区有未提交的改动。请先提交或用 Git 贮藏改动，再重新检查。":
     "Commit or stash pending changes, then check again.",
@@ -1607,21 +1899,23 @@ export const english = {
   "正在读取可选模型…": "Loading available models…",
   "选中项已不可用，请重新选择。": "Selection unavailable. Choose again.",
   " 未返回模型，可沿用默认配置。": " returned no models. You can use its defaults.",
-  "仅本次巡航生效，同一 Agent 可分阶段选用不同模型。":
-    "Applies only to this cruise. One agent can use different models at each stage.",
   "请先检查分工与模型。": "Check Roles and models first.",
   已请求取消: "Cancellation requested",
   未设置截止时间: "No deadline",
   "截止 ": "Ends ",
   轮次未知: "Unknown round",
   未知项目: "Unknown project",
-  疯跑: "Mad Run",
   暂无提交: "No commits",
   查看巡航历程: "View cruise history",
   已提交: "Committed",
   没有下一项: "No next task",
   无需改动: "No changes needed",
   审查未通过: "Review blocked",
+  审查者无法核对文件: "Reviewer could not inspect files",
+  "文件未能独立核实，本轮没有提交。请检查审查者可用的只读工具。":
+    "The files could not be independently verified. No commit was made. Check the reviewer’s read-only tools.",
+  "请核对保留的现场，选择能只读查看文件的审查者。":
+    "Check the preserved work and choose a reviewer with read access.",
   验证失败: "Checks failed",
   停止未确认: "Stop unconfirmed",
   进行中: "In progress",
@@ -1636,26 +1930,59 @@ export const english = {
     "Verification failed. No commit was made. Check the results, checkpoint and workspace before continuing.",
   "上次停止尚未确认，旧任务可能仍有副作用。请先核对工作区和检查点，确认旧任务已停止后再操作。":
     "The previous task may still be active. Check the workspace and checkpoint, then confirm the task stopped before proceeding.",
-  "本轮仍在进行，检查点可能继续变化。请等待本轮结束或确认停止后再核对。":
-    "The checkpoint may still change. Wait for the round to finish or confirm it stopped before checking.",
+  "本轮仍在进行，结束后可查看结果。":
+    "This round is in progress. Results will appear when it finishes.",
   "本轮已取消，未产生提交。请先确认旧任务已停止，再核对检查点记录和工作区现状。":
     "Round cancelled without a commit. Confirm the previous task stopped, then inspect the checkpoint and workspace.",
   "记录不足以确认本轮结局，未记录提交。请以检查点记录为准核对工作区和下方详情。":
     "The outcome is unclear. No commit was recorded. Compare the checkpoint with the workspace and details below.",
   " 检查点记录了本轮曾有未提交改动，仍需核对。":
     " The checkpoint recorded uncommitted changes. Check the workspace.",
+  本轮超时: "Round timed out",
+  审查未给出判定: "No review verdict",
+  修复未通过: "Repair failed",
+  工作树初始化: "Worktree setup",
+  停止阶段: "Stopped at",
+  停止原因: "Stop reason",
+  "先核对修复未通过的记录、审查意见和工作区，再决定如何处理。":
+    "Check the failed repair record, review notes and workspace before deciding what to do.",
+  "本轮修复未通过，未产生有效改动，未提交。请先核对此前的审查意见、检查记录和工作区，再决定如何处理。":
+    "The repair failed without a valid change; no commit was made. Check the earlier review notes, check records and workspace before deciding what to do.",
+  "本轮执行超时。": "This round timed out.",
+  "先核对超时的阶段和保留的工作区，再决定下一步。":
+    "Check which stage timed out and the preserved workspace before deciding what to do next.",
+  "本轮在{0}阶段超时，未产生提交。请先核对上次尝试和工作区，再决定下一步。":
+    "Timed out during {0} with no commit. Check the last attempt and workspace before deciding what to do next.",
+  "本轮超时，未产生提交。请先核对上次尝试和工作区，再决定下一步。":
+    "This round timed out with no commit. Check the last attempt and workspace before deciding what to do next.",
+  "审查未给出可判定的 PASS 或 BLOCK 结论，未产生提交。请先核对审查记录和工作区，再查看最新一轮。":
+    "The review returned no decidable PASS or BLOCK verdict, and no commit was made. Check the review record and workspace, then look at the newest round.",
+  "审查未给出可判定的 PASS 或 BLOCK 结论。请核对审查记录后再决定是否重试。":
+    "The review returned no decidable PASS or BLOCK verdict. Check the review record before deciding whether to retry.",
+  "审查未给出可判定的 PASS 或 BLOCK 结论。此后已有新轮次，请查看最新一轮。":
+    "The review returned no decidable PASS or BLOCK verdict. A newer round exists; check the newest round.",
+  "已确认上次执行停止，任务仍保持暂停。":
+    "The previous stop is confirmed. The task remains paused.",
+  "已确认上次执行停止。此后已有新轮次，请查看最新一轮。":
+    "The previous stop is confirmed. A newer round exists; check the newest round.",
+  "此前的检查记录为未通过；最终停止原因见本轮停止原因。":
+    "Earlier check records show a failure; see this round's stop reason for the final cause.",
   工作区未记录: "No workspace recorded",
   提交: "Commit",
   "运行 ID": "Run ID",
-  在规划下一步: "Planning the next step",
-  在执行任务: "Working on the task",
-  在检查改动: "Reviewing changes",
-  在修复问题: "Making repairs",
-  在处理任务: "Processing task",
-  在运行检查: "Running checks",
-  在重新验证: "Checking again",
-  在保存改动: "Saving changes",
-  在整理结果: "Summarizing results",
+  "{0} 在规划下一步": "{0} is planning the next step",
+  "{0} 在执行任务": "{0} is working on the task",
+  "{0} 在检查改动": "{0} is reviewing changes",
+  "{0} 在修复问题": "{0} is making repairs",
+  "{0} 在处理任务": "{0} is working on the task",
+  "{0} 在运行检查": "{0} is running checks",
+  "{0} 在重新验证": "{0} is rerunning checks",
+  "{0} 在保存改动": "{0} is saving changes",
+  "{0} 在整理结果": "{0} is summarizing results",
+  正在运行检查: "Running checks",
+  正在重新验证: "Rerunning checks",
+  正在保存改动: "Saving changes",
+  正在整理结果: "Summarizing results",
   "额度已用完。等额度恢复后，在终端确认能否继续。":
     "Quota exhausted. Check the terminal for recovery options when quota returns.",
   "请求过于频繁，稍后到终端查看恢复方式。":
@@ -1707,7 +2034,7 @@ export const english = {
   "已收到取消请求，正在等当前任务停止。":
     "Cancellation requested. Waiting for the current task to stop.",
   正在收尾: "Finishing up",
-  "正{0}": "{0}",
+  "{0} 正在收尾": "{0} is finishing up",
   正在准备下一棒: "Preparing the handoff",
   "已到截止时间，这一轮结束后不再开新轮。": "Deadline reached. This is the final round.",
   "正在对照你的任务和最近的提交，确认接下来要做什么。":
@@ -1721,11 +2048,7 @@ export const english = {
   接棒时额度: "Quota at handoff",
   继续小马动画: "Resume horse animation",
   最近巡航: "Recent cruises",
-  "Ekiden 驿传": "Ekiden relay",
   "上一棒 ": "Last agent · ",
-  小马在驿站等你: "Ready for a cruise",
-  "选好项目和时长，准备第一趟巡航。出发后，可以在这里看 Agent 接力。":
-    "Choose a project and duration to start. Follow the agents here as they hand off work.",
   "暂时无法更新。下方是上次读取的记录，请稍后刷新。":
     "Could not update. Showing the previous records. Refresh later.",
   "暂时读不到巡航记录，请稍后重试。": "Could not load cruise history. Try again later.",
@@ -1900,7 +2223,6 @@ export const english = {
   " 个。": ".",
   没有匹配的文件: "No matching files",
   没有文件差异: "No differences",
-  "工作区干净，所有改动都已提交。": "Working tree clean. All changes committed.",
   "还没有提交。创建文件后可在这里暂存并提交。":
     "No commits yet. Create files to stage and commit them here.",
   "嵌套仓库，请在其自己的项目中审查和提交。":
@@ -1999,18 +2321,13 @@ export const english = {
   图片: "Image",
   代码: "Code",
   推理变体: "Reasoning variant",
-  推理沿用本机配置: "Use local reasoning settings",
   " · 未安装": " · Not installed",
   " · 当前目录未列出": " · Not listed",
   " · 当前配置": " · Current settings",
   "正在保存…": "Saving…",
   "正在读取本机目录…": "Reading local catalog…",
   自动选择: "Auto",
-  " · 目录读取失败": " · Catalog failed to load",
   "正在加载…": "Loading…",
-  当前未检测到可用订阅或模型: "No subscription or model detected",
-  "模型目录读取失败，可刷新重试": "Could not load the catalog. Refresh to retry.",
-  "暂无模型目录，可刷新重试": "No model catalog yet. Refresh to retry.",
   "路径不在当前工作区。": "Path outside the current workspace.",
   "此目录已存在，请换一个项目名称。": "This folder already exists. Choose another project name.",
   "文件浏览器不会跟随符号链接。": "The explorer does not follow symlinks.",
@@ -2048,8 +2365,8 @@ export const english = {
   主窗口: "Primary window",
   次窗口: "Secondary window",
   "5 小时": "5 hours",
-  周额度: "Weekly quota",
-  月额度: "Monthly quota",
+  周额度: "Weekly",
+  月额度: "Monthly",
   "尚未读取到这个 Agent 的状态，请刷新。": "Agent status unavailable. Refresh to check again.",
   "已读取订阅额度，模型目录尚未就绪。": "Quota loaded. The model catalog is still pending.",
   "登录已失效或尚未登录，请重新授权。": "Sign in again to renew authorization.",
@@ -2095,10 +2412,6 @@ export const english = {
   "这个名称已在使用，请换一个名称。": "This name is already in use. Choose another.",
   "＋ 添加账号": "＋ Add account",
   额度用尽自动接力: "Automatic quota failover",
-  "按下方顺序接力。新任务优先检查首选账号。":
-    "Use the order below. New tasks check the preferred account first.",
-  "仅使用首选账号。其他 Agent 按项目设置接力。":
-    "Use only the preferred account. Other agents follow project failover rules.",
   "独立登录目录不可用，请检查目录或移除后重新添加。":
     "Sign-in folder unavailable. Check the folder or remove and add the account again.",
   "备用 ": "Backup ",
@@ -2126,7 +2439,6 @@ export const english = {
   "上轮执行 · ": "Last agent · ",
   "路由与协作 · ": "Routing and collaboration · ",
   "模型设置 · ": "Model settings · ",
-  "主 Agent 偏好：自动路由（发送时确定）": "Preferred agent · Auto (selected on send)",
   "主 Agent：": "Primary agent · ",
   自动并行: "Auto-parallel",
   "复制工作树路径 · ": "Copy worktree path · ",
@@ -2165,9 +2477,6 @@ export const english = {
   "合并到 ": "Merge into ",
   确认清理: "Confirm cleanup",
   清理工作树: "Remove worktree",
-  "本机会话共享主目录。这里显示当前未提交的改动。":
-    "Local chats share the main folder. Current uncommitted changes appear here.",
-  "该工作树还没有可合并的改动。": "No changes to merge in this worktree yet.",
   "将所有待提交文件写入会话分支，包含未跟踪文件。":
     "Commit all pending changes to the chat branch, including untracked files.",
   "先提交会话改动，再检查合并冲突。也可在 Git 图谱中逐个暂存。":
@@ -2215,7 +2524,6 @@ export const english = {
   侧栏中的项目: "Projects in sidebar",
   暂无项目: "No projects yet",
   已归档项目: "Archived projects",
-  没有已归档的项目: "No archived projects",
   请先打开项目: "Open a project first",
   取消置顶: "Unpin",
   停止任务或确认任务已停止后才能归档: "Stop the task or confirm it stopped before archiving",
@@ -2261,16 +2569,10 @@ export const english = {
   仅限手动选择: "Manual selection only",
   "挂载 ": "Attach ",
   继承: "Inherited",
-  "切换 Agent 时，已挂载的技能会跟随这段会话。这里的开关只影响当前会话。":
-    "Attached skills follow this chat when you switch agents. Changes here apply only to this chat.",
-  "仅当前项目生效。": "Applies to this project. ",
-  "所有项目生效。": "Applies to all projects. ",
   "所选 Agent 使用后，技能会跟随会话接力。":
     "Once the selected agent uses a skill, it follows the chat.",
   "对所有 Agent 和巡航生效。": "Applies to all agents and cruises.",
   "没有匹配的技能。": "No matching skills.",
-  "未发现技能。可以导入本地 SKILL.md 文件。":
-    "No skills found. Import a local SKILL.md file to get started.",
   已配置: "Configured",
   已停用: "Disabled",
   "没有找到匹配的 MCP 服务。": "No matching MCP servers.",
@@ -2392,6 +2694,8 @@ export const english = {
   " 命令不可用：": " command unavailable · ",
   " 的启动参数不适合 Windows 批处理": " cannot use these arguments in a Windows batch file",
   "当前 ChatGPT 账号无法使用 Codex 模型 ": "This ChatGPT account cannot use Codex model ",
+  "{0} 未确认只读隔离。请更新 CLI 或选择支持只读规划的其他代理。":
+    "{0} did not confirm read-only isolation. Update the CLI or choose another agent with read-only planning.",
   "。请在「模型设置」中刷新目录，选择默认模型或其他可用模型。":
     ". Refresh Model settings and choose the default model or another available model.",
   "Codex 未返回可用模型，请检查 ChatGPT 登录并刷新模型目录。":

@@ -32,6 +32,7 @@ on:
       - "examples/README.zh-CN.md"
       - "examples/ekiden.json"
       - "examples/autopilot.json"
+      - "examples/feature-map.json"
       - "examples/weekly-sales.csv"
       - "desktop/mark.svg"
       - "desktop/agent-marks.svg"

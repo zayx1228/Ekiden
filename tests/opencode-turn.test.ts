@@ -26,7 +26,18 @@ const serve = http.createServer(async (req, res) => {
     const w = {percent:12};
     return send({go:{rolling:w,weekly:w,monthly:w}});
   }
-  if (path === "/api/session/s/inbox") return send([]);
+  if (path === "/api/session/s/inbox") return send(mode === "cancel-queued" ? [{id:"pending"}] : []);
+  if (path === "/api/session/s/interrupt" && mode?.startsWith("cancel-")) {
+    const resume = new URL(req.url,"http://localhost").searchParams.get("resume");
+    appendFileSync("actions","interrupt:"+resume+"\n");
+    if (mode==="cancel-unconfirmed") res.statusCode=503;
+    return send({interrupted:true});
+  }
+  if (path === "/api/session/s/inbox/"+id && mode === "cancel-withdraw" && req.method==="DELETE") {
+    appendFileSync("actions","withdraw\n");
+    res.statusCode=503;
+    return send({});
+  }
   if (path === "/api/session/s/inbox/"+steer && req.method==="DELETE") {
     appendFileSync("actions","withdraw\n");
     if (mode === "steer-uncertain") res.statusCode = 503;
@@ -80,11 +91,16 @@ const serve = http.createServer(async (req, res) => {
     appendFileSync("actions","prompt\n");
     if (mode === "wrong-id") return send({id:"wrong"});
     send({id});
+    if (mode === "cancel-withdraw") return;
     emit("session.step.ended", {assistantMessageID:"old", tokens});
     if (mode.startsWith("steer-"))
       emit("session.text.ended",{assistantMessageID:"old",ordinal:0,text:"[[ekiden: earlier]]"});
     if (["other","reconnect","gap"].includes(mode)) return events.end();
     emit("session.inbox.delivered", {inboxID:id});
+    if (mode.startsWith("cancel-")) {
+      emit("session.text.ended",{text:"Parser written. Tests pending."});
+      if (!mode.includes("git add")) return emit("session.tool.input.started",{name:"read"});
+    }
     if (mode === "channel-gap") return events.end();
     emit("session.step.ended", {sessionID:"foreign", assistantMessageID:"foreign", tokens});
     emit("session.step.ended", {assistantMessageID:"first", tokens});
@@ -134,6 +150,59 @@ const serve = http.createServer(async (req, res) => {
 });
 serve.listen(0, "127.0.0.1", () => console.log(JSON.stringify({url:"http://127.0.0.1:"+serve.address().port})));
 `;
+
+it.each(["writer", "queued", "unconfirmed", "withdraw", "git add"])(
+  "interrupts the OpenCode writer once and checks for queued work before replanning (%s)",
+  async (mode) => {
+    const cwd = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-opencode-stop-"));
+    try {
+      writeFileSync(join(cwd, "serve"), server);
+      const controller = new AbortController();
+      const approval = Promise.withResolvers<boolean>();
+      const confirmCommand = vi.fn(() => {
+        controller.abort();
+        return approval.promise;
+      });
+      const result = new OpenCodeAdapter(process.execPath).run(
+        {
+          cwd,
+          role: "implement",
+          prompt: "cancel-" + mode,
+          model: "opencode-go/glm",
+          confirmCommand,
+        },
+        (event) => {
+          if (event.type === "progress" && mode !== "git add") controller.abort();
+        },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+      );
+      if (mode === "withdraw") {
+        await vi.waitFor(
+          () => expect(readFileSync(join(cwd, "actions"), "utf8")).toContain("prompt"),
+          { timeout: 5000 },
+        );
+        controller.abort();
+      }
+      await expect(result).rejects.toMatchObject({
+        kind: "interrupted",
+        beforeTurn: false,
+        stopped: mode === "writer" || mode === "git add",
+        ...(mode !== "withdraw" && { response: "Parser written. Tests pending." }),
+      });
+      expect(confirmCommand).toHaveBeenCalledTimes(mode === "git add" ? 1 : 0);
+      approval.resolve(true);
+      const actions = readFileSync(join(cwd, "actions"), "utf8").trim().split("\n").sort();
+      expect(actions).toEqual([
+        "interrupt:false",
+        "prompt",
+        ...(mode === "withdraw" ? ["withdraw"] : []),
+      ]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  15_000,
+);
 
 it.each([
   ["recover", undefined, true],
@@ -189,7 +258,11 @@ it("asks the desktop about the complete OpenCode command once and honors denial 
     { cwd, root: cwd },
   );
   const start = () =>
-    ui.start({ task: "创建 README.md 并执行 git add 和初始提交", primary: "auto" });
+    ui.start({
+      collaboration: "solo",
+      task: "创建 README.md 并执行 git add 和初始提交",
+      primary: "auto",
+    });
   const wait = async (id: string, asking = false) => {
     await vi.waitFor(
       () => {
@@ -224,7 +297,11 @@ it("asks the desktop about the complete OpenCode command once and honors denial 
       expect(store.logs(run)).toContain("OpenCode tool shell");
       expect(store.logs(run)).not.toContain("git commit -m");
     }
-    const outside = await ui.start({ task: "git add outside", primary: "opencode" });
+    const outside = await ui.start({
+      collaboration: "solo",
+      task: "git add outside",
+      primary: "opencode",
+    });
     expect((await wait(outside)).status).toBe("failed");
     expect(readFileSync(join(cwd, "shell"), "utf8")).toBe("ask\n".repeat(4));
     expect(readFileSync(join(cwd, "actions"), "utf8")).toBe(
