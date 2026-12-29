@@ -12,6 +12,7 @@ import {
 import { createAgentTurn, agentTurn } from "../src/agent.js";
 import { configSchema } from "../src/config.js";
 import { Store, type Run } from "../src/store.js";
+import { workspaceKey } from "../src/workspace.js";
 import { specFor } from "./helpers/agents.js";
 
 const cleanups: (() => void)[] = [];
@@ -125,7 +126,7 @@ function project(...script: Reply[]) {
     const target = live?.members.find((member) => member.canSteer);
     if (!target) throw new Error("No live receiver");
     const input = { action: "steer", runId: current.id, attemptId: target.attemptId, text };
-    store.steerTask(root, input);
+    store.steerTask(workspaceKey(root), input);
     return input;
   }
   return {
@@ -322,7 +323,7 @@ describe("planner and executor handbacks", () => {
   it("preempts an active writer, waits for a confirmed stop and persists corrections in branch history", async () => {
     let stopped = false;
     let stale: ReturnType<typeof steer>;
-    const { send, calls, store, steer, file } = project(
+    const { send, calls, store, steer, file, root } = project(
       quick,
       async (_request, emit, signal) => {
         writeFileSync(file, "partial");
@@ -340,13 +341,12 @@ describe("planner and executor handbacks", () => {
         expect(stopped).toBe(true);
         expect(request.prompt).toContain("保留第一行，必须改成山岳");
         expect(request.prompt).toContain("name.txt");
-        expect(() => store.steerTask(projectRoot, stale)).toThrow();
+        expect(() => store.steerTask(workspaceKey(root), stale)).toThrow();
         return JSON.stringify({ ...quick, summary: "改成山岳" });
       },
       done,
       { kind: "answer", answer: "名称是山岳" },
     );
-    const projectRoot = join(file, "..");
     const run = await send("更新名称");
     expect(run.status).toBe("succeeded");
     expect(calls[3]?.prompt).toContain("保留第一行，必须改成山岳");
@@ -469,12 +469,22 @@ describe("planner and executor handbacks", () => {
     expect(calls[2]?.prompt).toContain("other.txt");
     expect(run.orchestration?.history).toMatchObject([{ reason: "mismatch" }]);
   });
-  it("bounds repeated handbacks and never silently retries an unparseable executor response", async () => {
+  it("bounds repeated handbacks at three planner and executor pairs", async () => {
     const wait = { kind: "blocked", progress: "缺少前置文件" };
     const { send, calls } = project(quick, wait, quick, wait, quick, wait, quick, done);
     const run = await send("更新名称");
     expect(run.status).toBe("failed");
     expect(calls).toHaveLength(6);
+    expect(calls.map((call) => call.role)).toEqual([
+      "plan",
+      "implement",
+      "plan",
+      "implement",
+      "plan",
+      "implement",
+    ]);
+  }, 15_000);
+  it("never silently retries an unparseable executor response", async () => {
     const malformed = project(quick, "Looks fine.", quick, done);
     expect((await malformed.send("更新名称")).status).toBe("failed");
     expect(malformed.calls).toHaveLength(2);
