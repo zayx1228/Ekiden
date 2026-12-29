@@ -2,6 +2,7 @@ import { noTaskReasons } from "./cruise-task.js";
 import { rulesSatisfied } from "./protections.js";
 import { hasPlanAttempt, type Attempt, type Run, type RunView } from "./run.js";
 import { isQuotaFailure, reviewVerdict } from "./run-status.js";
+import { workspaceKey } from "./workspace.js";
 
 export function isNoWorkSuccess(run: RunView) {
   return run.autopilot?.noWork === true && run.status === "succeeded" && run.phase === "done";
@@ -85,7 +86,9 @@ export function preservedCheckout(previous: RunView, next: RunView): boolean {
     previous.checkpoint?.fingerprint &&
     previous.initial.fingerprint !== previous.checkpoint.fingerprint &&
     tree.project === (previous.initial.worktree?.project ?? previous.root) &&
-    tree.root === next.root &&
+    // Git keeps the original path casing. Run roots are workspace keys.
+    typeof tree.root === "string" &&
+    workspaceKey(tree.root) === next.root &&
     next.root !== previous.root &&
     tree.base &&
     tree.base === previous.initial.head &&

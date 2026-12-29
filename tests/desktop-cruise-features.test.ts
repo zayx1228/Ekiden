@@ -10,8 +10,9 @@ import { cruiseRow, reportSummary } from "../src/desktop/cruise-records.js";
 import { cruiseScene } from "../src/desktop/cruise-scene.js";
 import { setLanguage } from "../src/i18n.js";
 import { Store } from "../src/store.js";
+import { workspaceKey } from "../src/workspace.js";
 import { cruise } from "./helpers/cruise-dialog.js";
-import { add } from "./helpers/cruise-history.js";
+import { add, workspace } from "./helpers/cruise-history.js";
 import { installFakeDom } from "./helpers/desktop-dom.js";
 
 afterEach(() => {
@@ -49,7 +50,7 @@ it("projects counts to the list and sends feature details only to the owning pro
       ["active", root],
       ["other", dir],
     ] as const) {
-      add(store, cwd, id, 1, {}, "succeeded", true, undefined, (run) => {
+      add(store, cwd, id, 1, {}, "succeeded", true, workspace(workspaceKey(cwd)), (run) => {
         run.options.cruiseTask = "Browse records";
         run.options.config.testCommands = [["node", "--test"]];
         run.autopilot!.featureMap = { features, verified: [] };

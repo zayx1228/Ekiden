@@ -43,6 +43,7 @@ import { cruiseCountLabels } from "../src/desktop/cruise-brief-view.js";
 import { selectImprovement } from "../src/autopilot-round.js";
 import * as runtime from "../src/runtime.js";
 import { Store, type Attempt, type Run } from "../src/store.js";
+import { workspaceKey } from "../src/workspace.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -298,16 +299,17 @@ it("keeps the last blocker separate from past repairs, successful checks and the
 });
 
 it("reports the entire cruise across pages without turning missing observations into verified checks", () => {
-  const { root, state } = fixture();
+  const { root: directory, state } = fixture();
+  const root = workspaceKey(directory);
   const store = new Store(state);
   try {
-    const first = add(store, root, "trip", 1, {}, "blocked", true, workspace(root), (run) => {
+    const first = add(store, directory, "trip", 1, {}, "blocked", true, workspace(root), (run) => {
       run.phase = "review";
       run.verification = "passed";
       run.review = "BLOCK\nMissing a regression test";
       run.checkpoint = { ...run.initial, fingerprint: "dirty" };
     });
-    const checkout = join(root, "next");
+    const checkout = join(directory, "Next");
     const tree = { project: root, root: checkout, branch: "next", base: first.initial.head };
     for (let i = 2; i <= 14; i++) {
       const round = add(
@@ -323,7 +325,7 @@ it("reports the entire cruise across pages without turning missing observations 
         },
         "succeeded",
         false,
-        workspace(checkout, tree),
+        workspace(workspaceKey(checkout), tree),
       );
       round.subtasks = [
         {

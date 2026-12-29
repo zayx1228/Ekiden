@@ -491,7 +491,7 @@ describe("a durable multi-agent relay", () => {
     expect(result).toMatchObject({ commits: 1, failures: 0 });
     const [round] = f.store.recent();
     expect(round?.initial.worktree).toMatchObject({
-      project: f.cwd,
+      project: workspaceKey(f.cwd),
       base: head,
       branch: expect.stringMatching(/^ekiden\/cruise-/),
     });

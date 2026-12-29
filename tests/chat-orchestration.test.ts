@@ -21,7 +21,8 @@ afterEach(() => {
 type Reply = object | string | AgentAdapter["run"];
 
 function project(...script: Reply[]) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-chat-"));
+  // Match workspaceLocation even when Windows TEMP uses an 8.3 alias.
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "ekiden-chat-"));
   const root = join(dir, "project");
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
   execFileSync("git", ["init", "-qb", "main", root], { stdio: "pipe" });

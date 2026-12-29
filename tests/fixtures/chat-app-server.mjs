@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-assert.equal(realpathSync("."), realpathSync(process.env.EKIDEN_DESKTOP_WORKSPACE));
+assert.equal(realpathSync.native("."), realpathSync.native(process.env.EKIDEN_DESKTOP_WORKSPACE));
 const send = (message) => console.log(JSON.stringify(message));
 const turnId = "turn";
 let threadId;

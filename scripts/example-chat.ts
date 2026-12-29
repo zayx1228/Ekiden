@@ -22,7 +22,7 @@ function runId(output: string) {
 }
 
 export async function chatExample(entry: string, report: (text: string) => void) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "ekiden-chat-"));
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ekiden-chat-"));
   const cwd = join(root, "Chat project");
   const env = {
     PATH: process.env.PATH,
